@@ -14,6 +14,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -57,10 +60,11 @@ type wakeupSource interface {
 }
 
 type Supervisor struct {
-	store  repository
-	wakeup wakeupSource
-	launch Launcher
-	limits *codemodepb.SupervisorLimits
+	store   repository
+	wakeup  wakeupSource
+	launch  Launcher
+	limits  *codemodepb.SupervisorLimits
+	metrics *instruments
 }
 
 func New(store *codestore.Store, hub *wakeups.Hub, launch Launcher, limits *codemodepb.SupervisorLimits) (*Supervisor, error) {
@@ -73,7 +77,11 @@ func New(store *codestore.Store, hub *wakeups.Hub, launch Launcher, limits *code
 	if err := protovalidate.Validate(limits); err != nil {
 		return nil, err
 	}
-	return &Supervisor{store: store, wakeup: hub, launch: launch, limits: proto.CloneOf(limits)}, nil
+	metrics, err := newInstruments(otel.Meter("agentplane/code-mode/supervisor"))
+	if err != nil {
+		return nil, err
+	}
+	return &Supervisor{store: store, wakeup: hub, launch: launch, limits: proto.CloneOf(limits), metrics: metrics}, nil
 }
 
 // Run claims cells until ctx is cancelled. The hub must already be listening
@@ -93,6 +101,12 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	incarnation := uuid.New()
 	done := make(chan struct{}, s.limits.GetMaxLiveCells())
 	active := 0
+	trigger := "startup"
+	if m := s.metrics; m != nil {
+		m.active.Record(life, 0)
+		m.capacity.Record(life, int64(s.limits.GetMaxLiveCells()))
+		m.draining.Record(life, 0)
+	}
 	for ctx.Err() == nil {
 		for active < int(s.limits.GetMaxLiveCells()) && ctx.Err() == nil {
 			op, end := s.dbContext(ctx)
@@ -109,6 +123,10 @@ func (s *Supervisor) Run(ctx context.Context) error {
 				break
 			}
 			active++
+			if m := s.metrics; m != nil {
+				m.active.Record(life, int64(active))
+				m.claims.Add(life, 1, metric.WithAttributes(attribute.String("trigger", trigger)))
+			}
 			go func() {
 				s.runCell(life, force, cell)
 				done <- struct{}{}
@@ -117,10 +135,21 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 		case <-wake:
+			trigger = "notification"
 		case <-rescan.C:
+			trigger = "rescan"
 		case <-done:
+			trigger = "slot_freed"
 			active--
+			if m := s.metrics; m != nil {
+				m.active.Record(life, int64(active))
+			}
 		}
+	}
+	drainStarted := time.Now()
+	if m := s.metrics; m != nil {
+		m.draining.Record(life, 1)
+		defer func() { m.drain.Record(life, elapsedSince(drainStarted)) }()
 	}
 	grace := time.NewTimer(s.limits.GetDrainGrace().AsDuration())
 	defer grace.Stop()
@@ -132,32 +161,40 @@ func (s *Supervisor) Run(ctx context.Context) error {
 			deadline = nil
 		case <-done:
 			active--
+			if m := s.metrics; m != nil {
+				m.active.Record(life, int64(active))
+			}
 		}
 	}
 	return nil
 }
 
 func (s *Supervisor) runCell(ctx context.Context, force <-chan struct{}, cell *codestore.Cell) {
+	start := time.Now()
+	outcome := s.executeCell(ctx, force, cell)
+	if m := s.metrics; m != nil {
+		m.finished.Add(ctx, 1, outcomeLabels(outcome))
+		m.duration.Record(ctx, elapsedSince(start), outcomeLabels(outcome))
+	}
+}
+
+func (s *Supervisor) executeCell(ctx context.Context, force <-chan struct{}, cell *codestore.Cell) string {
 	if s.rejectStart(cell) {
-		s.finish(ctx, cell, failed("invalid cell start or limits exceed supervisor ceilings"))
-		return
+		return s.finish(ctx, cell, failed("invalid cell start or limits exceed supervisor ceilings"), "invalid_start")
 	}
 	input, stop, err := s.wakeup.SubscribeKey(inputChannel, cell.InputKey)
 	if err != nil {
-		s.finish(ctx, cell, failed("could not subscribe to cell input"))
-		return
+		return s.finish(ctx, cell, failed("could not subscribe to cell input"), "input_subscription_failed")
 	}
 	defer stop()
 	if cancelled, err := s.cancelRequested(ctx, cell); err != nil {
-		return // No worker started; the Session owner settles an expired claim.
+		return failureKind(err) // No worker started; the Session owner settles an expired claim.
 	} else if cancelled {
-		s.finish(ctx, cell, cancelledCell())
-		return
+		return s.finish(ctx, cell, cancelledCell(), "cancelled")
 	}
 	select {
 	case <-force:
-		s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE))
-		return
+		return s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE), "drain_deadline")
 	default:
 	}
 
@@ -173,17 +210,24 @@ func (s *Supervisor) runCell(ctx context.Context, force <-chan struct{}, cell *c
 		case <-startCtx.Done():
 		}
 	}()
+	launchStarted := time.Now()
 	worker, err := s.launch.Launch(startCtx, host)
+	if m := s.metrics; m != nil {
+		outcome := "ready"
+		if err != nil {
+			outcome = launchOutcome(err)
+		}
+		m.launch.Record(ctx, elapsedSince(launchStarted), outcomeLabels(outcome))
+	}
 	cancelStart()
 	<-startWatchDone
 	if err != nil {
 		select {
 		case <-force:
-			s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE))
+			return s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE), "drain_deadline")
 		default:
-			s.finish(ctx, cell, failed("worker launch failed"))
+			return s.finish(ctx, cell, failed("worker launch failed"), "launch_failed")
 		}
-		return
 	}
 	exited := false
 	defer func() {
@@ -200,11 +244,13 @@ func (s *Supervisor) runCell(ctx context.Context, force <-chan struct{}, cell *c
 	defer runtime.Stop()
 
 	var stopping *codemodepb.Finished
+	var stopOutcome string
 	var stopDeadline <-chan time.Time
 	var timer *time.Timer
-	beginStop := func(result *codemodepb.Finished) {
+	beginStop := func(result *codemodepb.Finished, outcome string) {
 		if stopping == nil {
 			stopping = result
+			stopOutcome = outcome
 			closeHost()
 			worker.Stop()
 			timer = time.NewTimer(s.limits.GetCancelBudget().AsDuration())
@@ -227,25 +273,26 @@ func (s *Supervisor) runCell(ctx context.Context, force <-chan struct{}, cell *c
 			if result.GetStatus() == codemodepb.Finished_STATUS_UNSPECIFIED {
 				result = interrupted(codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST)
 			}
-			s.finish(ctx, cell, result)
-			return
+			if stopOutcome == "" {
+				stopOutcome = outcomeOf(result)
+			}
+			return s.finish(ctx, cell, result, stopOutcome)
 		case <-force:
 			force = nil
-			beginStop(interrupted(codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE))
+			beginStop(interrupted(codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE), "drain_deadline")
 		case <-runtime.C:
-			beginStop(failed("cell exceeded its run time limit"))
+			beginStop(failed("cell exceeded its run time limit"), "runtime_limit")
 		case <-stopDeadline:
 			killAndReap(worker, s.limits.GetWorkerReapTimeout().AsDuration())
 			exited = true // Retirement has been attempted; do not wait twice.
-			s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST))
-			return
+			return s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST), "worker_lost")
 		case <-renew.C:
 			op, cancel := s.dbContext(ctx)
 			err := s.store.Renew(op, cell, s.limits.GetCellLeaseDuration().AsDuration())
 			cancel()
 			if err != nil {
 				// Without a renewed lease we cannot keep running effects.
-				return
+				return failureKind(err)
 			}
 		case <-input:
 			checkInput = true
@@ -255,10 +302,10 @@ func (s *Supervisor) runCell(ctx context.Context, force <-chan struct{}, cell *c
 		if checkInput && stopping == nil {
 			cancelled, err := s.cancelRequested(ctx, cell)
 			if errors.Is(err, lease.ErrLost) {
-				return
+				return failureKind(err)
 			}
 			if cancelled {
-				beginStop(cancelledCell())
+				beginStop(cancelledCell(), "cancelled")
 			}
 		}
 	}
@@ -284,7 +331,7 @@ func (s *Supervisor) cancelRequested(ctx context.Context, cell *codestore.Cell) 
 	return s.store.CancelRequested(op, cell)
 }
 
-func (s *Supervisor) finish(ctx context.Context, cell *codestore.Cell, result *codemodepb.Finished) {
+func (s *Supervisor) finish(ctx context.Context, cell *codestore.Cell, result *codemodepb.Finished, outcome string) string {
 	event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Finished{Finished: result}}
 	if uint64(proto.Size(event)) > s.limits.GetMaxEventBytes() {
 		result = proto.CloneOf(result)
@@ -292,9 +339,14 @@ func (s *Supervisor) finish(ctx context.Context, cell *codestore.Cell, result *c
 	}
 	op, cancel := s.dbContext(ctx)
 	defer cancel()
-	if err := s.store.Finish(op, cell, result, s.limits.GetMaxEventBytes()); err != nil && !errors.Is(err, lease.ErrLost) {
+	if err := s.store.Finish(op, cell, result, s.limits.GetMaxEventBytes()); err != nil {
+		if errors.Is(err, lease.ErrLost) {
+			return "lease_lost"
+		}
 		slog.Warn("Code Mode supervisor could not finish a cell")
+		return "finish_failed"
 	}
+	return outcome
 }
 
 func failed(message string) *codemodepb.Finished {

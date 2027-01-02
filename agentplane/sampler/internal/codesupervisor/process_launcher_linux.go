@@ -35,7 +35,7 @@ func (l *ProcessLauncher) Launch(ctx context.Context, host *Host) (Worker, error
 	}
 	parent, child, err := workerSocket()
 	if err != nil {
-		return nil, fmt.Errorf("create Code Mode worker socket: %w", err)
+		return nil, &launchFailure{kind: "socket_failed", err: fmt.Errorf("create Code Mode worker socket: %w", err)}
 	}
 
 	// ExtraFiles starts at fd 3. No environment credentials are inherited.
@@ -87,7 +87,7 @@ func (l *ProcessLauncher) Launch(ctx context.Context, host *Host) (Worker, error
 		close(process.exited)
 	}()
 	if err := <-started; err != nil {
-		return nil, fmt.Errorf("start Code Mode worker: %w", err)
+		return nil, &launchFailure{kind: "exec_failed", err: fmt.Errorf("start Code Mode worker: %w", err)}
 	}
 
 	select {
@@ -99,7 +99,7 @@ func (l *ProcessLauncher) Launch(ctx context.Context, host *Host) (Worker, error
 		case <-rpc.ready:
 			return process, nil
 		default:
-			return nil, errors.New("Code Mode worker exited before startup")
+			return nil, &launchFailure{kind: "early_exit", err: errors.New("Code Mode worker exited before startup")}
 		}
 	case <-ctx.Done():
 		host.cancel()
