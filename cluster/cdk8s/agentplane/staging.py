@@ -73,7 +73,7 @@ from agentplane.net.peertls.config import (
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.policy import config_pb2 as policy_controller_config
-from agentplane.proto import database_pool_pb2
+from agentplane.proto import backoff_pb2, database_pool_pb2
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.sampler.supervisor import config_pb2 as supervisor_config
 from cluster.cdk8s import (
@@ -856,6 +856,12 @@ def environment() -> Environment:
             }
         ),
         central_sampler=CentralSamplerProps(
+            setup_executor_retry=backoff_pb2.ExponentialBackoff(
+                initial=duration_pb2.Duration(seconds=1),
+                max=duration_pb2.Duration(seconds=30),
+                multiplier=2,
+                jitter=0.25,
+            ),
             event_block_profile=history_config.EventBlockProfile(
                 read_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
                 write_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),

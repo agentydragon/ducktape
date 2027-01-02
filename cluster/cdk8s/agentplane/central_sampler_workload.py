@@ -124,6 +124,7 @@ class CentralSampler(Construct):
             rpc_timeout=props.rpc_timeout,
             database_operation_timeout=props.database_operation_timeout,
             setup_script_timeout=props.setup_script_timeout,
+            setup_executor_retry=props.setup_executor_retry,
             code_mode_max_yield_time=props.code_mode_max_yield_time,
             code_mode_cell_limits=props.code_mode_cell_limits,
             code_mode_pool_calls=props.code_mode_pool_calls,
