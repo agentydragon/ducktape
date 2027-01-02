@@ -4,6 +4,6 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-server
     newTag: devel-20270102095257-6a8206a # {"$imagepolicy": "flux-system:plaid-mcp-server:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-sync
-    newTag: devel-20270102093221-d5fac61 # {"$imagepolicy": "flux-system:plaid-mcp-sync:tag"}
+    newTag: devel-20270102095319-6a8206a # {"$imagepolicy": "flux-system:plaid-mcp-sync:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-spend
     newTag: devel-20270102092101-2df2bfc # {"$imagepolicy": "flux-system:plaid-spend:tag"}
