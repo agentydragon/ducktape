@@ -1,7 +1,6 @@
 """Standalone codebase scanning scripts (stdlib only)."""
 
-load("@rules_python//python:defs.bzl", "py_library")
-load("//devinfra/python:defs.bzl", "py_binary")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 py_library(
     name = "scan_comments",
