@@ -11,7 +11,7 @@ import argparse
 import asyncio
 import logging
 import subprocess
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
@@ -292,37 +292,49 @@ class Gateway:
             (ap for ap in access_points if ap.ssid == DEFAULT_SSID and ap.bssid.upper() == self.card_mac.upper()), None
         )
 
-    async def scan(self, device: str) -> list[AccessPoint]:
-        """SSIDs from a fresh scan; empty when the scan does not complete."""
-        scanned = asyncio.Event()
+    @asynccontextmanager
+    async def watch_signal(
+        self, path: str, interface: str, member: str, matches: Callable[[Message], bool] | None = None
+    ) -> AsyncIterator[asyncio.Event]:
+        changed = asyncio.Event()
 
         def on_message(message: Message) -> None:
             if (
-                message.member == "PropertiesChanged"
-                and message.path == device
-                and message.body[0] == NM_WIRELESS
-                and "LastScan" in message.body[1]
+                message.path == path
+                and message.interface == interface
+                and message.member == member
+                and (matches is None or matches(message))
             ):
-                scanned.set()
+                changed.set()
 
-        rule = f"type='signal',interface='{PROPERTIES}',member='PropertiesChanged',path='{device}'"
-        await self.bus.call(
-            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", [rule]
-        )
+        rule = f"type='signal',interface='{interface}',member='{member}',path='{path}'"
+        dbus = "org.freedesktop.DBus"
+        await self.bus.call(dbus, "/org/freedesktop/DBus", dbus, "AddMatch", "s", [rule])
         self.bus.bus.add_message_handler(on_message)
         try:
+            yield changed
+        finally:
+            self.bus.bus.remove_message_handler(on_message)
+            await self.bus.call(dbus, "/org/freedesktop/DBus", dbus, "RemoveMatch", "s", [rule])
+
+    async def scan(self, device: str) -> list[AccessPoint]:
+        """SSIDs from a fresh scan; empty when the scan does not complete."""
+
+        def last_scan_changed(message: Message) -> bool:
+            return message.body[0] == NM_WIRELESS and "LastScan" in message.body[1]
+
+        async with self.watch_signal(device, PROPERTIES, "PropertiesChanged", last_scan_changed) as scanned:
             try:
                 await self.bus.call(NM, device, NM_WIRELESS, "RequestScan", "a{sv}", [{}])
             except DBusError as e:
                 # Refused while a scan is already running; that scan's end still counts.
                 logger.warning("RequestScan on %s refused: %s", device, e.text)
-            async with asyncio.timeout(SCAN_TIMEOUT_SECONDS):
-                await scanned.wait()
-        except TimeoutError:
-            logger.warning("WiFi scan did not complete within %ds", SCAN_TIMEOUT_SECONDS)
-            return []
-        finally:
-            self.bus.bus.remove_message_handler(on_message)
+            try:
+                async with asyncio.timeout(SCAN_TIMEOUT_SECONDS):
+                    await scanned.wait()
+            except TimeoutError:
+                logger.warning("WiFi scan did not complete within %ds", SCAN_TIMEOUT_SECONDS)
+                return []
         [access_points] = await self.bus.call(NM, device, NM_WIRELESS, "GetAllAccessPoints")
         return await self.read_access_points(access_points)
 
@@ -339,18 +351,7 @@ class Gateway:
     async def wait_for_connection(self, active: str) -> None:
         if await self.bus.get(NM, active, NM_ACTIVE, "State") == NMActiveConnectionState.ACTIVATED:
             return
-        changed = asyncio.Event()
-
-        def on_message(message: Message) -> None:
-            if message.path == active and message.interface == NM_ACTIVE and message.member == "StateChanged":
-                changed.set()
-
-        rule = f"type='signal',interface='{NM_ACTIVE}',member='StateChanged',path='{active}'"
-        await self.bus.call(
-            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", [rule]
-        )
-        self.bus.bus.add_message_handler(on_message)
-        try:
+        async with self.watch_signal(active, NM_ACTIVE, "StateChanged") as changed:
             async with asyncio.timeout(30):
                 while True:
                     changed.clear()
@@ -360,11 +361,6 @@ class Gateway:
                     if state == NMActiveConnectionState.DEACTIVATED:
                         raise RestoreError("factory WiFi association failed")
                     await changed.wait()
-        finally:
-            self.bus.bus.remove_message_handler(on_message)
-            await self.bus.call(
-                "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RemoveMatch", "s", [rule]
-            )
 
     @asynccontextmanager
     async def factory_connection(self, device: str) -> AsyncIterator[None]:

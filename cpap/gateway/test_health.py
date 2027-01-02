@@ -158,6 +158,17 @@ async def test_factory_connection_rechecks_card_before_associating(gateway: Gate
     assert [call.args[3] for call in bus.call.call_args_list] == ["GetAllAccessPoints"]
 
 
+async def test_scan_timeout_releases_signal_subscription(gateway: Gateway, monkeypatch: pytest.MonkeyPatch) -> None:
+    bus = create_autospec(SystemBus, instance=True)
+    bus.bus = Mock()
+    monkeypatch.setattr("cpap.gateway.health.SCAN_TIMEOUT_SECONDS", 0)
+    assert await replace(gateway, bus=bus).scan("/device/wifi") == []
+    add, scan, remove = bus.call.call_args_list
+    assert [call.args[3] for call in (add, scan, remove)] == ["AddMatch", "RequestScan", "RemoveMatch"]
+    assert remove.args[-1] == add.args[-1]
+    bus.bus.remove_message_handler.assert_called_once_with(bus.bus.add_message_handler.call_args.args[0])
+
+
 @pytest.mark.parametrize("state", [2, 4])
 async def test_connection_state_signal_completes_or_aborts_wait(gateway: Gateway, state: int) -> None:
     bus = create_autospec(SystemBus, instance=True)
