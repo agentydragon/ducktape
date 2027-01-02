@@ -237,7 +237,13 @@ presentations("sessions", [
         },
       ],
     },
-    resultText: "Threads subscription cancelled-subscription was cancelled.",
+    resultText: "Threads subscription cancelled-subscription was cancelled for test-thr.",
+    async checkResult(surface) {
+      await expect(surface.getByRole("link", { name: "test-thr", exact: true })).toHaveAttribute(
+        "href",
+        "/threads/test-thread"
+      );
+    },
     compactCardExpands: false,
   }),
 ]);
