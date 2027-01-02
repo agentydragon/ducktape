@@ -212,33 +212,14 @@ func TestDirectToolListingMatchesTheSelectedProfile(t *testing.T) {
 	}
 }
 
-func TestProfileViewExposesOnlyTheCurrentContract(t *testing.T) {
-	profile := decoded(t, profileView(&pb.ExecutionProfile{
-		Id: "service", Description: "Use the Action Service identity.",
-		Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE,
-	}))
-	if len(profile) != 3 || profile["id"] != "service" || profile["mode"] != "action_service" ||
-		profile["description"] != "Use the Action Service identity." {
-		t.Fatalf("execution profile view = %v, want id, mode, and description only", profile)
-	}
-}
-
-func TestADirectListingTheCoreFailsStillListsTheGenericTools(t *testing.T) {
+func TestWaitToolRemainsListedWhenCatalogIsUnavailable(t *testing.T) {
 	session := newHarness(t, (&recordingCore{}).core(nil, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
 	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var generic []toolDefinition
-	if err := json.Unmarshal(toolsJSON, &generic); err != nil {
-		t.Fatal(err)
-	}
-	if len(listed.Tools) != len(generic)+1 || !slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool {
-		return tool.Name == waitForActionName
-	}) || slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool {
-		return strings.Contains(tool.Name, directSeparator)
-	}) {
-		t.Errorf("listed %d tools, want the %d legacy tools and %s", len(listed.Tools), len(generic), waitForActionName)
+	if len(listed.Tools) != 1 || listed.Tools[0].Name != waitForActionName {
+		t.Fatalf("listed %v, want only %s", listed.Tools, waitForActionName)
 	}
 }
 

@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -20,16 +19,20 @@ var errDisconnected = errors.New("the caller disconnected during the wait")
 
 type transportContextKey struct{}
 
-// withTransportContext hands tools the HTTP request's own context. A tool runs detached from cancellation (addTool),
-// so that a call which changes state finishes after its caller left; a wait watches this context instead and ends
-// with its caller. Ending a wait never cancels the Action.
+// withTransportContext lets a wait stop at HTTP disconnect even when a direct submission uses
+// a context detached from caller cancellation. Ending a wait never cancels the Action.
 func withTransportContext(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), transportContextKey{}, r.Context())))
 	})
 }
 
-// read is the request's receipt now or, with a wait, once it satisfies wait.wait_until or the wait's deadline
+type waitOptions struct {
+	WaitSeconds float64
+	WaitUntil   pb.WatchUntil
+}
+
+// read is the request's receipt now or, with a wait, once it satisfies the requested condition or the wait's deadline
 // passes, whichever is first. A wait follows the core's receipt stream; nothing polls.
 func (t *tools) read(ctx context.Context, requestID string, wait waitOptions) (*pb.ActionRequest, error) {
 	if wait.WaitSeconds == 0 {
@@ -39,15 +42,6 @@ func (t *tools) read(ctx context.Context, requestID string, wait waitOptions) (*
 		}
 		return response.GetActionRequest(), nil
 	}
-	var until pb.WatchUntil
-	switch wait.WaitUntil {
-	case "decision":
-		until = pb.WatchUntil_WATCH_UNTIL_DECISION
-	case "terminal":
-		until = pb.WatchUntil_WATCH_UNTIL_TERMINAL
-	default:
-		return nil, fmt.Errorf("wait_until %q", wait.WaitUntil)
-	}
 	transport, ok := ctx.Value(transportContextKey{}).(context.Context)
 	if !ok {
 		return nil, errors.New("a wait outside an HTTP request")
@@ -55,7 +49,7 @@ func (t *tools) read(ctx context.Context, requestID string, wait waitOptions) (*
 	watchCtx, cancel := context.WithTimeout(ctx, time.Duration(wait.WaitSeconds*float64(time.Second)))
 	defer cancel()
 	defer context.AfterFunc(transport, cancel)()
-	stream, err := t.core.WatchActionRequest(watchCtx, &pb.WatchActionRequestRequest{RequestId: requestID, Until: until})
+	stream, err := t.core.WatchActionRequest(watchCtx, &pb.WatchActionRequestRequest{RequestId: requestID, Until: wait.WaitUntil})
 	var last *pb.ActionRequest
 	for err == nil {
 		receipt, recvErr := actionwatch.Recv(stream, requestID)
