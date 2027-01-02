@@ -55,9 +55,6 @@ WHERE e.session_id = sqlc.arg(session_id) AND e.cell_id = sqlc.arg(cell_id)
     AND e.seq = sqlc.arg(seq) AND e.kind = 'call'
 ON CONFLICT (session_id, cell_id, seq) DO NOTHING;
 
--- name: ReadCodeModeCallAnswer :one
-SELECT result_proto FROM code_mode_call_result WHERE session_id = $1 AND cell_id = $2 AND seq = $3;
-
 -- name: ListUnansweredCodeModeCalls :many
 SELECT e.cell_id, e.seq, e.event_proto
 FROM code_mode_cell_event e
