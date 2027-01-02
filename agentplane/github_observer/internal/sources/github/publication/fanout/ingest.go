@@ -11,6 +11,7 @@ import (
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/wakeup"
+	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
@@ -76,10 +77,8 @@ func (c *Coordinator) RunReceipts(ctx context.Context, signals <-chan struct{}) 
 				return nil
 			}
 			slog.WarnContext(ctx, "GitHub receipt processing failed, retrying", "error_type", fmt.Sprintf("%T", err))
-			select {
-			case <-ctx.Done():
+			if contextwait.Wait(ctx, 5*time.Second) != nil {
 				return nil
-			case <-time.After(5 * time.Second):
 			}
 		} else if !applied {
 			select {
