@@ -1,0 +1,30 @@
+listen = "[::]:8080"
+
+[storage]
+type = "s3"
+region = "us-east-1"
+bucket = "attic"
+# The public gateway, not the internal seaweedfs-s3 Service: Attic redirects downloads of
+# single-chunk NARs to presigned URLs on this endpoint, so clients must resolve it. Attic's own chunk
+# I/O goes through it too. Credentials come from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+endpoint = "https://s3.allegedly.works"
+
+[database]
+# URL comes from ATTIC_SERVER_DATABASE_URL.
+
+[compression]
+type = "zstd"
+
+[chunking]
+nar-size-threshold = 65536
+min-size = 16384
+avg-size = 65536
+max-size = 262144
+
+[garbage-collection]
+# Attic cache contents are disposable; age out cold entries before the
+# bucket reaches its quota and blocks uploads.
+interval = "6 hours"
+default-retention-period = "7 days"
+
+# The JWT signing key comes from ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64.

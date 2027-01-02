@@ -1,0 +1,32 @@
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: attic
+spec:
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          containers:
+            - env:
+                - name: ALLOW_REMOTE_DELETE
+                  value: "false"
+              name: package-runtime
+              volumeMounts: []
+          volumes: []
+  serviceAccountTemplate:
+    metadata:
+      name: provider-attic
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-attic
+spec:
+  package: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-attic:unset
+  packagePullSecrets:
+    - name: ducktape-images-gitlab
+  revisionActivationPolicy: Automatic
+  runtimeConfigRef:
+    name: attic
