@@ -9,6 +9,7 @@ import { visual, mobile, waitForStable } from "../../../../testing/frontend_visu
 
 // Groups the Action Service executes itself, whose results are their own JSON rather than an MCP CallToolResult.
 const NATIVE_GROUPS = new Set([
+  "actions",
   "egress_admin",
   "egress_rules",
   "environments",

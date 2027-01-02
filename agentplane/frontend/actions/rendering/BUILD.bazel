@@ -50,6 +50,7 @@ ts_library(
     srcs = ["index.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":audit_reads",
         ":dispatch",
         ":egress",
         ":environments",
@@ -65,6 +66,20 @@ ts_library(
         ":sessions",
         ":ssh",
         ":tana",
+    ],
+)
+
+ts_library(
+    name = "audit_reads",
+    srcs = ["audit_reads.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_action_presentation",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/frontend/actions:rpc",
+        "//agentplane/frontend/references:links",
     ],
 )
 
