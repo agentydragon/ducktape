@@ -9,7 +9,7 @@ context for recovery. A wire delta alone cannot establish lower token usage or s
 
 | Staging route                 | Continuation                | Provider state                                                                                                             |
 | ----------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Direct OpenAI API via LiteLLM | HTTP `previous_response_id` | `store: true`, [30-day retention and full-chain billing](https://developers.openai.com/api/docs/guides/conversation-state) |
+| Direct OpenAI API via LiteLLM | WebSocket `response.create` | `store: true`, [30-day retention and full-chain billing](https://developers.openai.com/api/docs/guides/conversation-state) |
 | ChatGPT subscription          | WebSocket `response.create` | `store: false`, latest response on the socket                                                                              |
 
 [CLIProxyAPI v8.1.27 base](../../../third_party/cli_proxy_api/README.md) forces `store: false`
@@ -23,9 +23,11 @@ Whether the backend itself rejects storage remains unknown.
    binds one delegation and Session at handshake. It rejects step or attempt headers.
 2. LiteLLM 1.114.2 forwards provider auth upstream. Send the Responses Lite flag in Codex
    `client_metadata`. A 1.112.1 mock relayed deltas but dropped Lite and exclusion headers.
-3. CLIProxyAPI pins an account per client socket and continues on that account's upstream socket
+3. For subscription routes, CLIProxyAPI pins an account per client socket and continues on that account's upstream socket
    (`sdk/api/handlers/openai/openai_responses_websocket.go`, `responsesWebsocketNativePassthroughAllowed`).
    See the [verification record](#continuation-checks--2027-01-01) for the boundary of the proxy evidence.
+   The direct API routes go from LiteLLM to OpenAI without CLIProxyAPI. With either route, the Sampler
+   starts with full context on a new socket. Compaction and the fallback after a failed handshake use HTTP.
 
 **Tracing.** Operator decision, 2026-12-18. Group Langfuse generations by Session
 (`x-litellm-session-id`, `integrations/otel/model/metadata.py:caller_session_id`).
@@ -39,7 +41,9 @@ The handshake fixes `session_id` and spend metadata
 Handshake `baggage` would repeat the first step and attempt. Frame `metadata` never reaches
 `integrations/otel/model/baggage.py:promoted_metadata` because
 `litellm_core_utils/litellm_logging.py:copy_for_new_call` copies connection parameters.
-Only HTTP generations carry step and attempt IDs.
+Only HTTP generations carry step and attempt IDs. Direct API sampling over a WebSocket still
+groups generations under the Session in Langfuse, but you cannot match a generation to its
+Sampler step or retry attempt from Langfuse metadata.
 
 ### Subscription continuation on staging
 
@@ -112,7 +116,7 @@ route catalog nor the test credentials changed.
 | Subscription WebSocket interrupt         | The pinned [executor](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/internal/runtime/executor/codex_websockets_executor.go#L209) sends the control frame on the active backend socket. [Fake providers](https://app.buildbuddy.io/invocation/aa236a43-ee13-4014-91eb-9ad2b17b42e5) verify that the Sampler recognizes `response.interrupt.accepted`; [ingress tests](https://app.buildbuddy.io/invocation/be02d333-6c71-4b2f-a09c-34200f471e9d) verify control frame relay. Receipt of that acknowledgement through the deployed proxy chain remains unobserved. |
 | Subscription WebSocket recovery          | [Fake provider passed](https://app.buildbuddy.io/invocation/be02d333-6c71-4b2f-a09c-34200f471e9d): after an idle disconnect, a replacement socket received the full context with one prior tool call and its result. A shell marker proved the tool ran once across two sockets and three requests. The staging counter records losses, not individual tool execution.                                                                                                                                                                                                                                       |
 | Responses request bytes and usage        | See the matched fake HTTP measurement below. For subscription traffic, CLIProxyAPI's upstream WebSocket is the blind spot: ingress and Langfuse see earlier copies, and the counter counts requests by outcome, not bytes. Staging generations report usage but lack a paired full replay. The stored API case ended before inference. The [test key's catalog lane](../../../model_catalog/policies.py) admits the subscription alias rather than the requested direct API alias.                                                                                                                           |
-| Direct API WebSocket latency             | No comparison was run. Keep the current HTTP transport: no approved matched benchmark shows a benefit beyond HTTP continuation, and WebSocket Langfuse generations lack step/attempt attribution. Revisit when a matched latency and attribution test is justified.                                                                                                                                                                                                                                                                                                                                          |
+| Direct API WebSocket latency             | No matched HTTP comparison was run. The [2027-01-02 staging probe](#direct-api-websocket-probe--2027-01-02) checked completion and continuation, not latency. WebSocket Langfuse generations retain Session grouping and omit step and attempt attribution.                                                                                                                                                                                                                                                                                                                                                  |
 | Anthropic live thread                    | [Failed before provider traffic](https://app.buildbuddy.io/invocation/5beb7e0e-26a5-4068-b486-0364ba647be5). `ANTHROPIC_API_KEY` was absent in the test worker. The [deployed secret sync](../../../cluster/cdk8s/litellm/buildbuddy_crossplane.py) declares the OpenAI test credential only.                                                                                                                                                                                                                                                                                                                |
 | Anthropic tool thread bytes and pairing  | See the matched fake Messages measurements below. In the signed-thinking tool fixture, continuation omits the prior assistant block and sends the matching tool result; the full request retains both. The [staging ingress exchange](#staging-ingress-checks--2027-01-01) verified tool pairing with no signed thinking in those responses.                                                                                                                                                                                                                                                                 |
 | Anthropic lost thread                    | A fake provider refuses one continued request with HTTP 404 `thread_not_found`. Its next request is a full thread create with system and all retained messages, inside the same Sampler attempt.                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -158,3 +162,11 @@ changes to the route catalog, credentials, or grants.
   (request `req_afbaa3bffe9c4eddb03dd3cf846b2f8a`, LiteLLM call
   `aab66ae5-b332-40ee-8918-1ef1cc8227f6`). No stored response ID or usage
   was available, and the probe made no retry.
+
+## Direct API WebSocket probe — 2027-01-02
+
+Five test-only requests went through the existing public-coder workload route to staging LLM
+ingress, LiteLLM, and the direct OpenAI API. Each direct alias (Astra 6.2, Sol 6.2, Terra 6.1,
+and Luna 6) completed a stored Responses Lite request. A second request on Luna's socket sent
+only a new user message and `previous_response_id` in addition to the unchanged request fields.
+The provider recalled a synthetic marker from the first message without a full replay.

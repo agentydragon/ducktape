@@ -218,10 +218,9 @@ _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.j
 # ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode. They cannot
 # continue a previous response over HTTP: CLIProxyAPI forces `store: false` and drops
 # `previous_response_id`. Use a WebSocket for continuation, as Codex does.
-# Direct OpenAI API routes use Responses Lite for remote compaction,
-# while preserving the OpenAI API's JSON exec and reasoning-effort contract; they keep each
-# response and send only the items added since it. Other third-party routes use standard
-# Responses with JSON exec.
+# Direct OpenAI API routes also continue over WebSocket, with storage enabled. They use
+# Responses Lite for remote compaction and keep the API's JSON exec and reasoning-effort
+# contract. Other third-party routes use standard Responses with JSON exec.
 _CHATGPT_SUB_RESPONSES = sampler_config.Responses(
     api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
     continuation=sampler_config.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE,
@@ -231,6 +230,7 @@ _OPENAI_API_RESPONSES = sampler_config.Responses(
     api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
     store=True,
     continuation=sampler_config.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE,
+    transport=sampler_config.RESPONSES_TRANSPORT_WEBSOCKET,
 )
 _STANDARD_RESPONSES = sampler_config.Responses(api_dialect=sampler_config.RESPONSES_DIALECT_STANDARD)
 _ANTHROPIC_MESSAGES = sampler_config.AnthropicMessages(
