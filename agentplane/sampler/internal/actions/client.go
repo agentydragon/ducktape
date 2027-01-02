@@ -103,6 +103,12 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 	return client, nil
 }
 
+// WaitForDispatcherTools gates startup on reflection of the configured Dispatcher peer.
+// Other peers continue discovery independently.
+func (c *Client) WaitForDispatcherTools(ctx context.Context) error {
+	return c.direct.WaitForDiscovery(ctx, "sessions")
+}
+
 // Close closes the gRPC connection and the opened SVID source. It is safe to call more than once.
 func (c *Client) Close() error {
 	if c == nil {
