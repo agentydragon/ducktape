@@ -31,7 +31,7 @@ def _proxy() -> OAuthProxy:
     )
 
 
-async def test_authorization_code_exchange_reads_raw_tokens_before_deleting_code() -> None:
+async def test_authorization_code_exchange_consumes_code_after_storing_raw_tokens() -> None:
     proxy = _proxy()
     state = cast(Any, proxy)
     idp_tokens = {"access_token": "upstream-access", "scope": "openid profile", "token_type": "Bearer"}
@@ -76,7 +76,7 @@ async def test_authorization_code_exchange_reads_raw_tokens_before_deleting_code
     )
 
     assert token.access_token == "fastmcp-access"
-    assert events == ["read-code", "delete-code", "store-upstream-tokens"]
+    assert events == ["read-code", "store-upstream-tokens", "delete-code"]
     state._extract_upstream_claims.assert_awaited_once_with(idp_tokens)
 
 
