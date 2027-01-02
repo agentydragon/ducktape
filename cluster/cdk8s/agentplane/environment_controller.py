@@ -321,6 +321,7 @@ def mount_settings(
         service_delegation=authority.service_delegation,
         runtime_proxy=config_pb2.RuntimeProxy(
             runner_security=proxy_client.mtls(),
+            liveness_timeout=Duration(seconds=30),
             identity_executor=(
                 config_pb2.RuntimeProxy.IdentityExecutor(
                     # New Executor RPCs require a separate grant review.

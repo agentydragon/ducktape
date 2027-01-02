@@ -157,6 +157,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
 		},
 		RuntimeProxy: &environmentsconfig.RuntimeProxy{
+			LivenessTimeout:   &durationpb.Duration{Seconds: 30},
 			RunnerSecurity:    mutualTLS(runtimeProxyCertificate),
 			Readers:           []string{peertls.AppURI},
 			ControllerCallers: []string{peertls.EnvironmentControllerURI},
@@ -867,6 +868,7 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
 		PolicyNamespace:              proto.String(servingTestNamespace),
 		RuntimeProxy: &environmentsconfig.RuntimeProxy{
+			LivenessTimeout:   &durationpb.Duration{Seconds: 30},
 			RunnerSecurity:    mutualTLS(peertlstesting.NewCA(t).Issue(t, peertls.RuntimeProxyURI)),
 			Readers:           []string{peertls.AppURI},
 			ControllerCallers: []string{peertls.EnvironmentControllerURI},

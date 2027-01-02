@@ -270,6 +270,12 @@ message RuntimeProxy {
         }];
   }
   IdentityExecutor identity_executor = 11;
+
+  // Bounds each Runtime observation and identity-executor liveness check.
+  google.protobuf.Duration liveness_timeout = 12 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 }
 
 // Settings for the Runtime gateway.

@@ -92,6 +92,7 @@ func TestIdentityExecutor(t *testing.T) {
 	}
 	config := Config{
 		Namespace: f.namespace, RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
+		ControlTiming:      ControlTiming{LivenessTimeout: 10 * time.Second},
 		ControllerServices: []string{peertls.ActionsURI},
 		ExecutorWorkloads:  a.SVIDResolver(t, []string{f.namespace}, identities), ExecutorDelegation: grant,
 	}
@@ -254,6 +255,7 @@ func TestNativeExecutorRoutes(t *testing.T) {
 	health.MarkSynced()
 	g, err := New(Config{
 		Namespace: f.namespace, RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
+		ControlTiming: ControlTiming{LivenessTimeout: 10 * time.Second},
 		ExecutorDelegation: &auth.ServiceDelegationConfig{
 			Actors:  []auth.ServiceDelegator{{SPIFFEID: peertls.CentralSamplerURI}},
 			Methods: []string{executorpb.Executor_OpenSession_FullMethodName, executorpb.Executor_StartProcess_FullMethodName, executorpb.Executor_ReadProcess_FullMethodName, executorpb.Executor_WriteProcess_FullMethodName},
@@ -412,7 +414,11 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 	health := watchhealth.New()
 	health.MarkSynced()
 	grant := &auth.ServiceDelegationConfig{Actors: []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, Methods: []string{process.ProcessService_StartProcess_FullMethodName}}
-	config := Config{Namespace: f.namespace, RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS}, ExecutorWorkloads: bound.SVIDResolver(t, []string{f.namespace}, identities), ExecutorDelegation: grant}
+	config := Config{
+		Namespace: f.namespace, RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
+		ControlTiming:     ControlTiming{LivenessTimeout: 10 * time.Second},
+		ExecutorWorkloads: bound.SVIDResolver(t, []string{f.namespace}, identities), ExecutorDelegation: grant,
+	}
 	if _, err := New(config, f.objects, f.rows, health, identities); err == nil {
 		t.Fatal("accepted start delegation without write")
 	}

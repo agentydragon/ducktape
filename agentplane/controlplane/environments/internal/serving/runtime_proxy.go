@@ -59,6 +59,7 @@ func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string
 		Namespace: namespace, RunnerSecurity: security,
 		RuntimeReaders:     settings.GetReaders(),
 		ControllerServices: settings.GetControllerCallers(),
+		ControlTiming:      runtimeproxy.ControlTiming{LivenessTimeout: settings.GetLivenessTimeout().AsDuration()},
 	}
 	if executor := settings.GetIdentityExecutor(); executor != nil {
 		config.ExecutorWorkloads = svids

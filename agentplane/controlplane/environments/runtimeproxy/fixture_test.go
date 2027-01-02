@@ -67,6 +67,17 @@ func serverMethods(t *testing.T, g *Server) auth.Methods {
 	return methods
 }
 
+func TestControlTimingRequiresPositiveLivenessTimeout(t *testing.T) {
+	for _, timeout := range []time.Duration{0, -time.Second} {
+		if err := validateControlTiming(ControlTiming{LivenessTimeout: timeout}); err == nil {
+			t.Errorf("validateControlTiming(%s) succeeded, want an error", timeout)
+		}
+	}
+	if err := validateControlTiming(ControlTiming{LivenessTimeout: time.Second}); err != nil {
+		t.Fatalf("validateControlTiming(1s): %v", err)
+	}
+}
+
 func useAPIServer(server *kubeapiserver.Server) error {
 	api = server
 	return nil
