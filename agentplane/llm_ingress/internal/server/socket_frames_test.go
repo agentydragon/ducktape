@@ -63,14 +63,15 @@ func TestSocketRelaysGrantedMessages(t *testing.T) {
 	// Over 125 bytes, so its length takes the 16-bit form.
 	long := textFrame(`{"type":"response.create","model":"$granted","input":"` + strings.Repeat("x", 150) + `"}`)
 	interrupt := textFrame(`{"type":"response.interrupt","response_id":"resp_test"}`)
+	steer := textFrame(`{"type":"response.steer","previous_response_id":"resp_fixture","input":"Use the updated fixture instruction."}`)
 	closing := clientFrame(true, opClose, "\x03\xe8")
-	stream := slices.Concat(first, ping, rest, long, interrupt, closing)
+	stream := slices.Concat(first, ping, rest, steer, long, interrupt, closing)
 	for i := range stream {
 		if n, err := socket.Write(stream[i : i+1]); n != 1 || err != nil {
 			t.Fatalf("write byte %d: %d, %v", i, n, err)
 		}
 	}
-	if want := slices.Concat(ping, first, rest, long, interrupt, closing); !bytes.Equal(backend.Bytes(), want) {
+	if want := slices.Concat(ping, first, rest, steer, long, interrupt, closing); !bytes.Equal(backend.Bytes(), want) {
 		t.Fatalf("relayed %x\nwant    %x", backend.Bytes(), want)
 	}
 }
