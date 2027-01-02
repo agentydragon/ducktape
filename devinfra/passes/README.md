@@ -36,7 +36,7 @@ the thread still applies. Fold unfinished work from an earlier run into this one
   working on.
 - Never merge a PR.
 - Never change the live cluster or a live database. Queries are read-only.
-- Dispose of any sandbox you create. Leave others alone.
+- Delete any sandbox, Agentplane Environment and volume you create. Leave others alone.
 - If nothing is worth changing, open no PR.
 
 ## Finish

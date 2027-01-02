@@ -12,7 +12,8 @@ Nix recipes we no longer need. Follow the [shared rules](README.md) too.
   before removing one.
 - **Extra state:** holds, meaning upgrades deliberately not taken, each with its reason and what would end it; and the
   features already pointed out, so they aren't repeated.
-- **Extra access:** read `agentydragon/gaffer-private` for caller checks.
+- **Extra access:** read `agentydragon/gaffer-private` for caller checks. It pins a Ducktape commit and copies some of our
+  Bazel overrides, so after a run that changed those, open a draft PR there that moves the pin and lets its CI test it.
 
 ## Order of work
 
