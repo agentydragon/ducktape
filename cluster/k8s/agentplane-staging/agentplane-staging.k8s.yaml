@@ -5406,7 +5406,7 @@ data:
         "worker_start_timeout": "4s",
         "max_output_batch_bytes": 8388608,
         "max_worker_message_bytes": 9437184,
-        "max_worker_pending_requests": 8,
+        "max_worker_pending_requests": 32,
         "worker_reap_timeout": "2s",
         "max_worker_log_bytes": 4096
       },
