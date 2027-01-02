@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from fastmcp.client import Client
 
@@ -18,8 +18,11 @@ class RefData:
     location: str
     qu: str
     group: str
-    products: list[str] = field(default_factory=list)
-    product_ids: list[int] = field(default_factory=list)
+    location_id: int
+    qu_id: int
+    group_id: int
+    products: list[str]
+    product_ids: list[int]
 
 
 async def create_ref_data(client: Client) -> RefData:
@@ -78,6 +81,9 @@ async def create_ref_data(client: Client) -> RefData:
         location=loc_name,
         qu=qu_name,
         group=group_name,
+        location_id=loc_results[0]["created_object_id"],
+        qu_id=qu_results[0]["created_object_id"],
+        group_id=group_results[0]["created_object_id"],
         products=product_names,
         product_ids=[r["created_object_id"] for r in create_results],
     )
