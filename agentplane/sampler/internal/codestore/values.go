@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"unicode/utf8"
-
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 )
 
 // ErrStoreLimit means the value was not written because it exceeded a configured quota.
@@ -29,7 +27,7 @@ func (s *Store) StoreValue(ctx context.Context, cell *Cell, key string, value js
 	if uint64(len(value)) > limits.GetStoreValueBytes() {
 		return fmt.Errorf("%w: bytes per value", ErrStoreLimit)
 	}
-	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.store", func(tx *sql.Tx) error {
+	return s.transaction(ctx, "code_mode.store", func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 		if err := q.LockCodeModeValues(ctx, cell.SessionID); err != nil {
 			return err
@@ -60,7 +58,7 @@ func (s *Store) LoadValue(ctx context.Context, cell *Cell, key string) (json.Raw
 		return nil, err
 	}
 	var value json.RawMessage
-	err = postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.load", func(tx *sql.Tx) error {
+	err = s.transaction(ctx, "code_mode.load", func(tx *sql.Tx) error {
 		if err := cellLeases.Fence(ctx, tx, cell.lease); err != nil {
 			return err
 		}

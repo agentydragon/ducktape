@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"google.golang.org/protobuf/proto"
 )
@@ -50,7 +49,7 @@ func (s *Store) Append(ctx context.Context, cell *Cell, events []*codemodepb.Cel
 	}
 
 	seq := make([]int64, 0, len(rows))
-	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.append", func(tx *sql.Tx) error {
+	err := s.transaction(ctx, "code_mode.append", func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 		var last, unread int64
 		if err := cellLeases.FenceRow(ctx, tx, cell.lease, "last_event_seq", "unread_output_bytes").Scan(&last, &unread); err != nil {
@@ -89,7 +88,7 @@ func (s *Store) Finish(ctx context.Context, cell *Cell, finished *codemodepb.Fin
 	if err != nil {
 		return err
 	}
-	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.finish", func(tx *sql.Tx) error {
+	return s.transaction(ctx, "code_mode.finish", func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 		var last int64
 		if err := cellLeases.FenceRow(ctx, tx, cell.lease, "last_event_seq").Scan(&last); err != nil {

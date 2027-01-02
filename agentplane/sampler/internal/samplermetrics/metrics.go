@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -541,6 +542,8 @@ func ProviderContinuation(ctx context.Context, route string, outcome Continuatio
 
 func operationGroup(operation string) string {
 	switch {
+	case codemetrics.IsTransaction(operation):
+		return "code_mode"
 	case strings.Contains(operation, "notification"):
 		return "notification"
 	case strings.Contains(operation, "lease"):

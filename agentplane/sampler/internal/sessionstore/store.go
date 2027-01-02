@@ -16,6 +16,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
@@ -101,7 +102,9 @@ func (s *Store) transactionWithTiming(ctx context.Context, operation string, flu
 	if databaseTiming != nil {
 		observe = func(timing postgres.NamedTransactionTiming) { *databaseTiming = timing }
 	}
+	start := time.Now()
 	err := postgres.NamedTransactionWithTiming(ctx, s.db, sql.TxOptions{}, operation, transaction, observe)
+	codemetrics.Transaction(ctx, operation, start, err)
 	finishMetrics(err == nil)
 	phases.recordMetrics(ctx, operation, err)
 	return err

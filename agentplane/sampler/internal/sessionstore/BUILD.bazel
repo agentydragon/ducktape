@@ -73,6 +73,7 @@ go_library(
         "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/historyexport",
+        "//agentplane/sampler/internal/codemetrics",
         "//agentplane/sampler/internal/codemode",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/conversationstate",
