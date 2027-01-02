@@ -423,7 +423,6 @@ py_test(
         "//agentplane/system_tests/driver:offered_models",
         "//agentplane/system_tests/driver:scenario",
         "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/scenarios:vm_environment_oom",
         "//agentplane/system_tests/vm:pytest_plugin",
         "@pypi//protobuf",
