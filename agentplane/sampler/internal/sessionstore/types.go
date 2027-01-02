@@ -20,19 +20,6 @@ type Owner struct {
 	ConversationID string
 	Generation     int
 	Token          string
-
-	// Only process and executor operations use this selector. A NULL selector
-	// addresses the frozen fixed executor, never all Environments.
-	executorEnvironment *string
-}
-
-// ForEnvironment narrows executor operations under the same conversation lease.
-func (o Owner) ForEnvironment(uid string) (Owner, error) {
-	if uid == "" {
-		return Owner{}, protocol.ErrInvalid
-	}
-	o.executorEnvironment = &uid
-	return o, nil
 }
 
 // Conversation is the durable provider conversation and its current execution fence.
@@ -456,7 +443,6 @@ type Command struct {
 
 // RemoteProcess retains unread output until the model consumes it.
 type RemoteProcess struct {
-	EnvironmentUID *string
 	ID             string
 	ConversationID string
 	Generation     int
@@ -489,7 +475,6 @@ type ExecutionState struct {
 // ExecutionProcess is the handle metadata needed to schedule or snapshot a live process. Call
 // Process when unread output, sequence state or ownership metadata is needed.
 type ExecutionProcess struct {
-	EnvironmentUID *string
 	ID             string
 	Status         executionstate.ProcessStatus
 	TTY            bool

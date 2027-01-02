@@ -85,11 +85,7 @@ type Preparation struct {
 }
 
 func (p Preparation) modelSurface() (protocol.ToolSurface, error) {
-	var launch sessionconfig.Configuration
-	if err := proto.Unmarshal(p.SessionConfiguration, &launch); err != nil {
-		return protocol.ToolSurface{}, err
-	}
-	return toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets, launch.GetPerCommandEnvironment())
+	return toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets)
 }
 
 // AnthropicParams selects the same effort and tool surface for sampling and compaction.

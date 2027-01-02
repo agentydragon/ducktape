@@ -103,10 +103,6 @@ advance the workload identity. The Controller can open only passive watches with
 identity; every control and Executor call requires the exact
 `spiffe://agentplane/runtime-proxy` service SVID. The Sessions SVID has no direct Runtime grant.
 
-On a successful Executor open or resume, the Runtime supplies its configured
-`workspace_root` in the opening response. Clients can use that directory as the
-base for relative paths on this Environment. Opening the stream creates no directory.
-
 For [ProcessService](execution/SPEC.md#caller-owned-processes), the Runtime resolves
 [`process_environment`](../config.proto) at startup. `inherit` names individual variables
 from the Runtime environment after `environment_runtime_environment` is applied.

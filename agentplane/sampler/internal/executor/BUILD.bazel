@@ -8,7 +8,6 @@ go_library(
         "failure.go",
         "identity.go",
         "processes.go",
-        "targets.go",
         "transport_adapter.go",
         "unified_exec.go",
         "view_image.go",

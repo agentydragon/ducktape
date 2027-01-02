@@ -112,18 +112,10 @@ func validateExecutionScope(scope *executorpb.ExecutionScope, environment *envco
 
 type directExecutionStream struct {
 	executorpb.Executor_OpenSessionServer
-	ctx           context.Context
-	workspaceRoot string
+	ctx context.Context
 }
 
 func (s directExecutionStream) Context() context.Context { return s.ctx }
-
-func (s directExecutionStream) Send(response *executorpb.OpenSessionResponse) error {
-	if response.GetStatus().GetOutcome() == executorpb.ExecutionStatus_OUTCOME_COMPLETED {
-		response.WorkspaceRoot = s.workspaceRoot
-	}
-	return s.Executor_OpenSessionServer.Send(response)
-}
 
 func (p *executionProxy) OpenSession(request *executorpb.OpenSessionRequest, stream executorpb.Executor_OpenSessionServer) error {
 	r := p.runtime
@@ -170,9 +162,7 @@ func (p *executionProxy) OpenSession(request *executorpb.OpenSessionRequest, str
 		}})
 	}
 	defer finish()
-	return client.OpenSession(request, directExecutionStream{
-		Executor_OpenSessionServer: stream, ctx: streamCtx, workspaceRoot: r.config.WorkspaceRoot,
-	})
+	return client.OpenSession(request, directExecutionStream{Executor_OpenSessionServer: stream, ctx: streamCtx})
 }
 
 // forwardExecutionUnary holds the Runtime admission until the unary Executor call returns.

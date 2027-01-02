@@ -27,7 +27,7 @@ const receiptTool = "get_action_request"
 func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	var definitions []protocol.CodeToolDefinition
 	if r.invokeTool != nil {
-		definitions = toolcontract.Definitions(r.budgets, r.perCommandEnvironment)
+		definitions = toolcontract.Definitions(r.budgets)
 	}
 	if r.actions != nil {
 		definitions = append(definitions, protocol.CodeToolDefinition{

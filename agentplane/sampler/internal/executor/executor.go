@@ -30,29 +30,22 @@ import (
 
 type Executor struct {
 	setupExecutorRetry backoff.Backoff
-	targets            *targets
-	targeted           bool
-
-	perCommandEnvironment bool
-	budgets               samplersettings.ToolBudgets
-	store                 *sessionstore.Store
-	owner                 sessionstore.Owner
-	transport             *transport.Transport
-	cwd                   string
-	codexPath             string
-	inherit               string
-	environment           map[string]string
-	prepareMu             sync.Mutex
-	workspacePrepared     atomic.Bool
-	dispatchMu            sync.Mutex
-	stopping              bool
-	processMu             sync.Mutex
-	processLocks          map[string]*sync.Mutex
-	processChanges        *processChangeBroadcaster
+	budgets            samplersettings.ToolBudgets
+	store              *sessionstore.Store
+	owner              sessionstore.Owner
+	transport          *transport.Transport
+	cwd                string
+	codexPath          string
+	inherit            string
+	environment        map[string]string
+	prepareMu          sync.Mutex
+	workspacePrepared  atomic.Bool
+	dispatchMu         sync.Mutex
+	stopping           bool
+	processMu          sync.Mutex
+	processLocks       map[string]*sync.Mutex
+	processChanges     *processChangeBroadcaster
 }
-
-// PerCommandEnvironment selects the same nested command tools the provider sees.
-func (e *Executor) PerCommandEnvironment() bool { return e.perCommandEnvironment }
 
 // New restores local executor state without contacting the execution environment.
 func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owner, session *sessionstore.Session, settings samplersettings.Settings) (*Executor, func() error, error) {
@@ -82,10 +75,9 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
-		setupExecutorRetry:    settings.SetupExecutorRetry(),
-		perCommandEnvironment: request.GetPerCommandEnvironment(),
-		budgets:               settings.Tools(),
-		store:                 store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.GetExecutorCodex(),
+		setupExecutorRetry: settings.SetupExecutorRetry(),
+		budgets:            settings.Tools(),
+		store:              store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.GetExecutorCodex(),
 		inherit:     settings.GetExecutorInherit(),
 		environment: map[string]string{"AGENTPLANE_SESSION_ID": session.ID}, processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
@@ -96,20 +88,14 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		return nil, nil, err
 	}
 	bindings := &storeBindings{store: store, owner: owner, workspacePrepared: &executor.workspacePrepared}
-	config := transport.Config{
+	executor.transport = transport.New(transport.Config{
 		Client: client, Connection: connection, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
 		SamplerSessionID: session.ID, EnvironmentUID: request.GetExecutor().GetTarget().GetUid(), Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
 		RPCTimeout:           settings.RPCTimeout(),
 		EffectJournalTimeout: settings.EffectJournalTimeout(),
 		CleanupTimeout:       settings.ExecutorCleanupTimeout(),
 		InitializeTimeout:    settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),
-	}
-	executor.transport = transport.New(config)
-	if executor.perCommandEnvironment {
-		// The fixed transport owns the shared connection and is used only for setup.
-		config.Connection = nil
-		executor.targets = &targets{config: config, byUID: make(map[string]*Executor)}
-	}
+	})
 	return executor, executor.close, nil
 }
 
@@ -130,7 +116,7 @@ func (e *Executor) prepareWorkspaceUsing(ctx context.Context, ensureSession func
 	if err := ensureSession(ctx); err != nil {
 		return err
 	}
-	if e.targeted || e.workspacePrepared.Load() {
+	if e.workspacePrepared.Load() {
 		return nil
 	}
 	processID, sessionID, unlock, err := e.startProcess(ctx, []string{"/bin/sh", "-c", "mkdir -p -- " + shellQuote(e.cwd)}, "/", e.environment, false)
@@ -153,14 +139,6 @@ func (e *Executor) prepareWorkspaceUsing(ctx context.Context, ensureSession func
 }
 
 func (e *Executor) Invoke(ctx context.Context, name string, arguments json.RawMessage) (any, error) {
-	target, args, err := e.commandTarget(ctx, name, arguments)
-	if err != nil {
-		return nil, err
-	}
-	return target.invoke(ctx, name, args)
-}
-
-func (e *Executor) invoke(ctx context.Context, name string, arguments json.RawMessage) (any, error) {
 	var result any
 	var err error
 	switch name {
@@ -331,7 +309,7 @@ func (e *Executor) execCommand(ctx context.Context, arguments json.RawMessage) (
 	}
 	ctx = transport.WithExpectedIncarnationUID(ctx, args.ExpectedIncarnationUID)
 	shell := e.transport.ShellSnapshot()
-	if shell != nil && !e.targeted {
+	if shell != nil {
 		if _, err := args.plan(e.cwd, shell, e.budgets); err != nil {
 			return nil, err
 		}
@@ -339,11 +317,7 @@ func (e *Executor) execCommand(ctx context.Context, arguments json.RawMessage) (
 	if err := e.prepareWorkspace(ctx); err != nil {
 		return nil, err
 	}
-	cwd, err := e.commandDirectory(ctx)
-	if err != nil {
-		return nil, err
-	}
-	plan, err := planExecCommand(arguments, cwd, e.transport.ShellSnapshot(), e.budgets)
+	plan, err := planExecCommand(arguments, e.cwd, e.transport.ShellSnapshot(), e.budgets)
 	if err != nil {
 		return nil, err
 	}
@@ -376,11 +350,7 @@ func (e *Executor) applyPatch(ctx context.Context, arguments json.RawMessage) (*
 	if err := e.prepareWorkspace(ctx); err != nil {
 		return nil, err
 	}
-	cwd, err := e.commandDirectory(ctx)
-	if err != nil {
-		return nil, err
-	}
-	processID, sessionID, unlock, err := e.startProcess(ctx, []string{e.codexPath, "--codex-run-as-apply-patch", patch}, cwd, e.environment, false)
+	processID, sessionID, unlock, err := e.startProcess(ctx, []string{e.codexPath, "--codex-run-as-apply-patch", patch}, e.cwd, e.environment, false)
 	if err != nil {
 		return nil, err
 	}
