@@ -73,19 +73,15 @@ capability metadata have separate owners.
 
 ## Direct-provider sources, 2026-10-05
 
-The October roster declared limits for 8 direct chat routes (4 Anthropic,
-2 Gemini, 2 Groq). Generation used literal values from `catalog.py`.
+The October roster declared limits for 6 direct chat routes (4 Anthropic,
+2 Gemini). Generation used literal values from `catalog.py`.
 
 | Routes           | Source                                                                                                                                                                                         | Fields / scope                                                                                                                                                                                  |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Direct Anthropic | [LiteLLM catalogue at `02f61c9c420b`](https://github.com/BerriAI/litellm/blob/02f61c9c420b9aa9de10ff673098ad7132b78f5b/model_prices_and_context_window.json)                                   | Exact unprefixed `claude-opus-5`, `claude-sonnet-5`, `claude-fable-5`, `claude-haiku-4-5-20251001` entries: `max_input_tokens` and `max_output_tokens`. Not Claude subscription or Tana limits. |
 | Direct Gemini    | Google [3.7 Flash](https://ai.google.dev/gemini-api/docs/models/gemini-3.7-flash) and [3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite), checked 2026-10-05 | Explicitly labelled **Input token limit** and **Output token limit**; both pages confirm the existing pair. Not Antigravity metadata.                                                           |
-| Groq chat        | [LiteLLM 1.100.1 bundled backup at `1dba17b10ded`](https://github.com/BerriAI/litellm/blob/1dba17b10ded12ad0021edb453ba2c54e4637928/litellm/model_prices_and_context_window_backup.json)       | Exact `groq/llama-3.3-70b-versatile` and `groq/llama-3.1-8b-instant` input/output entries, verified against our pinned wheel's backup.                                                          |
 
-The current remote catalogue omits the two Groq Llama entries; their selected source
-is the pinned backup, not a guessed sibling model. Groq's documentation returned 403
-during this audit. These are **last-known metadata declarations, not a fresh availability
-or capacity verification**. No inference probes were run. Anthropic's direct-API pairs
+These are **declarations, not a capacity verification**. No inference probes were run. Anthropic's direct-API pairs
 are attached to separate model values; newer subscription declarations have their own
 [source below](#claude-subscription-refresh-2026-10-09).
 Embeddings, transcription, Antigravity, Ollama, Tana, and subscription-route source
@@ -167,9 +163,7 @@ those need separate treatment, not deletion alongside limits.
 | Google Gemini Embedding 001                         |               2048 |              absent |         2048 |
 | Groq Whisper                                        |             absent |              absent |       absent |
 
-The bundled catalogue differs: GPT-6 entries are absent. Bundled Groq
-Llama 3.3 70B has 131072/32768/32768, and Llama 3.1 8B has all three at 131072;
-those exact entries are absent from the remote snapshot.
+The bundled catalogue differs: GPT-6 entries are absent.
 
 Additional cases:
 
@@ -376,7 +370,6 @@ These are fallback declarations, **not verified serving limits**. Values are inp
 | Antigravity Gemini/GPT-OSS names                 | No compatible static token-limit match; some capability rules have no token fields               | No compatible static token-limit match                                         |
 | Direct Gemini chat                               | 1048576 / 65536                                                                                  | Same                                                                           |
 | Gemini embeddings, including bare alias          | 8192 or 2048 input; legacy `max_tokens` repeats input                                            | Same; no output ceiling                                                        |
-| Groq Llama chat                                  | No exact current matches                                                                         | Llama 3.3: 131072 / 32768; Llama 3.1: 131072 / 131072                          |
 | Groq Whisper                                     | Entries have no token-limit fields                                                               | Same                                                                           |
 | Native Ollama chat/embedding                     | Adapter may query `/api/show`, copying `context_length` to input, output and legacy token fields | Not disabled by selecting the bundled map; not necessarily effective `num_ctx` |
 | OpenAI-compatible Ollama custom tags             | No compatible static token-limit matches found                                                   | Same                                                                           |

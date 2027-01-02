@@ -140,6 +140,12 @@ The configured 3.7 and 3.8 Flash High IDs were absent.
   [#11087](https://github.com/agentydragon/ducktape/pull/11087) recorded HTTP 200
   on CLIProxyAPI `/v1/messages` at low, medium and high effort and restored High.
   This check covered neither `-tiered` nor token boundaries.
+- **2027-01-02** — through LiteLLM, `gemini-3-flash`, `gemini-3.5-flash-lite`,
+  `gemini-3.1-flash-image` and `claude-sonnet-4-6` answered.
+  `gemini-3.8-flash-high`, `claude-opus-4-6-thinking` and `gpt-oss-120b-medium`
+  got HTTP 400 "unknown provider", as the first two did on
+  [2026-12-04](../agentplane/sampler/x/context_compatibility/README.md#antigravity-through-the-responses-bridge).
+  Their routes were removed.
 
 See [`ANTIGRAVITY_ROUTES`](catalog.py) for the roster. Before adding
 `gemini-pro-agent`, `gemini-3.1-pro-low` or `-tiered`, match the exact ID in the

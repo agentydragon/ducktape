@@ -313,23 +313,15 @@ _SUBSCRIPTION_HAIKU = Model(
 # API (cloudcode-pa.googleapis.com), not the public Gemini Developer API, and
 # `internal/translator/antigravity/claude/` is a dedicated Anthropic-Messages
 # translator for it -- the same wire mechanism already used for the chatgpt-sub/
-# anthropic-max20 routes below. The account bundles three unrelated model families
-# under one weekly-refreshing quota (two buckets: "Gemini models" and "Claude and GPT
-# models"; confirmed live via the management UI's quota refresh, 2026-09-25):
-# non-current-generation Claude, Google's own Gemini lineup under Antigravity-specific
-# slugs that don't match the public API names (reasoning-tier suffixes baked into the
-# slug: -high/-low/-lite/-agent), and the open-weight (Apache-2.0) gpt-oss-120b, which
-# Google can self-host like anyone else. The 2026-10-15 CLIProxyAPI account list included
-# gemini-3-flash and gemini-3.5-flash-lite, both registered by the pinned source. On
-# 2026-10-19 the live account list also exposed the exact gemini-3.8-flash-high ID, which
-# is registered below; gemini-3.8-flash-tiered is not registered under that exact name.
-# The two Pro IDs are also absent from the pinned source and remain unserved until it
-# registers them again.
-# Dated source/account intersections are recorded in antigravity_limits.md. Image, Claude
-# and GPT-OSS remain distinct routes.
+# anthropic-max20 routes below. The account has one weekly-refreshing quota with two
+# buckets: "Gemini models" and "Claude and GPT models" (management UI, 2026-09-25).
+# Its Gemini slugs don't match the public API names: some carry a reasoning tier
+# (-high/-low/-lite/-agent/-tiered). CLIProxyAPI answers "unknown provider" for a
+# registered ID that the account does not currently list, and that list changes.
+# Dated checks are recorded in antigravity_limits.md.
 #
-# `reasoning` mirrors the slug's own baked-in effort tier (-high/-agent/-medium as
-# True, -low/-lite/plain/-image as False). OpenClaw consumes this capability flag;
+# `reasoning` mirrors the slug's own baked-in effort tier (thinking as True,
+# -lite/plain/-image as False). OpenClaw consumes this capability flag;
 # the Agentplane projection separately uses the route's declared effort choices.
 #
 # Gemini pairs use our account's 2026-10-05 fetchAvailableModels response, not
@@ -340,19 +332,13 @@ _SUBSCRIPTION_HAIKU = Model(
 # output from it. The other Gemini pairs are sourced metadata, not capacity probes.
 # Preserve Google's 65535/65536 output distinction and consumer-owned budgets.
 #
-# Claude/GPT-OSS use the same dated response and CLIProxyAPI's declared mapping
+# Claude uses the same dated response and CLIProxyAPI's declared mapping
 # of ContextLength to max_input_tokens. LiteLLM does not inherit backend model-list
 # limits, so we publish them explicitly. See antigravity_limits.md for provenance.
 # TODO: Input boundaries and joint input/output capacity are untested; these are
 # gateway declarations, not capacity measurements. The image model has no pair.
 
 
-_ANTIGRAVITY_OPUS = Model(
-    id="claude-opus-4-6-thinking",
-    display_name="Claude Opus 4.6 (Thinking)",
-    reasoning=True,
-    limits=TokenLimits(max_input_tokens=250_000, max_output_tokens=64_000),
-)
 _ANTIGRAVITY_SONNET = Model(
     id="claude-sonnet-4-6",
     display_name="Claude Sonnet 4.6 (Thinking)",
@@ -557,9 +543,6 @@ FABLE_5_2_API = Route(
 )
 ANTHROPIC_API_ROUTES = (OPUS_5_5_API, SONNET_5_5_API, HAIKU_5_5_API, FABLE_5_2_API)
 ANTIGRAVITY_MESSAGES = Upstream(Provider.ANTIGRAVITY, "anthropic", "messages", supports_function_calling=True)
-ANTIGRAVITY_OPUS = Route(
-    _ANTIGRAVITY_OPUS, ANTIGRAVITY_MESSAGES, publish_limits=True, reasoning_efforts=_ANTHROPIC_EFFORTS
-)
 ANTIGRAVITY_SONNET = Route(
     _ANTIGRAVITY_SONNET, ANTIGRAVITY_MESSAGES, publish_limits=True, reasoning_efforts=_ANTHROPIC_EFFORTS
 )
@@ -585,55 +568,18 @@ ANTIGRAVITY_GEMINI_FLASH_LITE = Route(
     publish_limits=True,
     reasoning_efforts=_ANTIGRAVITY_GEMINI_EFFORTS,
 )
-ANTIGRAVITY_GEMINI_38_FLASH_HIGH = Route(
-    Model(
-        id="gemini-3.8-flash-high",
-        display_name="Gemini 3.8 Flash (High)",
-        reasoning=True,
-        limits=TokenLimits(max_input_tokens=1_048_576, max_output_tokens=65_536),
-    ),
-    ANTIGRAVITY_MESSAGES,
-    publish_limits=True,
-    reasoning_efforts=("low", "medium", "high"),
-)
 # Re-enable `gemini-pro-agent` and `gemini-3.1-pro-low` only after the pinned
 # CLIProxyAPI model registry registers those exact Antigravity IDs again and the
 # deployed image includes that revision. The staging failure showed that a route
 # accepted by LiteLLM can still fail CLIProxyAPI's provider lookup.
-# `gemini-3.8-flash-tiered` is a different, unregistered ID; use the exact `-high` ID above.
 ANTIGRAVITY_FLASH_IMAGE = Route(
     Model(id="gemini-3.1-flash-image", display_name="Gemini 3.1 Flash Image", reasoning=False), ANTIGRAVITY_MESSAGES
 )
-ANTIGRAVITY_GPT_OSS_120B_MEDIUM = Route(
-    Model(
-        id="gpt-oss-120b-medium",
-        display_name="GPT-OSS 120B (Medium)",
-        reasoning=True,
-        limits=TokenLimits(max_input_tokens=131_072, max_output_tokens=32_768),
-    ),
-    ANTIGRAVITY_MESSAGES,
-    publish_limits=True,
-)
 ANTIGRAVITY_ROUTES = (
-    ANTIGRAVITY_OPUS,
     ANTIGRAVITY_SONNET,
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
-    ANTIGRAVITY_GEMINI_38_FLASH_HIGH,
     ANTIGRAVITY_FLASH_IMAGE,
-    ANTIGRAVITY_GPT_OSS_120B_MEDIUM,
-)
-GROQ_CHAT = Upstream(Provider.GROQ, "groq", "chat", supports_function_calling=True)
-# Exact `groq/<id>` input/output entries from the LiteLLM 1.100.1 backup snapshot:
-# https://github.com/BerriAI/litellm/blob/1dba17b10ded12ad0021edb453ba2c54e4637928/litellm/model_prices_and_context_window_backup.json
-# The 2026-10-05 remote catalogue omits these IDs. Preserve that snapshot's
-# last-known metadata explicitly, not a sibling-model guess or availability claim.
-GROQ_CHAT_ROUTES = tuple(
-    Route(model, GROQ_CHAT, publish_limits=True)
-    for model in (
-        Model("llama-3.3-70b-versatile", limits=TokenLimits(max_input_tokens=131_072, max_output_tokens=32_768)),
-        Model("llama-3.1-8b-instant", limits=TokenLimits(max_input_tokens=131_072, max_output_tokens=131_072)),
-    )
 )
 GROQ_TRANSCRIBE = Upstream(Provider.GROQ, "groq", "transcribe")
 GROQ_AUDIO_ROUTES = tuple(
@@ -663,7 +609,6 @@ SERVED_ROUTES: tuple[Route, ...] = (
     *ANTHROPIC_SUBSCRIPTION_ROUTES,
     *ANTHROPIC_API_ROUTES,
     *ANTIGRAVITY_ROUTES,
-    *GROQ_CHAT_ROUTES,
     *GROQ_AUDIO_ROUTES,
     *GEMINI_ROUTES,
     *GEMINI_EMBEDDING_ROUTES,
