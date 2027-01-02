@@ -87,7 +87,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   const inventory = useRequiredEnvironmentsLive();
   const environments = inventory.snapshot;
   const initialEnvironment = environments?.find(({ uid }) => uid === environmentFromLink);
-  const identities = useIdentities();
+  const { identities, current: identityInventoryCurrent } = useIdentities();
   const presets = useQuery({ queryKey: ["environment-presets"], queryFn: listEnvironmentPresets });
   const models = useQuery({ queryKey: ["session-launch-models"], queryFn: listModels });
   const environmentForm = useQuery({ queryKey: ["environment-form"], queryFn: getEnvironmentForm });
@@ -112,7 +112,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   const sessions = useSessionInventory()?.sessions;
   const sampler = draft.harness === Harness.CENTRAL_SAMPLER;
   const target = sampler ? undefined : environments?.find(({ uid }) => uid === environmentUid);
-  const existing = identities.identities?.find(({ identity }) => identity?.uid === identityUid)?.identity;
+  const existing = identities?.find(({ identity }) => identity?.uid === identityUid)?.identity;
   const policy = usePolicyResources(
     sampler && mode === "existing" && identityUid ? { case: "identityUid", value: identityUid } : undefined,
     undefined
@@ -148,7 +148,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
     if (preset?.identity.case === "existingIdentity") {
       setMode("existing");
       const name = preset.identity.value;
-      setIdentityUid(identities.identities?.find(({ identity }) => identity?.name === name)?.identity?.uid ?? null);
+      setIdentityUid(identities?.find(({ identity }) => identity?.name === name)?.identity?.uid ?? null);
     } else if (preset?.identity.case === "newIdentity") {
       setMode("new");
       setIdentityUid(null);
@@ -168,11 +168,11 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   });
   const inventoryCurrent = environmentInventoryFresh(inventory);
   useEffect(() => {
-    if (initialized.current || !sessionPresets || !models.data || !identities.current) return;
+    if (initialized.current || !sessionPresets || !models.data || !identityInventoryCurrent) return;
     if (environmentFromLink !== null && !inventoryCurrent) return;
     initialized.current = true;
     initialize();
-  }, [environmentFromLink, identities.current, inventoryCurrent, models.data, sessionPresets]);
+  }, [environmentFromLink, identityInventoryCurrent, inventoryCurrent, models.data, sessionPresets]);
 
   function rememberIdentity(identity: Identity, bound: boolean): void {
     keptRef.current = { identity, bound };
@@ -279,7 +279,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
       label: preset.title || value,
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  const identityChoices = (identities.identities ?? []).flatMap(({ identity }) =>
+  const identityChoices = (identities ?? []).flatMap(({ identity }) =>
     identity?.uid && identity.name ? [{ value: identity.uid, label: identity.name }] : []
   );
   const environmentChoices = (environments ?? []).map((environment) => ({
@@ -299,7 +299,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
             ? "No models are available for the selected harness."
             : !parsed.value
               ? "Correct the Session options before creating a Session."
-              : !identities.current
+              : !identityInventoryCurrent
                 ? "Waiting for the Identity inventory."
                 : !sampler && (!inventoryCurrent || !target)
                   ? "Choose an existing Environment."

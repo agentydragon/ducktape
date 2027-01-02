@@ -1,5 +1,4 @@
 import { EnvironmentStatusTrigger } from "./status_tooltip";
-import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import { NotificationStatus } from "../notifications/notification_status";
 import { Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text } from "@mantine/core";
 import { IconPlus } from "../ui/icons";

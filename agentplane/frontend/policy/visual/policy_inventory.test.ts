@@ -88,14 +88,17 @@ visual("test_environment_dense_grants", "both", async (page, capture) => {
   await capture({ target: page.locator("#app"), checkpoint: "policy-set-details" });
 });
 
-visual("test_thread_form_dense_identity_grants", "both", async (page, capture) => {
-  await page.evaluate(() => window.grants.addRealisticPolicyGrants());
-  await page.evaluate(() => window.grants.bindEnvironmentIdentity("ready-environment", "coder-identity"));
-  await mount(page, "/environments/ready-environment");
-  await page.getByRole("button", { name: "New session", exact: true }).click();
-  const section = page
-    .getByRole("group", { name: "New session" })
-    .getByRole("region", { name: "Environment identity" });
+visual("sampler_launch_with_dense_identity_grants", "both", async (page, capture) => {
+  await page.evaluate(() => {
+    window.grants.addRealisticPolicyGrants();
+    window.grants.modelFlags.set("centralSamplerEnabled");
+  });
+  await mount(page, "/sessions/new");
+  const section = page.getByRole("region", { name: "New session" });
+  const identity = section.getByRole("combobox", { name: "Existing Identity" });
+  await expect(identity).toBeVisible();
+  await identity.click();
+  await page.getByRole("option", { name: "coder-identity", exact: true }).click();
   await expect(section.getByRole("list", { name: "Effective policy sets" })).toBeVisible();
   await expect(section.getByRole("button", { name: "send-to-coders", exact: true })).toBeVisible();
   await section.scrollIntoViewIfNeeded();

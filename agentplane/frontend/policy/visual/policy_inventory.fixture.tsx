@@ -1,6 +1,6 @@
 import "@mantine/core/styles.css";
 
-import { Routes } from "react-router";
+import { Route, Routes } from "react-router";
 
 import { Connections } from "../../connections/management";
 import { connectionRoutes } from "../../connections/testing/connection_fixtures";
@@ -9,6 +9,8 @@ import { bindEnvironmentIdentity } from "../../environments/testing/environment_
 import { identities, identityBindings } from "../../identities/testing/identities";
 import { identityActionPolicies } from "../../identities/testing/identity_routes";
 import { identityScreens } from "../../identities/testing/identity_screens";
+import { NewSessionPage } from "../../sessions/new_session_page";
+import { modelFlags } from "../../sessions/testing/model_routes";
 import { registerRoutes } from "../../testing/fetch_mock";
 import { LiveProviders } from "../../testing/live_page";
 import { mountPage, mountSettingsTab } from "../../testing/page_frame";
@@ -36,6 +38,7 @@ function mountRoute(route: string): void {
     <LiveProviders>
       <Routes>
         {environmentScreens}
+        <Route path="/sessions/new" element={<NewSessionPage />} />
         {identityScreens}
       </Routes>
     </LiveProviders>
@@ -52,8 +55,9 @@ declare global {
       addRealisticPolicyGrants: typeof addRealisticPolicyGrants;
       mountRoute: typeof mountRoute;
       mountConnections: typeof mountConnections;
+      modelFlags: typeof modelFlags;
       bindEnvironmentIdentity: typeof bindEnvironmentIdentity;
     };
   }
 }
-window.grants = { addRealisticPolicyGrants, mountRoute, mountConnections, bindEnvironmentIdentity };
+window.grants = { addRealisticPolicyGrants, mountRoute, mountConnections, bindEnvironmentIdentity, modelFlags };
