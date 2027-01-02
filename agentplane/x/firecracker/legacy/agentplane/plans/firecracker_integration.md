@@ -1,6 +1,6 @@
 # Firecracker cluster integration
 
-[Decision and rollout](task_dag.md#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary) · [Launcher and staging admission](../controlplane/environments/docs/firecracker_sandboxes.md)
+[Decision and rollout](https://github.com/agentydragon/ducktape/blob/fe778fd2f97cf9067bdb0e48b360b0f43dfd44e3/agentplane/plans/task_dag.md#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary) · [Launcher and staging admission](../controlplane/environments/docs/firecracker_sandboxes.md)
 
 ## Who needs privilege?
 
