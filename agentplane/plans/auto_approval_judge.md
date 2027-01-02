@@ -216,6 +216,11 @@ docs cover multiple versions, connection types and feature settings.
   Messages API has no agent item like Codex's `agent_message`, so it is presumably marked text in a user turn.
   **To-do** (Rai, 2027-01-02 00:51 UTC): research the Claude side, for example by delivering a cross-session
   message and reading how the receiving session's stored transcript records it. No binary inspection.
+  Thought, not a build go (Rai, 00:51 UTC): "Theoretically if we wanted we could serialize it differently by model
+  API." The central Sampler builds each provider request, so it could render mailbox entries per route: an
+  `agent_message`-style item on Responses, marked text in a user turn on Anthropic Messages. **Unverified:**
+  whether the Responses API accepts `agent_message` items from clients other than Codex. Hosted harnesses keep
+  their own rendering.
 - **What it leaves out, and why.** The [post][claude-post]: "we strip out Claude's own messages and tool outputs,
   making it reasoning-blind by design", so the agent can't argue the classifier into a decision, and hostile
   tool output never reaches it. Including them measured worse; tool calls alone lost the user-intent anchor. A
