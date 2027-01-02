@@ -4,6 +4,7 @@
 // Contract-backed entries use the contract: namespace, reflected RPCs their service path, other Actions group keys.
 // Unknown identities, contracts or payloads fall back to the host's generic view.
 import { ActionRendering, type ActionRegistry } from "./dispatch";
+import { actionAuditPresentationGroup } from "./audit_reads";
 import { egressAdminPresentationGroup, egressRulesPresentationGroup } from "./egress";
 import { kubernetesAdminPresentationGroup } from "./kubernetes_admin/index";
 import { githubPresentationGroup } from "./github/index";
@@ -21,6 +22,7 @@ import { sshPresentationGroup } from "./ssh/index";
 
 // Maps avoid prototype-key lookups for group and Action names.
 export const ACTION_RENDERERS: ActionRegistry = new Map([
+  actionAuditPresentationGroup,
   egressAdminPresentationGroup,
   egressRulesPresentationGroup,
   kubernetesAdminPresentationGroup,

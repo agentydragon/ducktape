@@ -496,6 +496,7 @@ ts_library(
 ts_library(
     name = "notifications",
     srcs = [
+        "notifications/audit_reads.ts",
         "notifications/command.ts",
         "notifications/common.ts",
         "notifications/decision.ts",

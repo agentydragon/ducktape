@@ -6,6 +6,7 @@ load("//testing/frontend_visual:ts_visual_test.bzl", "visual_suite")
 
 # Group, renderer module, exported map, owning Bazel target, browser shards.
 _GROUPS = [
+    ("actions", "audit_reads", "actionAuditPresentationGroup", "audit_reads", 1),
     ("egress_admin", "egress", "egressAdminPresentationGroup", "egress", 1),
     ("egress_rules", "egress", "egressRulesPresentationGroup", "egress", 1),
     ("environments", "environments/index", "environmentsPresentationGroup", "environments", 1),
@@ -26,6 +27,7 @@ _CONTRACT_NAMESPACES = {"gmail": "contract:gmail", "grocy_sf": "contract:grocy",
 
 # Reflected groups register under the service path their receipts record.
 _RPC_SERVICES = {
+    "actions": "/agentplane.action_service.ActionService",
     "egress_admin": "/agentplane.egress.EgressAdminService",
     "egress_rules": "/agentplane.egress.EgressRulesService",
     "environments": "/agentplane.environments.v1.EnvironmentService",
@@ -37,6 +39,7 @@ VISUAL_ACTION_GROUPS = [_CONTRACT_NAMESPACES.get(group, _RPC_SERVICES.get(group,
 
 # Spec dependencies beyond the shared presentation cases: native groups build their examples from these messages.
 _SPEC_DEPS = {
+    "actions": ["//agentplane/action_service/api:action_service_pb"],
     "egress_admin": ["//agentplane/egress/api:egress_admin_pb"],
     "egress_rules": ["//agentplane/egress/api:egress_rules_pb"],
     "environments": ["//agentplane/controlplane/environments/api:environment_service_pb", "//agentplane/proto:volume_pb"],
