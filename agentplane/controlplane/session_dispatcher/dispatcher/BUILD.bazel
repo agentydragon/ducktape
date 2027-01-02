@@ -69,6 +69,7 @@ go_library(
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",
+        "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/subscriptions/api:notifications_go_proto",
         "//agentplane/subscriptions/sourcecodec",
         "@com_github_google_uuid//:uuid",

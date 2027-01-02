@@ -7,12 +7,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -57,6 +60,24 @@ func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string,
 		return status.Error(codes.InvalidArgument, "setup_script exceeds 65536 UTF-8 bytes")
 	}
 	return nil
+}
+
+func (r *SessionDeliveryRouter) CheckMidRequestInputSupport(ctx context.Context) error {
+	if r.Target == nil {
+		return status.Error(codes.FailedPrecondition, "central Sampler is not configured")
+	}
+	target := centralHostTarget(r.Target, r.Host.Timeout)
+	conn, err := svidclient.Dial(target.address, target.timeout, target.tls)
+	if err != nil {
+		return status.Error(codes.Unavailable, "cannot connect to the central Sampler to validate mid_request_input")
+	}
+	defer conn.Close()
+	ctx = metadata.NewOutgoingContext(ctx, metadata.MD{})
+	_, err = sampleradminpb.NewSamplerAdminServiceClient(conn).CheckMidRequestInputSupport(ctx, &sampleradminpb.CheckMidRequestInputSupportRequest{})
+	if status.Code(err) == codes.Unimplemented {
+		return status.Error(codes.FailedPrecondition, "the central Sampler does not support explicit mid_request_input")
+	}
+	return err
 }
 
 func (r *SessionDeliveryRouter) hostTarget(session *store.Session, environment EnvironmentSnapshot) (harnessHostTarget, error) {

@@ -80,7 +80,7 @@ Pod replacement, and wake with deployed services.
   `agentplane session-dispatcher create` creates one. The `sessions/GetSession` Action reads this
   record alone; the Session's independent History summary answers through `history/GetSessionSummary`.
 - **Session options**: The operator can supply typed options on creation and read them on the Session record.
-  `UpdateSessionOptions` is operator-only. Its empty mask is a no-op; the first options fields will define which paths can change.
+  `UpdateSessionOptions` is operator-only. The mutable `mid_request_input` applies at the next central Sampler request. Its empty mask is a no-op.
 - **Watching Sessions**: `WatchSessions` streams the same authorized records, including Sessions
   History has not recorded, then `CaughtUp` and changed current records. Its opaque `resume_token`
   binds the version to the effective read scope; another scope is `INVALID_ARGUMENT`. Retained

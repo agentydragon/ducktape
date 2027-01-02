@@ -2,6 +2,7 @@ package residentruntime
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,8 +58,16 @@ func setProviderRetryDueNow(t *testing.T, store *sessionstore.Store, intentID st
 
 func startProviderSamplingRuntime(t *testing.T, store *sessionstore.Store, settings samplersettings.Settings) (*Runtime, func()) {
 	t.Helper()
+	return startProviderSamplingRuntimeWithOptions(t, store, settings, nil)
+}
+
+func startProviderSamplingRuntimeWithOptions(t *testing.T, store *sessionstore.Store, settings samplersettings.Settings,
+	cutOnInput func(context.Context, string) bool,
+) (*Runtime, func()) {
+	t.Helper()
 	manager, _ := newFakeCodeModeManager(t)
 	runtime := New(store, settings, manager)
+	runtime.cutOnInput = cutOnInput
 	cancel, done := startRuntimeForTest(t, runtime)
 	var once sync.Once
 	stop := func() {
@@ -508,6 +518,8 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 	stop()
 }
 
+func cutSamplingInput(context.Context, string) bool { return true }
+
 func TestSteeringCutsHTTPAndLetsTheReplacementFinish(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
@@ -551,7 +563,7 @@ func TestSteeringCutsHTTPAndLetsTheReplacementFinish(t *testing.T) {
 	})
 	settings := providerSamplingSettings(provider.URL, 1)
 	settings.ProviderAttemptBudget = proto.Int32(2)
-	runtime, stop := startProviderSamplingRuntime(t, store, settings)
+	runtime, stop := startProviderSamplingRuntimeWithOptions(t, store, settings, cutSamplingInput)
 	t.Cleanup(release)
 	channeltest.ClosedWithin(t, 10*time.Second, firstStreaming, "partial provider response")
 	_ = receiveProviderRequest(t, provider)
@@ -618,6 +630,67 @@ func TestSteeringCutsHTTPAndLetsTheReplacementFinish(t *testing.T) {
 	stop()
 }
 
+func TestSamplingOptionsChangeAtTheNextRequest(t *testing.T) {
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	const turn = "fixture-option-boundary"
+	storetest.AdmitInput(t, store, session.ID, turn, "fixture initial input")
+	completeFirst := make(chan struct{})
+	secondCanceled := make(chan struct{})
+	var release sync.Once
+	finishFirst := func() { release.Do(func() { close(completeFirst) }) }
+	var cut atomic.Bool // Start with explicit WAIT.
+	provider := newMockProviderServer(t, 3, func(w http.ResponseWriter, req *http.Request, request recordedProviderRequest) {
+		switch request.Number {
+		case 1:
+			if err := providerTurnProgressResponse(w, req, completeFirst); err != nil {
+				t.Errorf("WAIT request did not complete: %v", err)
+			}
+		case 2:
+			defer close(secondCanceled)
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-req.Context().Done()
+		case 3:
+			if err := writeSamplingSuccess(w, "fixture-option-replacement", "fixture option turn done"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	settings := providerSamplingSettings(provider.URL, 1)
+	settings.ProviderBatchEvents = proto.Int32(1)
+	runtime, _ := startProviderSamplingRuntimeWithOptions(t, store, settings, func(context.Context, string) bool { return cut.Load() })
+	t.Cleanup(finishFirst)
+	_ = receiveProviderRequest(t, provider)
+	eventually.Within(t, 10*time.Second, func() (bool, string) {
+		entries, err := store.Events(t.Context(), session.ID, 0, 4096)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.GetEvent().GetTextDelta() != nil {
+				return true, ""
+			}
+		}
+		return false, "WAIT has not published streaming progress"
+	})
+	cut.Store(true)
+	storetest.AdmitInput(t, store, session.ID, "fixture-input-during-wait", "fixture input during WAIT")
+	runtime.Wake(session.ID)
+	finishFirst()
+	if body := string(receiveProviderRequest(t, provider)); !strings.Contains(body, "progress progress") || !strings.Contains(body, "fixture input during WAIT") {
+		t.Fatalf("request following WAIT did not use both the completed response and the queued input: %s", body)
+	}
+	storetest.AdmitInput(t, store, session.ID, "fixture-input-during-cut", "fixture input during CUT")
+	runtime.Wake(session.ID)
+	channeltest.ClosedWithin(t, 10*time.Second, secondCanceled, "second request cut after options update")
+	if body := string(receiveProviderRequest(t, provider)); !strings.Contains(body, "fixture input during CUT") {
+		t.Fatalf("replacement did not see the input: %s", body)
+	}
+	waitProviderCommandOutcome(t, store, session.ID, turn, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+}
+
 func TestSteeringEndsProviderBackoff(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
@@ -633,7 +706,7 @@ func TestSteeringEndsProviderBackoff(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	runtime, _ := startProviderSamplingRuntime(t, store, providerSamplingSettings(provider.URL, 1))
+	runtime, _ := startProviderSamplingRuntimeWithOptions(t, store, providerSamplingSettings(provider.URL, 1), cutSamplingInput)
 	_ = receiveProviderRequest(t, provider)
 	id := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, turn, 1, string(sessionstore.IntentResultAbandoned))
 	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET retry_not_before=clock_timestamp()+interval '1 hour' WHERE intent_id=$1`, id); err != nil {

@@ -264,6 +264,9 @@ func TestDispatcherDirectCallerMap(t *testing.T) {
 		{"ArchiveSession", app, true},
 		{"ArchiveSession", observer, false},
 		{"UnarchiveSession", app, false},
+		{"ReadSessionOptions", peertls.CentralSamplerURI, true},
+		{"ReadSessionOptions", app, false},
+		{"ReadSessionOptions", observer, false},
 	} {
 		if got := methods.AllowsService(prefix+tc.method, tc.caller); got != tc.want {
 			t.Errorf("%s on %s = %t; want %t", tc.caller, tc.method, got, tc.want)

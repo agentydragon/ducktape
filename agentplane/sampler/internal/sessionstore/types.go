@@ -359,7 +359,8 @@ type ProviderAttemptFailure struct {
 	Class  ProviderAttemptFailureClass
 	Reason string
 	// RetryHint is the provider's Retry-After for a transient failure; zero means none.
-	RetryHint time.Duration
+	RetryHint  time.Duration
+	CutOnInput bool
 }
 
 // ProviderRetrySuppression explains why a terminal provider attempt cannot use its frozen
@@ -386,6 +387,7 @@ type ProviderAttempt struct {
 	Budget          int
 	Generation      int
 	Expired         bool
+	CutOnInput      bool
 	RetryIn         time.Duration
 	Retryable       bool
 	Ready           bool

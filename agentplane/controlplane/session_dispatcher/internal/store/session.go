@@ -213,7 +213,7 @@ func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
 	return spec, nil
 }
 
-func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID string, spec *sessionpb.SessionSpec, setupScript *string, options *dispatcherpb.SessionOptions) error {
+func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID string, spec *sessionpb.SessionSpec, setupScript *string) error {
 	if spec == nil || identityUID == "" || o.ExecutionIdentity.GetUid() != identityUID || o.Placement != placement || !ptr.Equal(o.SetupScript, setupScript) {
 		return ErrSessionConflict
 	}
@@ -230,7 +230,7 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID
 	if sessionplacement.TargetUID(spec.Placement) == "" {
 		return ErrSessionConflict
 	}
-	if !proto.Equal(original, spec) || !proto.Equal(o.Options, normalizedOptions(options)) {
+	if !proto.Equal(original, spec) {
 		return ErrSessionConflict
 	}
 	return nil
@@ -284,7 +284,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 			if err := existing.AuthorizeCreateRetry(caller); err != nil {
 				return err
 			}
-			if err := existing.MatchRequest(sessionPlacement, execution.Identity.GetUid(), spec, setupScript, options); err != nil {
+			if err := existing.MatchRequest(sessionPlacement, execution.Identity.GetUid(), spec, setupScript); err != nil {
 				return err
 			}
 			result = existing
@@ -337,6 +337,55 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 		return nil, ErrNotFound
 	}
 	return o, err
+}
+
+// ReadSessionOptions reads only the settings needed at a provider request boundary.
+func (s *Store) ReadSessionOptions(ctx context.Context, id string) (*dispatcherpb.SessionOptions, error) {
+	data, err := s.q.ReadSessionOptions(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	options := new(dispatcherpb.SessionOptions)
+	if err := proto.Unmarshal(data, options); err != nil {
+		return nil, err
+	}
+	return options, nil
+}
+
+func (s *Store) SetSessionOptions(ctx context.Context, id string, caller Caller,
+	options *dispatcherpb.SessionOptions, check func(*Session) error,
+) (*Session, error) {
+	data, err := Wire(options)
+	if err != nil {
+		return nil, err
+	}
+	var result *Session
+	err = s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
+		locked, err := lockSessionForCaller(ctx, q, id, caller)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := check(locked); err != nil {
+			return err
+		}
+		changed, err := q.SetSessionOptions(ctx, data, id)
+		if err != nil {
+			return err
+		}
+		if changed == 0 {
+			result = locked
+			return nil
+		}
+		result, err = getSession(ctx, q, id)
+		return err
+	})
+	return result, err
 }
 
 func (s *Store) GetSessionForCaller(ctx context.Context, id string, caller Caller) (*Session, error) {

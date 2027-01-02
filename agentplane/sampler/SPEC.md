@@ -1008,6 +1008,26 @@ Codex's network, filesystem, permission-profile and subagents sections are omitt
 those boundaries. **Deviation:** the executor connects lazily, so a shell first learned after the
 initial context renders an update; Codex resolves the shell before its first render.
 
+### Provider request steering
+
+The Dispatcher owns the operator-only `SessionOptions.mid_request_input` option. The Sampler reads it
+before dispatching each sampling request; only explicit `CUT` opts in. Unset, `WAIT`, and an unavailable
+options read keep existing behavior: pending input waits for sampling to finish and queues at the ordinary
+turn boundary. An update cannot change the policy of an in-flight request or its retry wait. Environment-hosted
+Codex and compaction do not participate.
+
+With `CUT`, a queued user message or notice that would request a foreground yield can also stop the
+in-flight sampling request: cancel HTTP, or interrupt a Responses WebSocket with `discard_partial_items`.
+A provider completion already received wins, including terminal frames buffered before the parser or during
+interrupt settlement. The cut does not end the turn or its cells. The Sampler withholds cuttable response
+output from the transcript and History until the request settles. When it cuts, it discards the output,
+records a distinct steering outcome and any reported usage, and applies the waiting input at the existing
+foreground-yield boundary. A standalone model or effort change does not cut.
+
+A transient failure from a cuttable request can also cut its pending retry wait. A cut spends no retry
+budget and starts a new step. That replacement and its retries cannot be cut again; later input waits as
+usual. Cuts increment the provider steering counter with only the API as a label.
+
 ## Evidence and continuation
 
 Provider request recipes, parsed results, tool intents and outcomes, commands and context

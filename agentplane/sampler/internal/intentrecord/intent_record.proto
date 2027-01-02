@@ -294,6 +294,8 @@ message ProviderAbandoned {
   // The end of the step's transient retry window.
   google.protobuf.Timestamp capacity_retry_until = 3;
   ProviderRetrySuppression retry_suppression = 4;
+  // The request opted into CUT, which also covers its pending retry wait.
+  bool cut_on_input = 5;
 }
 
 enum ProviderFailureClass {

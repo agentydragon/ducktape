@@ -123,6 +123,7 @@ type authorityPeers struct {
 	service           *Service
 	owner             *identitypb.Identity
 	component         dispatcherpb.SessionDispatcherServiceClient
+	sampler           dispatcherpb.SessionDispatcherServiceClient
 	sameNamedIdentity dispatcherpb.SessionDispatcherServiceClient
 	otherIdentity     dispatcherpb.SessionDispatcherServiceClient
 }
@@ -142,6 +143,8 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	}
 	service := &Service{
 		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: inventory,
+		CentralTarget:               &dispatcherconfig.CentralSampler{Target: proto.String("fixture-sampler:8080")},
+		CheckSamplerMidRequestInput: func(context.Context) error { return nil },
 		// The Identity view holds the fixture's workload Identities and the one the Environment runs as.
 		IdentityNames: func(uid string) (auth.Identity, bool, error) {
 			if identity, found, err := policy.View().LookupUID(uid); err != nil || found {
@@ -164,6 +167,11 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	}
 	methods[dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName] = appOnly
 	methods[dispatcherpb.SessionDispatcherService_UpdateSessionOptions_FullMethodName] = appOnly
+	samplerOnly, err := auth.Services([]string{peertls.CentralSamplerURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods[dispatcherpb.SessionDispatcherService_ReadSessionOptions_FullMethodName] = samplerOnly
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
@@ -171,7 +179,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 		t.Helper()
 		return authoritySVIDClient(t, serverAddr, uri, ca, ca.Issue(t, uri))
 	}
-	return authorityPeers{service: service, owner: &identitypb.Identity{Name: sameNamed.Identity.Name, Uid: sameNamed.Identity.UID}, component: dial(peertls.AppURI), sameNamedIdentity: dial(sameNamed.URI), otherIdentity: dial(other.URI)}
+	return authorityPeers{service: service, owner: &identitypb.Identity{Name: sameNamed.Identity.Name, Uid: sameNamed.Identity.UID}, component: dial(peertls.AppURI), sampler: dial(peertls.CentralSamplerURI), sameNamedIdentity: dial(sameNamed.URI), otherIdentity: dial(other.URI)}
 }
 
 func authoritySVIDContext(t *testing.T) context.Context {

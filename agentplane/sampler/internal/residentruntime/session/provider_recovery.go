@@ -26,6 +26,10 @@ var (
 	errProviderCommandFailed = errors.New("provider command failed")
 )
 
+// Carries the attempt's option into failure settlement, which switches the
+// in-flight request to a durable retry wait.
+type cutProviderInputKey struct{}
+
 func runtimeProviderAttemptPolicy(settings samplersettings.Settings, model *samplerconfig.Model, frontier *sessionstore.ProviderAttempt) sessionstore.ProviderAttemptPolicy {
 	budget := settings.ProviderAttemptLimit()
 	if frontier != nil {
@@ -73,6 +77,7 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 	failure := sessionstore.ProviderAttemptFailure{Class: sessionstore.ProviderAttemptPermanent, Reason: providerFailureReason(cause.Error())}
 	if retry, hint := providerFailureRetry(cause); retry {
 		failure.Class, failure.RetryHint = sessionstore.ProviderAttemptTransient, hint
+		failure.CutOnInput, _ = ctx.Value(cutProviderInputKey{}).(bool)
 	}
 	if err := r.store.AbandonProviderAttempt(ctx, owner, intentID, failure); err != nil {
 		return &deferredError{cause: err}
@@ -256,7 +261,7 @@ func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Ow
 		if frontier == nil || !frontier.Retryable || frontier.Ready {
 			return nil
 		}
-		if frontier.Kind == sessionstore.PendingIntentSampling {
+		if frontier.Kind == sessionstore.PendingIntentSampling && frontier.CutOnInput {
 			if cut, err := r.steerProviderBackoff(ctx, owner, sessionID, frontier); err != nil || cut {
 				return err
 			}
@@ -329,12 +334,13 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	transportCtx := ctx
 	var steering *steeringAttempt
 	var drainedUsage [][]byte
-	if watch, ok := ctx.Value(steeringKey{}).(*steeringWatch); ok && !compact {
+	if watch, ok := ctx.Value(steeringKey{}).(*steeringWatch); ok && !compact && r.cutOnInput != nil && r.cutOnInput(ctx, session.ID) {
 		replacement, err := r.store.ProviderSteeringReplacement(ctx, intentID)
 		if err != nil {
 			return nil, &deferredError{cause: err}
 		}
 		if !replacement {
+			ctx = context.WithValue(ctx, cutProviderInputKey{}, true)
 			var cancel context.CancelCauseFunc
 			transportCtx, cancel = context.WithCancelCause(ctx)
 			defer cancel(nil)

@@ -66,7 +66,7 @@ func TestSteeringInterruptsWebSocketAndKeepsUsage(t *testing.T) {
 	t.Cleanup(server.Close)
 	settings := providerSamplingSettings(server.URL, 1)
 	useWebSocket(settings.Settings).Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
-	runtime, _ := startProviderSamplingRuntime(t, store, settings)
+	runtime, _ := startProviderSamplingRuntimeWithOptions(t, store, settings, cutSamplingInput)
 	first := admitAndReceive(t, store, runtime, session.ID, turn, "fixture original input", frames)
 	storetest.AdmitInput(t, store, session.ID, "fixture-new-socket-input", newInput)
 	interrupt := receive(t, frames)

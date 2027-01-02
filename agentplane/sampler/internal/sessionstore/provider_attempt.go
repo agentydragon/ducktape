@@ -288,6 +288,7 @@ func providerAttemptResult(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.Cu
 			return nil, IntentPayload{}, fmt.Errorf("decode stored provider result: %w", err)
 		}
 		attempt.FailureReason = result.GetAbandoned().GetFailureReason()
+		attempt.CutOnInput = result.GetAbandoned().GetCutOnInput()
 	}
 	attempt.ProviderRequest = request.ProviderRequest
 	return &attempt, request, nil
@@ -569,7 +570,9 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			return err
 		}
 		frozenRequest := request.ProviderRequest != nil && request.RetryCondition != nil
-		abandoned := &intentrecord.ProviderAbandoned{FailureClass: failureClasses[failure.Class], FailureReason: failure.Reason}
+		abandoned := &intentrecord.ProviderAbandoned{
+			FailureClass: failureClasses[failure.Class], FailureReason: failure.Reason, CutOnInput: failure.CutOnInput,
+		}
 		// Pin one deadline for all transient failures across replica changes. Grant only
 		// the next attempt, so expiry stops retries even when the old attempt budget was larger.
 		window := s.providerRetry.window

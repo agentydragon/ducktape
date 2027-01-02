@@ -3,9 +3,12 @@ package rpc
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // SamplerAdmin exposes compaction and session recovery under a separate service grant.
@@ -36,6 +39,18 @@ func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.Rec
 		return nil, samplerError(ctx, err)
 	}
 	return &sampleradminpb.RecoverSessionResponse{Session: description}, nil
+}
+
+func (s *SamplerAdmin) CheckMidRequestInputSupport(ctx context.Context, _ *sampleradminpb.CheckMidRequestInputSupportRequest) (*sampleradminpb.CheckMidRequestInputSupportResponse, error) {
+	_, cancel, _, err := admitted(ctx, s.Settings.RPCTimeout(), []string{peertls.SessionsURI})
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	if s.Settings.GetIdentityExecutor() == nil {
+		return nil, status.Error(codes.FailedPrecondition, "this Sampler has no Dispatcher peer to read Session options")
+	}
+	return &sampleradminpb.CheckMidRequestInputSupportResponse{}, nil
 }
 
 var _ sampleradminpb.SamplerAdminServiceServer = (*SamplerAdmin)(nil)

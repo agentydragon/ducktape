@@ -19,6 +19,7 @@ type Runtime struct {
 	store           *sessionstore.Store
 	settings        samplersettings.Settings
 	providerClients *samplersettings.ProviderClients
+	cutOnInput      func(context.Context, string) bool
 	claimLease      func(context.Context, string, time.Duration) (sessionstore.Owner, error)
 	releaseLease    func(context.Context, sessionstore.Owner) error
 	newExecutor     func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)

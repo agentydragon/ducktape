@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sync"
 	"testing"
 	"time"
 
@@ -75,7 +74,7 @@ func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, comple
 	return nil
 }
 
-func TestRuntimeRenewsOnProviderProgressAndPublishesOnCompletion(t *testing.T) {
+func TestRuntimePersistsProviderProgressBeforeStreamCompletion(t *testing.T) {
 	t.Run("unlimited", func(t *testing.T) { checkRuntimeTurnProgress(t, nil) })
 	t.Run("configured limit", func(t *testing.T) {
 		checkRuntimeTurnProgress(t, durationpb.New(3*time.Second))
@@ -88,8 +87,6 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	session := storetest.OpenSession(t, store)
 	initialLease := make(chan time.Time, 1)
 	complete := make(chan struct{})
-	var release sync.Once
-	finish := func() { release.Do(func() { close(complete) }) }
 	streamStopped := make(chan struct{})
 	// The fixture controls progress and completion; the provider silence
 	// deadline is not part of this test.
@@ -138,7 +135,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	runtime := New(store, settings, fakeCodeHost(t))
 	storetest.AdmitInput(t, store, session.ID, "long-provider-turn", "keep making semantic progress")
 	cancel, done := startRuntimeForTest(t, runtime)
-	defer func() { finish(); cancel(); waitRuntimeDone(t, done) }()
+	defer func() { cancel(); waitRuntimeDone(t, done) }()
 	runtime.Wake(session.ID)
 
 	initial := channeltest.ReceiveWithin(t, 10*time.Second, initialLease, "initial provider attempt lease")
@@ -160,16 +157,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		return
 	}
 
-	var renewed, checkedAt time.Time
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
-		if err := store.DB().QueryRowContext(t.Context(), `SELECT a.lease_until,clock_timestamp()
-			FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
-			WHERE s.command_id=$1 AND s.kind='sampling' AND i.result_proto IS NULL`, "long-provider-turn").Scan(&renewed, &checkedAt); err != nil {
-			t.Fatal(err)
-		}
-		return renewed.After(initial), fmt.Sprintf("provider lease did not renew: initial=%s current=%s", initial, renewed)
-	})
-	durableDeltas := func() int {
 		events, err := store.Events(t.Context(), session.ID, 0, 4096)
 		if err != nil {
 			t.Fatal(err)
@@ -180,10 +168,13 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 				deltas++
 			}
 		}
-		return deltas
-	}
-	if deltas := durableDeltas(); deltas != 0 {
-		t.Fatalf("cuttable response published %d partial deltas", deltas)
+		return deltas >= 8, fmt.Sprintf("durable semantic deltas=%d, want all 8 before stream completion", deltas)
+	})
+	var renewed, checkedAt time.Time
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.lease_until,clock_timestamp()
+		FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE s.command_id=$1 AND s.kind='sampling' AND i.result_proto IS NULL`, "long-provider-turn").Scan(&renewed, &checkedAt); err != nil {
+		t.Fatal(err)
 	}
 	// The shorter initial lease makes renewal observable before completion. This assertion has no
 	// non-semantic control, so it cannot distinguish progress-triggered from unconditional renewal.
@@ -193,11 +184,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	if !renewed.Equal(renewed.Truncate(bucket)) || !renewed.After(initial) || !renewed.After(checkedAt) || !renewed.Before(latest) {
 		t.Fatalf("progress lease=%s, want a live %s boundary later than %s and before %s", renewed, bucket, initial, latest)
 	}
-	finish()
+	close(complete)
 	waitProviderCommandOutcome(t, store, session.ID, "long-provider-turn", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
-	if deltas := durableDeltas(); deltas != 8 {
-		t.Fatalf("completed response published %d deltas, want 8", deltas)
-	}
 	if got := provider.RequestCount(); got != 1 {
 		t.Fatalf("provider requests=%d, want one", got)
 	}

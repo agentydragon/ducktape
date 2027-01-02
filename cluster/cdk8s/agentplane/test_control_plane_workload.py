@@ -145,6 +145,19 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     )
 
 
+def test_sampler_can_read_options_from_the_dispatcher(staging_delivery_manifests: list[dict[str, Any]]) -> None:
+    docs = staging_delivery_manifests
+    receiver = find_resource(docs, "CiliumNetworkPolicy", "controlplane-sampler-client")["spec"]
+    sender = find_resource(docs, "CiliumNetworkPolicy", "controlplane-sampler")["spec"]
+    inbound = one(receiver["ingress"])
+    outbound = one(sender["egress"])
+    assert receiver["endpointSelector"]["matchLabels"]["app.kubernetes.io/name"] == session_dispatcher.NAME
+    assert one(inbound["fromEndpoints"])["matchLabels"]["app.kubernetes.io/name"] == "central-sampler"
+    assert one(outbound["toEndpoints"])["matchLabels"]["app.kubernetes.io/name"] == session_dispatcher.NAME
+    for rule in (inbound, outbound):
+        assert one(one(rule["toPorts"])["ports"]) == {"port": "8080", "protocol": "TCP"}
+
+
 def test_embedded_management_readiness(staging_manifests: list[dict[str, Any]]) -> None:
     embedded = mounted_config_yaml(
         staging_manifests, "controlplane", "controlplane", environment_controller.CONFIG_FILE_ENV

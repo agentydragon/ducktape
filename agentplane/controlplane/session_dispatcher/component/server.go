@@ -205,10 +205,11 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		SessionRules:     sessionRules, AdminRules: state.admins, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		RouteRules:    state.routes,
 		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.watchLease,
-		WatchWriteTimeout:  s.GetWatchWriteTimeout().AsDuration(),
-		ProviderWatchDrain: ctx,
-		DispatchLimits:     s.GetDispatchLimits(),
-		SubscriptionLimits: s.GetSubscriptionLimits(),
+		CheckSamplerMidRequestInput: runtime.CheckMidRequestInputSupport,
+		WatchWriteTimeout:           s.GetWatchWriteTimeout().AsDuration(),
+		ProviderWatchDrain:          ctx,
+		DispatchLimits:              s.GetDispatchLimits(),
+		SubscriptionLimits:          s.GetSubscriptionLimits(),
 		MailboxLimits: store.MailboxLimits{
 			MessageBodyBytes:                int(s.GetMailboxMessageBodyLimitBytes()),
 			UnacknowledgedMessagesPerSender: int(s.GetUnacknowledgedMailboxMessagesPerSender()),
@@ -388,6 +389,12 @@ func (c Config) sessionMethods(subjects auth.SubjectResolver) (auth.Methods, err
 			return nil, fmt.Errorf("service_caller_methods: %w", err)
 		}
 	}
+	// This internal RPC is independent of general Dispatcher service caller grants.
+	samplerOnly, err := auth.Services([]string{peertls.CentralSamplerURI})
+	if err != nil {
+		return nil, err
+	}
+	methods[dispatcherpb.SessionDispatcherService_ReadSessionOptions_FullMethodName] = samplerOnly
 	return methods, nil
 }
 

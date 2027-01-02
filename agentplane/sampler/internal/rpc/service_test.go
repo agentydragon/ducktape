@@ -60,6 +60,24 @@ func TestAdmissionRequiresAllowedServiceSVID(t *testing.T) {
 	}
 }
 
+func TestMidRequestInputCapabilityRequiresDispatcherAndSettings(t *testing.T) {
+	settings := fixtureSettings()
+	settings.Executor = nil
+	admin := SamplerAdmin{Sampler: Sampler{Settings: settings}}
+	dispatcher := serviceContext(t, peertls.SessionsURI)
+	request := &sampleradminpb.CheckMidRequestInputSupportRequest{}
+	if _, err := admin.CheckMidRequestInputSupport(dispatcher, request); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("missing Dispatcher route was accepted: %v", err)
+	}
+	settings.Executor = &samplerconfig.Settings_IdentityExecutor{IdentityExecutor: &samplerconfig.IdentityExecutor{}}
+	if _, err := admin.CheckMidRequestInputSupport(dispatcher, request); err != nil {
+		t.Fatalf("configured Sampler refused the Dispatcher: %v", err)
+	}
+	if _, err := admin.CheckMidRequestInputSupport(serviceContext(t, peertls.ActionsURI), request); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Actions caller could check the Sampler capability: %v", err)
+	}
+}
+
 func TestSamplerAdminUsesSeparateServiceGrant(t *testing.T) {
 	settings := fixtureSettings()
 	settings.ServiceCallerMethods.Callers[peertls.ActionsURI] = &samplerconfig.ServiceCallerMethods_Grant{
