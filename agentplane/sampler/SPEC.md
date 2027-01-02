@@ -128,8 +128,11 @@ another kind of command waits for a later turn, and a pending interrupt of the t
 `exec` or `wait` observation, queued input asks the host to yield it (`operation/yield`) so the cell
 keeps running and the model reads the input at once; a model or effort change alone does not. As in Codex, `yield-observation` is offered as an
 optional capability and used only when the host acknowledges it; otherwise the input waits for the
-observation to return. **Deviation:** Codex also cuts an in-flight provider stream for new input; the sampler
-lets the sampling request finish, because a cut stream leaves its intent uncertain. Codex keeps
+observation to return. During sampling, queued input (including an inbox notice) can cut the in-flight
+request or end its retry wait. The turn stays open and reads the input before its next request. Model
+and effort changes alone do not cut. A completed or buffered terminal response settles normally.
+The cut attempt retains provider usage but publishes no partial output. The replacement step, including
+its retries, cannot be cut by steering; new input waits for the next step. Codex keeps
 `notify()` outputs and user input in one arrival-ordered queue; the sampler records a step's
 `notify()` outputs before its steering input.
 
@@ -401,8 +404,9 @@ socket between calls too, so it answers the provider's pings. `continuation` con
 without `store`. The handshake carries the Session's attribution but no
 step or attempt. A Session opens a socket on its first sampling request and replaces it after 50 minutes, after any
 failure other than a refusal, or when the handshake would change; a new socket starts with a full request. A call that
-ends early sends `response.interrupt` for its response and keeps the socket when the provider acknowledges it and ends
-the response within one second; the next request then carries the full context. A socket
+ends early on a turn interrupt or a steering cut sends `response.interrupt` with `discard_partial_items`
+and keeps the socket when the provider acknowledges it and ends the response within one second. The
+next request then carries the full context. HTTP sampling cancels the request on a steering cut. A socket
 that fails before the response starts after sitting idle gets one full resend on a new socket within the same
 attempt. When the handshake fails, the request goes over HTTP in full. Compaction requests use HTTP. `store`,
 `continuation` and `transport` do not affect model-change eligibility.
@@ -770,7 +774,8 @@ owner abandons its exact intent, retains raw evidence,
 and passes only the failure class and the provider's `Retry-After` hint; the store alone computes
 the retry due time and window in PostgreSQL. The delay follows `provider_retry` (an `ExponentialBackoff`), raised to `Retry-After` and capped at its `max`; its `max_attempts`, when set, also ends
 retries. A retry has a fresh intent ID, the same accepted command and step,
-and the frozen prepared body; steering input and notifications wait until that step settles.
+and the frozen prepared body. Steering can supersede the retry of a cuttable sampling step without
+spending a retry attempt. Compaction and the replacement step settle normally.
 The sampler retries transient failures until `provider_retry_window` has elapsed since the first transient
 failure (zero disables retries). An eligible failure before that deadline schedules the next attempt
 at the usual backoff, even if it comes due just after the deadline. The window does not cancel an in-flight
@@ -1002,6 +1007,26 @@ All three restore the full environment in the replacement. Timezone and
 Codex's network, filesystem, permission-profile and subagents sections are omitted; Agentplane owns
 those boundaries. **Deviation:** the executor connects lazily, so a shell first learned after the
 initial context renders an update; Codex resolves the shell before its first render.
+
+### Provider request steering
+
+The Dispatcher owns the operator-only `SessionOptions.mid_request_input` option. The Sampler reads it
+before dispatching each sampling request; only explicit `CUT` opts in. Unset, `WAIT`, and an unavailable
+options read keep existing behavior: pending input waits for sampling to finish and queues at the ordinary
+turn boundary. An update cannot change the policy of an in-flight request or its retry wait. Environment-hosted
+Codex and compaction do not participate.
+
+With `CUT`, a queued user message or notice that would request a foreground yield can also stop the
+in-flight sampling request: cancel HTTP, or interrupt a Responses WebSocket with `discard_partial_items`.
+A provider completion already received wins, including terminal frames buffered before the parser or during
+interrupt settlement. The cut does not end the turn or its cells. The Sampler withholds cuttable response
+output from the transcript and History until the request settles. When it cuts, it discards the output,
+records a distinct steering outcome and any reported usage, and applies the waiting input at the existing
+foreground-yield boundary. A standalone model or effort change does not cut.
+
+A transient failure from a cuttable request can also cut its pending retry wait. A cut spends no retry
+budget and starts a new step. That replacement and its retries cannot be cut again; later input waits as
+usual. Cuts increment the provider steering counter with only the API as a label.
 
 ## Evidence and continuation
 

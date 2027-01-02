@@ -26,6 +26,10 @@ var (
 	errProviderCommandFailed = errors.New("provider command failed")
 )
 
+// Carries the attempt's option into failure settlement, which switches the
+// in-flight request to a durable retry wait.
+type cutProviderInputKey struct{}
+
 func runtimeProviderAttemptPolicy(settings samplersettings.Settings, model *samplerconfig.Model, frontier *sessionstore.ProviderAttempt) sessionstore.ProviderAttemptPolicy {
 	budget := settings.ProviderAttemptLimit()
 	if frontier != nil {
@@ -73,6 +77,7 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 	failure := sessionstore.ProviderAttemptFailure{Class: sessionstore.ProviderAttemptPermanent, Reason: providerFailureReason(cause.Error())}
 	if retry, hint := providerFailureRetry(cause); retry {
 		failure.Class, failure.RetryHint = sessionstore.ProviderAttemptTransient, hint
+		failure.CutOnInput, _ = ctx.Value(cutProviderInputKey{}).(bool)
 	}
 	if err := r.store.AbandonProviderAttempt(ctx, owner, intentID, failure); err != nil {
 		return &deferredError{cause: err}
@@ -233,6 +238,11 @@ func (r *Driver) finishProvider(ctx context.Context, owner sessionstore.Owner, i
 
 // The execution permit is released by the caller; ownership and the live host remain resident.
 func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Owner, sessionID string, live *liveHost) error {
+	changed, unsubscribe, err := r.slot.SubscribeTurn(owner.ConversationID)
+	if err != nil {
+		return &deferredError{cause: err}
+	}
+	defer unsubscribe()
 	for {
 		if r.isDraining() {
 			return &deferredError{cause: errors.New("provider recovery paused for drain")}
@@ -251,6 +261,11 @@ func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Ow
 		if frontier == nil || !frontier.Retryable || frontier.Ready {
 			return nil
 		}
+		if frontier.Kind == sessionstore.PendingIntentSampling && frontier.CutOnInput {
+			if cut, err := r.steerProviderBackoff(ctx, owner, sessionID, frontier); err != nil || cut {
+				return err
+			}
+		}
 		timer := time.NewTimer(frontier.RetryIn)
 		select {
 		case <-ctx.Done():
@@ -264,9 +279,33 @@ func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Ow
 			return nil
 		case <-r.slot.Wake():
 			timer.Stop()
+		case <-changed:
+			timer.Stop()
 		case <-timer.C:
 		}
 	}
+}
+
+func (r *Driver) steerProviderBackoff(ctx context.Context, owner sessionstore.Owner, sessionID string, frontier *sessionstore.ProviderAttempt) (bool, error) {
+	input, err := r.store.HasSteeringInput(ctx, owner, sessionID)
+	if err != nil {
+		return false, &deferredError{cause: err}
+	}
+	if !input {
+		return false, nil
+	}
+	replacement, err := r.store.ProviderSteeringReplacement(ctx, frontier.IntentID)
+	if err != nil {
+		return false, &deferredError{cause: err}
+	}
+	if replacement {
+		return false, nil
+	}
+	if err := r.store.SteerProviderAttempt(ctx, owner, frontier.IntentID, true, nil); err != nil {
+		return false, &deferredError{cause: err}
+	}
+	samplermetrics.ProviderSteeringCut(ctx, string(frontier.ProviderRequest.API))
+	return true, nil
 }
 
 func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, intentID string, sampler providerSampler,
@@ -292,6 +331,24 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	}
 	evidence := &sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}
 	attribution := providerAttribution{SessionID: session.ID, Identity: identity, StepID: stepID, AttemptID: intentID, AttemptNo: attemptNo}
+	transportCtx := ctx
+	var steering *steeringAttempt
+	var drainedUsage [][]byte
+	if watch, ok := ctx.Value(steeringKey{}).(*steeringWatch); ok && !compact && r.cutOnInput != nil && r.cutOnInput(ctx, session.ID) {
+		replacement, err := r.store.ProviderSteeringReplacement(ctx, intentID)
+		if err != nil {
+			return nil, &deferredError{cause: err}
+		}
+		if !replacement {
+			ctx = context.WithValue(ctx, cutProviderInputKey{}, true)
+			var cancel context.CancelCauseFunc
+			transportCtx, cancel = context.WithCancelCause(ctx)
+			defer cancel(nil)
+			steering = watch.arm(cancel)
+			defer steering.complete()
+			evidence.HoldOutput = ctx
+		}
+	}
 
 	shape := continuationShape(model)
 	if compact {
@@ -312,7 +369,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		// A socket buffers what one evidence batch takes.
 		messageBuffer, _ := protocol.ProviderHooks{BatchEvents: batchEvents}.BatchLimits()
 		openSocket = func() (*responses.Socket, bool) {
-			dialCtx, cancel := context.WithTimeout(ctx, r.settings.ProviderResponseHeaderTimeout(model))
+			dialCtx, cancel := context.WithTimeout(transportCtx, r.settings.ProviderResponseHeaderTimeout(model))
 			defer cancel()
 			return r.providerSocket(dialCtx, session.ID, socketClient, handshake, messageBuffer)
 		}
@@ -326,8 +383,20 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		}
 	}
 	sample := func(body []byte) (*sampleResult, error) {
-		providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
+		providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(transportCtx, r.settings.ProviderIdleTimeout())
 		defer stop()
+		if steering != nil {
+			hooks.ResponseComplete = steering.complete
+			hooks.InterruptedUsage = func(usage []byte) { drainedUsage = append(drainedUsage, usage) }
+			progress := hooks.Progress
+			hooks.Progress = func() error {
+				if errors.Is(context.Cause(transportCtx), errProviderSteered) {
+					// Finish parsing frames buffered by the transport before the cut.
+					return nil
+				}
+				return progress()
+			}
+		}
 		hooks.ExtraHeaders = extraHeaders
 		hooks.BatchEvents = batchEvents
 		if n := r.settings.ProviderReadBufferBytes; n != nil {
@@ -365,7 +434,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		}
 		outcome = samplermetrics.ContinuationSent
 		result, err = sample(continued.Body)
-		if refusedBeforeStream(err) {
+		if transportCtx.Err() == nil && refusedBeforeStream(err) {
 			// The provider may no longer hold the previous response. LiteLLM reports the HTTP status as the error
 			// code, so any refusal gets one full resend.
 			r.continuation = nil
@@ -373,7 +442,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 			result, err = sample(full)
 		}
 	}
-	if socket != nil && !socketOpened && errors.Is(err, responses.ErrSocketLost) {
+	if transportCtx.Err() == nil && socket != nil && !socketOpened && errors.Is(err, responses.ErrSocketLost) {
 		// The provider closed the socket while it sat idle between calls. A new socket holds no response, so the
 		// request goes in full, over HTTP when the new handshake fails.
 		outcome = samplermetrics.ContinuationLost
@@ -382,6 +451,24 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	}
 	if shape != nil {
 		samplermetrics.ProviderContinuation(ctx, session.Model, outcome)
+	}
+	if steering != nil {
+		steering.complete()
+		if err != nil && errors.Is(context.Cause(transportCtx), errProviderSteered) && ctx.Err() == nil &&
+			!errors.As(err, new(*protocol.ProviderEvidencePersistenceError)) {
+			r.continuation = nil
+			if err := r.store.SteerProviderAttempt(ctx, owner, intentID, false, append(evidence.HeldUsage(), drainedUsage...)); err != nil {
+				return nil, &deferredError{cause: err}
+			}
+			samplermetrics.ProviderSteeringCut(ctx, string(samplersettings.API(model)))
+			return nil, errProviderSteered
+		}
+		if ctx.Err() == nil {
+			maxEvents, _ := (protocol.ProviderHooks{BatchEvents: batchEvents}).BatchLimits()
+			if err := evidence.PublishOutput(ctx, maxEvents); err != nil {
+				return nil, &deferredError{cause: err}
+			}
+		}
 	}
 	if err != nil {
 		if socket != nil {

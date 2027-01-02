@@ -8,6 +8,9 @@ import "agentplane/proto/session.proto";
 service SamplerAdminService {
   rpc RecoverSession(RecoverSessionRequest) returns (RecoverSessionResponse);
   rpc Compact(CompactRequest) returns (CompactResponse);
+  // Only the Dispatcher calls this. A successful reply confirms that the host
+  // supports explicit WAIT and CUT for all its provider routes.
+  rpc CheckMidRequestInputSupport(CheckMidRequestInputSupportRequest) returns (CheckMidRequestInputSupportResponse);
 }
 
 // Explicitly abandon an uncertain cell without replaying external effects.
@@ -37,6 +40,9 @@ message SessionDescription {
   // Actionable explanation when automatic continuation is blocked.
   string blocked_reason = 5;
 }
+
+message CheckMidRequestInputSupportRequest {}
+message CheckMidRequestInputSupportResponse {}
 
 message CompactRequest { string session_id = 1; string command_id = 2; }
 message CompactResponse { agentplane.proto.EventEntry admission = 1; }

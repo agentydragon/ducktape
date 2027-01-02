@@ -18,9 +18,46 @@ type ResponseEvidence struct {
 	Owner         Owner
 	IntentID      string
 	ProgressLease time.Duration
+	// HoldOutput keeps a cuttable attempt's stream out of the journal until it settles.
+	// The parent context still permits evidence received just before a transport cut.
+	HoldOutput context.Context
+	held       []protocol.EvidenceRecord
 }
 
 func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord) error {
+	if e.HoldOutput != nil && len(records) != 0 {
+		// Keep the lease current while output is still private. The parser already bounds the stream.
+		if err := e.recordBatch(e.HoldOutput, records, false); err != nil {
+			return err
+		}
+		e.held = append(e.held, records...)
+		return nil
+	}
+	return e.recordBatch(ctx, records, true)
+}
+
+func (e *ResponseEvidence) PublishOutput(ctx context.Context, batchSize int) error {
+	for len(e.held) != 0 {
+		n := min(len(e.held), batchSize)
+		if err := e.recordBatch(ctx, e.held[:n], true); err != nil {
+			return err
+		}
+		e.held = e.held[n:]
+	}
+	return nil
+}
+
+func (e *ResponseEvidence) HeldUsage() [][]byte {
+	var usage [][]byte
+	for _, record := range e.held {
+		if len(record.Usage) != 0 {
+			usage = append(usage, record.Usage)
+		}
+	}
+	return usage
+}
+
+func (e *ResponseEvidence) recordBatch(ctx context.Context, records []protocol.EvidenceRecord, publish bool) error {
 	semanticProgress := false
 	for _, r := range records {
 		semanticProgress = semanticProgress || r.SemanticProgress
@@ -52,6 +89,9 @@ func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.E
 			e.IntentID, semanticProgress, e.ProgressLease, e.Store.providerProgressCoalescing)
 		if err != nil {
 			return err
+		}
+		if !publish {
+			return nil
 		}
 		samplermetrics.Phase(ctx, "attempt_and_session", step)
 		step = time.Now()

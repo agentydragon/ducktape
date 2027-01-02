@@ -144,6 +144,8 @@ service SessionDispatcherService {
   rpc UpdateSessionOptions(UpdateSessionOptionsRequest) returns (UpdateSessionOptionsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
+  // Internal: the central Sampler reads the authoritative options before starting a request.
+  rpc ReadSessionOptions(ReadSessionOptionsRequest) returns (ReadSessionOptionsResponse);
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
@@ -576,7 +578,16 @@ message CreateSessionRequest {
 }
 
 // Typed options on the Dispatcher Session record. Each feature adds its own field.
-message SessionOptions {}
+message SessionOptions {
+  enum MidRequestInput {
+    MID_REQUEST_INPUT_UNSPECIFIED = 0;
+    MID_REQUEST_INPUT_WAIT = 1;
+    MID_REQUEST_INPUT_CUT = 2;
+  }
+
+  // Central Sampler only. An unset value means WAIT. Changes apply from the next request.
+  MidRequestInput mid_request_input = 1 [(buf.validate.field).enum.defined_only = true];
+}
 
 // The current materialization of a Session by its placement owner. Acceptance is durable owner
 // admission, not proof of harness readiness or completion.
@@ -747,6 +758,14 @@ message UpdateSessionOptionsRequest {
 
 message UpdateSessionOptionsResponse {
   Session session = 1;
+}
+
+message ReadSessionOptionsRequest {
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message ReadSessionOptionsResponse {
+  SessionOptions options = 1;
 }
 
 message GetSessionRequest {

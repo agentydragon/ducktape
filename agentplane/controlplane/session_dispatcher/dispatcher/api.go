@@ -107,10 +107,11 @@ type Service struct {
 	Hub         *wakeups.Hub
 	WatchLease  time.Duration
 	// ProviderWatchDrain ends provider snapshots while their RPCs can still send a reconnect marker.
-	ProviderWatchDrain context.Context
-	DispatchLimits     *dispatcherconfig.DispatchLimits
-	WatchWriteTimeout  time.Duration
-	CentralTarget      *dispatcherconfig.CentralSampler
+	ProviderWatchDrain          context.Context
+	DispatchLimits              *dispatcherconfig.DispatchLimits
+	WatchWriteTimeout           time.Duration
+	CentralTarget               *dispatcherconfig.CentralSampler
+	CheckSamplerMidRequestInput func(context.Context) error
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
 	// IdentityNames and EnvironmentNames read a UID's current name from process-local views. Records
@@ -640,7 +641,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if err != nil {
 			return nil, apiError(store.ErrSessionConflict)
 		}
-		if err := row.MatchRequest(sessionPlacement, identityUID, request.GetSpec(), request.SetupScript, request.GetOptions()); err != nil {
+		if err := row.MatchRequest(sessionPlacement, identityUID, request.GetSpec(), request.SetupScript); err != nil {
 			return nil, apiError(err)
 		}
 		session, err := s.describeSession(ctx, row)
@@ -654,6 +655,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	}
 	sessionPlacement, err := placement.PlacementFromRequest(request)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.validateHostSessionOptions(ctx, sessionPlacement, request.GetOptions()); err != nil {
 		return nil, err
 	}
 	identityCaller, checkCallerPlacement := caller.(store.IdentityCaller)

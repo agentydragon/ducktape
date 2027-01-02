@@ -39,6 +39,7 @@ type instruments struct {
 	sendPhase                                                                          metric.Float64Histogram
 	sendJournal                                                                        metric.Float64Histogram
 	lookups, providerCacheRows, providerCacheRenders, continuations                    metric.Int64Counter
+	steeringCuts                                                                       metric.Int64Counter
 }
 
 func newInstruments(m metric.Meter) *instruments {
@@ -70,10 +71,11 @@ func newInstruments(m metric.Meter) *instruments {
 			metric.WithDescription("Successful cache-eligible provider renders by reuse and retention result"))),
 		continuations: must(m.Int64Counter("sampler_provider_continuations_total",
 			metric.WithDescription("Sampling requests on routes that continue their previous response, by route and how each was sent"))),
-		pairs:   must(m.Int64Counter("sampler_handoff_pairs_total")),
-		batch:   must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
-		events:  must(m.Int64Counter("sampler_provider_events_total")),
-		pending: make(map[*Stream]int),
+		pairs:        must(m.Int64Counter("sampler_handoff_pairs_total")),
+		steeringCuts: must(m.Int64Counter("sampler_provider_steering_cuts_total")),
+		batch:        must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
+		events:       must(m.Int64Counter("sampler_provider_events_total")),
+		pending:      make(map[*Stream]int),
 		terminalWireReads: must(m.Int64Histogram("sampler_terminal_wire_reads",
 			metric.WithExplicitBucketBoundaries(1, 2, 3, 4, 8, 12, 16, 24, 32, 64))),
 		terminalFirstReadToCommit: seconds("terminal_first_read_to_commit"),
@@ -538,6 +540,10 @@ const (
 func ProviderContinuation(ctx context.Context, route string, outcome ContinuationOutcome) {
 	defaultMetrics().continuations.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("route", route), attribute.String("outcome", string(outcome))))
+}
+
+func ProviderSteeringCut(ctx context.Context, api string) {
+	defaultMetrics().steeringCuts.Add(ctx, 1, metric.WithAttributes(attribute.String("api", api)))
 }
 
 func operationGroup(operation string) string {

@@ -279,7 +279,17 @@ projection. Omission at creation is equivalent to the default empty message.
 Only the App acting for its authenticated operator may explicitly set options in `CreateSession`
 or call `UpdateSessionOptions`. Execution ownership, Session grants and approved Sessions admin
 Actions do not confer that authority. The update requires options and an explicit field mask;
-paths not in the schema or not declared mutable fail `INVALID_ARGUMENT`. The initial message has no fields.
+paths not in the schema or not declared mutable fail `INVALID_ARGUMENT`. The first mutable field is
+`mid_request_input`: unset and `WAIT` keep the current request running; `CUT` enables
+[Sampler request cuts](../../../sampler/SPEC.md#provider-request-steering). The central Sampler reads
+the authoritative options using its direct service SVID before each sampling request, including the first;
+no options are copied into the Sampler Session record. Changes do not alter already dispatched requests.
+The Dispatcher checks the central Sampler's support before committing an explicit value. The Sampler
+currently supports both values on every provider API. Environment-hosted harnesses (including
+Codex) accept unset and refuse explicit `WAIT` or `CUT` with `FAILED_PRECONDITION` before changing the
+record. When a host has route-specific support, changing the option or selecting an incompatible
+route must be refused before the respective state change. A create receipt retry returns the current
+options and does not reapply its initial values.
 An empty mask returns the current record without incrementing its version or publishing a change.
 
 ## LLM route grants

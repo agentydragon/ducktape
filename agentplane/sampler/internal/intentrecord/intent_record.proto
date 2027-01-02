@@ -255,7 +255,15 @@ message ProviderResult {
     Rejection rejected = 4;
     ProviderAbandoned abandoned = 5;
     Interrupted interrupted = 6;
+    ProviderSteered steered = 7;
   }
+}
+
+// ProviderSteered discarded the sampling request so new input can shape its replacement.
+message ProviderSteered {
+  bool during_retry_wait = 1;
+  // Usage reported by the provider before the cut or during the interrupt drain.
+  repeated bytes usage = 2;
 }
 
 message ResponsesResult {
@@ -286,6 +294,8 @@ message ProviderAbandoned {
   // The end of the step's transient retry window.
   google.protobuf.Timestamp capacity_retry_until = 3;
   ProviderRetrySuppression retry_suppression = 4;
+  // The request opted into CUT, which also covers its pending retry wait.
+  bool cut_on_input = 5;
 }
 
 enum ProviderFailureClass {

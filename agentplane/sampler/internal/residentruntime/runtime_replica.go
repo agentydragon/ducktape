@@ -7,6 +7,9 @@ import (
 	"os"
 	"time"
 
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
@@ -36,6 +39,26 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	if r.started {
 		r.mu.Unlock()
 		return errors.New("central sampler runtime already started")
+	}
+	if route := r.settings.GetIdentityExecutor(); route != nil && r.cutOnInput == nil {
+		// Read options from the same Dispatcher listener used for Identity execution,
+		// but with the Sampler's direct service identity and no delegated Identity.
+		conn, err := svidclient.Dial(route.GetTarget(), r.settings.RPCTimeout(), peertls.ClientTLSFromConfig(route.GetTls()))
+		if err != nil {
+			r.mu.Unlock()
+			return err
+		}
+		defer conn.Close()
+		dispatcher := dispatcherpb.NewSessionDispatcherServiceClient(conn)
+		r.cutOnInput = func(ctx context.Context, sessionID string) bool {
+			response, err := dispatcher.ReadSessionOptions(ctx, &dispatcherpb.ReadSessionOptionsRequest{SessionId: sessionID})
+			if err != nil {
+				// Only an authoritative explicit CUT may interrupt a request.
+				slog.WarnContext(ctx, "cannot read Session options; waiting for provider", "session_id", sessionID, "error", err)
+				return false
+			}
+			return response.GetOptions().GetMidRequestInput() == dispatcherpb.SessionOptions_MID_REQUEST_INPUT_CUT
+		}
 	}
 	r.started = true
 	r.turnWakeups = hub

@@ -27,6 +27,7 @@ type Driver struct {
 	store           *sessionstore.Store
 	settings        samplersettings.Settings
 	providerClients *samplersettings.ProviderClients
+	cutOnInput      func(context.Context, string) bool
 	claimLease      func(context.Context, string, time.Duration) (sessionstore.Owner, error)
 	releaseLease    func(context.Context, sessionstore.Owner) error
 	newExecutor     func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
@@ -50,6 +51,7 @@ type Dependencies struct {
 	Store              *sessionstore.Store
 	Settings           samplersettings.Settings
 	ProviderClients    *samplersettings.ProviderClients
+	CutOnInput         func(context.Context, string) bool
 	ClaimLease         func(context.Context, string, time.Duration) (sessionstore.Owner, error)
 	ReleaseLease       func(context.Context, sessionstore.Owner) error
 	NewExecutor        func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
@@ -60,7 +62,7 @@ type Dependencies struct {
 
 func New(deps Dependencies, slot Slot) *Driver {
 	return &Driver{
-		store: deps.Store, settings: deps.Settings, providerClients: deps.ProviderClients,
+		store: deps.Store, settings: deps.Settings, providerClients: deps.ProviderClients, cutOnInput: deps.CutOnInput,
 		claimLease: deps.ClaimLease, releaseLease: deps.ReleaseLease,
 		newExecutor: deps.NewExecutor, openCodeSession: deps.OpenCodeSession,
 		codeHost: deps.CodeHost, poolRead: deps.CodeModePoolReader, slot: slot,

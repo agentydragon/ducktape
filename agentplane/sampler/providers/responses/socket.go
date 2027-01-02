@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -44,6 +45,7 @@ type Socket struct {
 	messages  <-chan providerio.Message
 	stopReads context.CancelFunc
 	readsDone <-chan struct{}
+	complete  atomic.Pointer[func()]
 }
 
 // DialSocket opens a socket on baseURL's `/v1/responses` with the given Authorization value and handshake
@@ -106,6 +108,10 @@ func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, ev
 	if err != nil {
 		return nil, err
 	}
+	if hooks.ResponseComplete != nil {
+		s.complete.Store(&hooks.ResponseComplete)
+		defer s.complete.Store(nil)
+	}
 	samplermetrics.RequestStart(ctx)
 	if err := s.conn.Write(ctx, websocket.MessageText, frame); err != nil {
 		s.Close()
@@ -121,7 +127,7 @@ func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, ev
 	}
 	stream := newResponseStream(evidence)
 	err = providerio.ReadMessages(ctx, s.messages, evidence, hooks, protocol.APIStyleResponses, stream.dispatch)
-	kept := err != nil && ctx.Err() != nil && s.interrupt(stream.result.Events)
+	kept := err != nil && ctx.Err() != nil && s.interrupt(stream.result.Events, hooks.InterruptedUsage)
 	if refusal := socketRefusal(stream.result.Events, err); refusal != nil {
 		return nil, refusal
 	}
@@ -142,7 +148,7 @@ func (s *Socket) Sample(ctx context.Context, encoded []byte, dialect Dialect, ev
 // once the response's ID is known it sends `response.interrupt`, then reads on until the response has ended and
 // the interrupt is acknowledged. It reports whether that happened within interruptDrain with the response ending as
 // interrupted or completed; the caller closes the socket otherwise. events are those the call already read.
-func (s *Socket) interrupt(events []Event) bool {
+func (s *Socket) interrupt(events []Event, usage func([]byte)) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), interruptDrain)
 	defer cancel()
 	responseID := ""
@@ -175,7 +181,8 @@ func (s *Socket) interrupt(events []Event) bool {
 			Type       EventType `json:"type"`
 			ResponseID string    `json:"response_id"`
 			Response   *struct {
-				ID                string `json:"id"`
+				ID                string          `json:"id"`
+				Usage             json.RawMessage `json:"usage"`
 				IncompleteDetails *struct {
 					Reason string `json:"reason"`
 				} `json:"incomplete_details"`
@@ -183,6 +190,9 @@ func (s *Socket) interrupt(events []Event) bool {
 		}
 		if json.Unmarshal(message.Data, &event) != nil {
 			return false
+		}
+		if usage != nil && event.Response != nil && len(event.Response.Usage) != 0 && string(event.Response.Usage) != "null" {
+			usage(event.Response.Usage)
 		}
 		switch event.Type {
 		case EventCreated:
@@ -235,6 +245,9 @@ func (s *Socket) read(ctx context.Context, messages chan<- providerio.Message, d
 	defer close(messages)
 	for {
 		_, data, err := s.conn.Read(ctx)
+		if complete := s.complete.Load(); err == nil && complete != nil && providerio.IsCompletionFrame(protocol.APIStyleResponses, data) {
+			(*complete)()
+		}
 		select {
 		case messages <- providerio.Message{Data: data, Err: err, At: time.Now()}:
 		case <-ctx.Done():

@@ -28,6 +28,37 @@ func (s *evidenceSink) RecordBatch(_ context.Context, records []protocol.Evidenc
 	return nil
 }
 
+func TestBufferedCompletionFencesSteeringBeforeEvidenceWrite(t *testing.T) {
+	for _, tc := range []struct {
+		api      protocol.APIStyle
+		terminal string
+	}{
+		{protocol.APIStyleResponses, `{"type":"response.completed"}`},
+		{protocol.APIStyleAnthropicMessages, `{"type":"message_stop"}`},
+		{protocol.APIStyleChatCompletions, `[DONE]`},
+	} {
+		t.Run(string(tc.api), func(t *testing.T) {
+			complete := false
+			sink := &evidenceSink{}
+			body := strings.NewReader("data: fixture partial\n\ndata: " + tc.terminal + "\n\n")
+			err := ReadSSE(t.Context(), body, sink, protocol.ProviderHooks{BatchEvents: 1, ResponseComplete: func() { complete = true }}, tc.api,
+				func(data string, batch *Batch) error {
+					if !complete {
+						t.Fatal("a terminal frame already buffered by the transport did not fence steering")
+					}
+					if data == tc.terminal {
+						return ErrComplete
+					}
+					batch.Add(protocol.EvidenceRecord{Payload: protocol.HTTPResponseHead{HTTPStatus: 200}}, nil)
+					return nil
+				})
+			if err != nil || len(sink.records) != 1 {
+				t.Fatalf("read returned %v with %d evidence records", err, len(sink.records))
+			}
+		})
+	}
+}
+
 func TestHTTPFailureKinds(t *testing.T) {
 	for _, test := range []struct {
 		status int

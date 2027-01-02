@@ -332,6 +332,16 @@ class ControlPlane(Construct):
                 metadata=ApiObjectMetadata(name="controlplane-sampler", namespace=namespace),
                 endpoint_selector=sampler.pods.selector,
                 ingress=[sessions.pods.admit(sampler.pod_port)],
+                egress=[sessions.egress()],
+            )
+            # Only the Dispatcher listener needs the reverse path; its per-RPC admission
+            # independently allows the direct Sampler SVID to read Session options.
+            NetworkPolicy(
+                self,
+                "controlplane-sampler-client",
+                metadata=ApiObjectMetadata(name="controlplane-sampler-client", namespace=namespace),
+                endpoint_selector=sessions.pods.selector,
+                ingress=[sampler.pods.admit(sessions.pod_port)],
             )
 
 
