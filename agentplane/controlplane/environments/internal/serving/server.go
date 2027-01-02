@@ -182,9 +182,9 @@ func New(
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
 	}
-	allowedSelectors := make(map[string][]string, len(selectorAllowlist.GetLabels()))
+	allowedSelectors := make(map[string]environmentservice.NodeSelectorValues, len(selectorAllowlist.GetLabels()))
 	for key, values := range selectorAllowlist.GetLabels() {
-		allowedSelectors[key] = values.GetValues()
+		allowedSelectors[key] = environmentservice.NodeSelectorValues{Exact: values.GetValues(), Any: values.GetAnyValue()}
 	}
 	serviceOptions := environmentservice.Options{
 		WatchWriteTimeout: settings.GetWatchWriteTimeout().AsDuration(),

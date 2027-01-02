@@ -17,8 +17,10 @@ match every requested label and every selector set by the deployment's Pod setup
 refuses a key already owned by the setup, even if the value matches. GetEnvironment and
 ListEnvironments return the selector with the spec. VM placement is unchanged.
 
-The required `pod_node_selector_allowlist` setting lists the exact label keys and values
-callers may select. Use `pod_node_selector_allowlist: {}` to permit no caller-supplied selector.
+The required `pod_node_selector_allowlist` setting lists the label keys callers may select.
+Each entry has either a nonempty `values` list or `any_value: true` to permit any valid
+Kubernetes label value for that key. An empty values list on its own is invalid.
+Use `pod_node_selector_allowlist: {}` to permit no caller-supplied selector.
 An existing workspace PV may restrict which nodes can run the Environment. When the workspace
 is already placed, create refuses a selector that matches no node compatible with that Volume.
 A claim waiting for its first placement can follow the Pod. If labels or storage placement change

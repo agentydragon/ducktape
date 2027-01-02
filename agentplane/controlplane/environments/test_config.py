@@ -246,5 +246,27 @@ def test_invalid_settings(change: Callable[[config_pb2.Settings], None]) -> None
         protovalidate.validate(settings)
 
 
+@pytest.mark.parametrize(
+    ("entry", "valid"),
+    [
+        (config_pb2.PodNodeSelectorAllowlist.Values(values=["test-value"]), True),
+        (config_pb2.PodNodeSelectorAllowlist.Values(any_value=True), True),
+        (config_pb2.PodNodeSelectorAllowlist.Values(), False),
+        (config_pb2.PodNodeSelectorAllowlist.Values(any_value=False), False),
+        (config_pb2.PodNodeSelectorAllowlist.Values(values=["test-value"], any_value=True), False),
+        (config_pb2.PodNodeSelectorAllowlist.Values(values=["not a label"]), False),
+    ],
+    ids=["exact", "any", "empty", "false", "both", "invalid-label"],
+)
+def test_pod_node_selector_value_modes(entry: config_pb2.PodNodeSelectorAllowlist.Values, valid: bool) -> None:
+    settings = _settings()
+    settings.pod_node_selector_allowlist.labels["placement.test.example/node"].CopyFrom(entry)
+    if valid:
+        protovalidate.validate(settings)
+    else:
+        with pytest.raises(protovalidate.ValidationError):
+            protovalidate.validate(settings)
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

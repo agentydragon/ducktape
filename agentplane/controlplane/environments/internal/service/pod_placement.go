@@ -23,13 +23,20 @@ import (
 // PodPlacement controls which node selector pairs callers may request. No entries permits none.
 type PodPlacement struct {
 	SetupConfigMap   string
-	AllowedSelectors map[string][]string
+	AllowedSelectors map[string]NodeSelectorValues
+}
+
+// NodeSelectorValues permits an exact list, or explicitly permits any valid value for the key.
+type NodeSelectorValues struct {
+	Exact []string
+	Any   bool
 }
 
 func (s *Service) checkPodPlacement(ctx context.Context, environment *environmentapi.Environment) error {
 	chosen := environment.Spec.Backend.KubernetesPod.NodeSelector
 	for _, key := range slices.Sorted(maps.Keys(chosen)) {
-		if !slices.Contains(s.podPlacement.AllowedSelectors[key], chosen[key]) {
+		allowed := s.podPlacement.AllowedSelectors[key]
+		if !allowed.Any && !slices.Contains(allowed.Exact, chosen[key]) {
 			return status.Errorf(codes.PermissionDenied, "node selector key %q does not allow value %q", key, chosen[key])
 		}
 	}

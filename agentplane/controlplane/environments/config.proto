@@ -80,14 +80,19 @@ message Settings {
   reserved runner_gateway_target, runner_gateway_token_file;
 }
 
-// Exact pairs a caller may put in a Pod node selector.
+// Values a caller may select for each allowed Pod node label.
 message PodNodeSelectorAllowlist {
   message Values {
+    option (buf.validate.message).cel = {
+      id: "node_selector.value_mode"
+      message: "set a nonempty values list or any_value: true, but not both"
+      expression: "this.any_value ? this.values.size() == 0 : this.values.size() > 0"
+    };
     repeated string values = 1 [(buf.validate.field).repeated = {
-      min_items: 1
       unique: true
       items: {string: {pattern: "^$|^[a-zA-Z0-9](?:[-_.a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$"}}
     }];
+    bool any_value = 2 [(buf.validate.field).bool.const = true];
   }
   map<string, Values> labels = 1 [
     (buf.validate.field).map.keys.string.pattern = "^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*/)?[a-zA-Z0-9](?:[-_.a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$",
