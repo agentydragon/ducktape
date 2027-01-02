@@ -209,6 +209,25 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
+    suite = "new_session_page",
+    title = "new Session page",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react-router",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/environments/testing:launch_routes",
+        "//agentplane/frontend/sessions:new_session_page",
+        "//agentplane/frontend/sessions/testing:model_routes",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:live_page",
+        "//agentplane/frontend/testing:page_frame",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
     suite = "session_dispatcher",
     title = "session dispatcher",
     deps = [

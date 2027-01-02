@@ -1,6 +1,7 @@
 /** The landing page: every Environment with its Sessions, the same listing the sidebar navigates, wide
  * enough to say each Session's harness, model and last activity. */
 import { Button } from "@mantine/core";
+import { newSessionPath } from "../references/paths";
 import { IconPlus } from "../ui/icons";
 import type { JSX } from "react";
 import { Link } from "react-router";
@@ -17,6 +18,9 @@ export function Home(): JSX.Element {
         <PageTitleBar name="Sessions" />
       </TopbarTitle>
       <TopbarActions>
+        <Button component={Link} to={newSessionPath()} size="xs" leftSection={<IconPlus />}>
+          New session
+        </Button>
         <Button component={Link} to="/environments" size="xs" variant="light" leftSection={<IconPlus />}>
           New environment
         </Button>

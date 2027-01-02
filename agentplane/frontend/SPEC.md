@@ -411,16 +411,30 @@ row takes precedence.
 
 ## Session creation
 
-The Environment list's optional **Launch preset** selector fills editable Environment fields and
-keeps the choice in the URL as `/#/environments?preset=<name>`. The Session form loads the current SessionPreset
-associated with that Environment's EnvironmentPreset as its starting values for harness, model,
-reasoning effort, standing instructions, working directory, setup script and native options. The
-standing-instructions field identifies its preset source while remaining editable; there is no
-separate SessionPreset selector in the form.
+Open **New session** from the sidebar plus, the Sessions home, or an Environment's Sessions tab.
+The form is at `/#/sessions/new`. Optional `preset` and `environment` parameters prefill the SessionPreset
+key and an exact Environment UID. `thread=1` prefills an authored Thread when authored Threads are enabled.
+Without an explicit SessionPreset, an Environment link starts with the SessionPreset associated with that
+Environment's EnvironmentPreset. The selected SessionPreset fills editable fields for the harness, model,
+reasoning effort, standing instructions, and options.
 
-When Create session is disabled, the phone form shows the reason beside the action. On desktop,
-hovering the button or focusing its wrapper shows the reason:
-Environment availability, an unconfirmed Session creation, Session materialization in progress, or model availability.
+For a hosted harness, select a ready Environment or a suspended Environment with wake on send. The form
+shows the Environment's bound Identity, and offers working directory and setup script fields. The
+`{session_id}` placeholder resolves to the new Session ID. Use **Launch a new Environment** if the target
+does not exist. The Environment list's optional **Launch preset** fills editable Environment fields and
+keeps that choice in `/#/environments?preset=<name>`.
+
+A Sampler Session starts without an Environment. The agent names the Environment to use at execution
+time. The form offers an existing Identity and its effective policy set badges, or a new Identity and the
+policy sets to grant it. A new Identity outlives the Session and is kept if Session creation is refused.
+Use standing instructions to say where to work. Working directory and setup script apply only to hosted
+Sessions. Authored Thread creation is offered only with Sampler and opens the Thread after the Session is
+accepted.
+
+The form gives the reason beside a disabled **Create session** button. It tracks an uncertain launch by
+the Session ID and, when requested, the Thread ID, including after reloading the page. Status checks do
+not send another Create. Launch instructions and scripts are never stored in the browser.
+
 Above its tabs, the Identity page shows only the Identity's description, origin and the Environments
 using it. It has one tab per kind of rule its unexpired bindings bring in (Egress, Git and GitHub,
 Actions, LLM routes, Sessions and Environments, Administration, Storage pools), only for kinds
@@ -441,10 +455,6 @@ filter explains that it counts bindings the Identity does not own, rather than E
 Sessions or Connections using it.
 The Identity view revokes only the Identity's own grants, those labeled with its UID; Flux-applied
 bindings stay read-only.
-
-The New session form places editable **Session settings** first. Its separate **Environment identity**
-section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and waits for the
-Identity and policy watches as § Waiting and stale content says. A draft survives switching tabs on the same Environment page.
 
 An Environment launch suggests the first preset-derived name available for both an Environment and an Identity.
 The Identity field suggests the Environment name, adding a numeric suffix if a manually entered name is

@@ -72,6 +72,10 @@ function SettingsPlaceholder({ opened, onClose }: { opened: boolean; onClose: ()
   );
 }
 const SystemStatus = lazyScreen("System page", async () => (await import("../system/system")).SystemStatus);
+const NewSessionPage = lazyScreen(
+  "New Session page",
+  async () => (await import("../sessions/new_session_page")).NewSessionPage
+);
 const SessionPage = lazyScreen("session page", async () => (await import("../sessions/page")).SessionPage);
 const VolumesPage = lazyScreen("Volumes page", async () => (await import("../environments/volumes")).VolumesPage);
 
@@ -128,6 +132,7 @@ const DESKTOP_SIDEBAR_QUERY = "(min-width: 561px)";
 function AppRoutes(): JSX.Element {
   const location = useLocation();
   const sessionRoute = useMatch("/sessions/:sessionId");
+  const creatingSession = sessionRoute?.params.sessionId === "new";
   const actionsRoute = useMatch("/actions/*");
   // Not legacy-path compatibility: the MCP-linkage OAuth callback (agentplane/app/internal/httpapi/operator/routes.go)
   // redirects the browser here on completion, and it needs to land showing the result rather than the Environments list.
@@ -167,7 +172,7 @@ function AppRoutes(): JSX.Element {
     [titleNode, actionsNode]
   );
   const threadRoute = useMatch("/threads/:threadId");
-  const fullBleed = sessionRoute !== null || threadRoute !== null;
+  const fullBleed = (sessionRoute !== null && !creatingSession) || threadRoute !== null;
   const routes = (
     <Routes>
       <Route path="/" element={<Home />} />
@@ -183,6 +188,7 @@ function AppRoutes(): JSX.Element {
       <Route path="/environments/:name" element={<EnvironmentRoute />} />
       <Route path="/threads" element={<ThreadIndex />} />
       <Route path="/threads/:threadId" element={<ThreadRoute />} />
+      <Route path="/sessions/new" element={<NewSessionPage />} />
       <Route path="/sessions/:sessionId" element={<SessionRoute settingsOpen={settingsTab !== null} />} />
       <Route path="*" element={<Home />} />
     </Routes>

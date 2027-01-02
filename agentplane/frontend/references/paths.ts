@@ -21,3 +21,10 @@ export function actionRequestPath(uid: string): string {
 export function storagePoolPath(uid: string): string {
   return `/volumes?pool=${encodeURIComponent(uid)}`;
 }
+
+export function newSessionPath({ environment, thread }: { environment?: string; thread?: boolean } = {}): string {
+  const search = new URLSearchParams();
+  if (environment) search.set("environment", environment);
+  if (thread) search.set("thread", "1");
+  return search.size ? `/sessions/new?${search}` : "/sessions/new";
+}

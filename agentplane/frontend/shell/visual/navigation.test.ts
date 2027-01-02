@@ -33,8 +33,7 @@ async function expectMatchingComposerControls(page: Page) {
 async function capturePausedClaudeHarnessPicker(page: Page, capture: Capture, route: string) {
   await page.evaluate(() => window.navigationVisual.modelFlags.set("claudePaused"));
   await mount(page, route);
-  await expect(page.locator('[role="option"][data-combobox-disabled]').first()).toBeAttached();
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("link", { name: "New session", exact: true }).click();
   const harness = page.getByRole("combobox", { name: "Harness" });
   await expect(harness).toHaveValue("Codex");
   await harness.click();
@@ -285,7 +284,7 @@ for (const [id0, screen] of [
     await page.mouse.click(x, y);
     const drawer = page.locator(".agentplane-sidebar-open");
     await expect(drawer).toBeVisible();
-    const newSession = drawer.getByRole("button", { name: "New session (via Environments)" });
+    const newSession = drawer.getByRole("button", { name: "New session" });
     const newBox = await newSession.boundingBox();
     if (!page.viewportSize()!) throw new Error("Missing page.viewportSize()!");
     if (!newBox) throw new Error("Missing newBox");

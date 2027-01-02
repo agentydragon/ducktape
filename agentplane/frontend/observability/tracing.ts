@@ -12,8 +12,8 @@ const MAX_PENDING_AGE_MS = 15 * 60 * 1000;
 
 type PendingSessionSpan = {
   sessionId: string;
-  environmentName: string;
-  environmentUid: string;
+  environmentName?: string;
+  environmentUid?: string;
   startedAt: number;
   parent: SpanContext;
 };
@@ -36,8 +36,8 @@ function readPending(sessionId: string): PendingSessionSpan | null {
     const parent = pending.parent;
     if (
       pending.sessionId !== sessionId ||
-      typeof pending.environmentName !== "string" ||
-      typeof pending.environmentUid !== "string" ||
+      (pending.environmentName !== undefined && typeof pending.environmentName !== "string") ||
+      (pending.environmentUid !== undefined && typeof pending.environmentUid !== "string") ||
       typeof pending.startedAt !== "number" ||
       Date.now() - pending.startedAt > MAX_PENDING_AGE_MS ||
       typeof parent !== "object" ||
@@ -66,8 +66,8 @@ function resumeSpan(sessionId: string): Span | null {
     { startTime: new Date(pending.startedAt) },
     parentContext
   );
-  span.setAttribute("environment.name", pending.environmentName);
-  span.setAttribute("environment.uid", pending.environmentUid);
+  if (pending.environmentName !== undefined) span.setAttribute("environment.name", pending.environmentName);
+  if (pending.environmentUid !== undefined) span.setAttribute("environment.uid", pending.environmentUid);
   span.setAttribute("session.id", pending.sessionId);
   activeSpans.set(sessionId, span);
   return span;
@@ -95,10 +95,12 @@ function armExpiration(sessionId: string, startedAt: number): void {
 }
 
 /** Start at the Create click; this record contains trace identity and time only, never form data. */
-export function beginSessionCreate(sessionId: string, environment: { name: string; uid: string }): void {
+export function beginSessionCreate(sessionId: string, environment?: { name: string; uid: string }): void {
   const span = tracer.startSpan("agentplane.session.create.user");
-  span.setAttribute("environment.name", environment.name);
-  span.setAttribute("environment.uid", environment.uid);
+  if (environment) {
+    span.setAttribute("environment.name", environment.name);
+    span.setAttribute("environment.uid", environment.uid);
+  }
   span.setAttribute("session.id", sessionId);
   const startedAt = Date.now();
   const parent = span.spanContext();
@@ -106,8 +108,8 @@ export function beginSessionCreate(sessionId: string, environment: { name: strin
   try {
     const pending: PendingSessionSpan = {
       sessionId,
-      environmentName: environment.name,
-      environmentUid: environment.uid,
+      environmentName: environment?.name,
+      environmentUid: environment?.uid,
       startedAt,
       parent,
     };
@@ -154,6 +156,7 @@ function normalizedPath(pathname: string): string {
   if (pathname === "/upstream/app/agentplane.app.AppService/CreateSession") return pathname;
   if (/^\/environments\/[^/]+/.test(pathname)) return "/environments/{name}/<route>";
   if (/^\/threads\/[^/]+(?:\/|$)/.test(pathname)) return "/threads/{thread_id}/<route>";
+  if (pathname === "/sessions/new") return pathname;
   if (/^\/sessions\/[^/]+(?:\/|$)/.test(pathname)) return "/sessions/{session_id}/<route>";
   if (/^\/actions\/[^/]+(?:\/|$)/.test(pathname)) return "/actions/{request_id}/<route>";
   if (pathname.startsWith("/upstream/")) return "/upstream/{service}/{route}";

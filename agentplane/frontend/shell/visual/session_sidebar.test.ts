@@ -90,7 +90,7 @@ for (const [id0, screen] of [["session-switch", { width: 828, height: 866, scale
 visual("test_waiting_session_follows_live_projection_and_survives_return", desktop, async (page, capture) => {
   await page.evaluate(() => window.sidebarVisual.queueCreateResponse());
   await mount(page, "/environments/ready-environment?tab=sessions");
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("link", { name: "New session", exact: true }).click();
   await page.getByRole("button", { name: "Create session" }).click();
   const pending = page.getByRole("status").filter({ hasText: "Session creation" });
   await expect(pending).toContainText("Waiting for the placement owner");

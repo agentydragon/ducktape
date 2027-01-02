@@ -10,12 +10,13 @@ import { sessionEnvironmentUid } from "./placement";
 
 /** Submit once; an uncertain response is reconciled by the caller-minted Session ID. */
 export async function createSession(
-  target: EnvironmentRef,
+  target: EnvironmentRef | undefined,
   identityUid: string,
   sessionId: string,
   spec: SessionSpec,
   setupScript?: string | null,
-  options?: SessionOptions
+  options?: SessionOptions,
+  sessionPreset?: string
 ): Promise<Session> {
   const setupScriptOverride: MessageInitShape<typeof SessionOverridesSchema>["setupScriptOverride"] =
     setupScript === undefined
@@ -25,12 +26,13 @@ export async function createSession(
         : { case: "setupScript", value: setupScript };
   const { session } = await appServiceClient.createSession({
     sessionId,
-    environmentUid: target.uid,
+    environmentUid: target?.uid,
+    sessionPreset,
     identityUid,
     options,
     overrides: {
       // The form owns all the scalar fields. Send an empty value explicitly to clear a preset value.
-      cwd: spec.cwd,
+      cwd: target ? spec.cwd : undefined,
       model: spec.model,
       reasoningEffort: spec.reasoningEffort,
       instructions: spec.instructions,
@@ -42,7 +44,7 @@ export async function createSession(
   if (session.sessionId !== sessionId) {
     throw new Error(`App returned Session ${session.sessionId} for requested Session ${sessionId}`);
   }
-  if (sessionEnvironmentUid(session) !== target.uid) {
+  if (sessionEnvironmentUid(session) !== target?.uid) {
     throw new Error("App acknowledged a different Environment identity");
   }
   return session;

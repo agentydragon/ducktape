@@ -156,61 +156,11 @@ visual("test_session_form_shows_the_selected_environment_identity", "both", asyn
     window.identityControls.bindEnvironmentIdentity("ready-environment", "environment-policy-identity")
   );
   await mount(page, "/environments/ready-environment");
-  await page.getByRole("button", { name: "New session", exact: true }).click();
-  const form = page.getByRole("group", { name: "New session" });
-  const settings = form.getByRole("region", { name: "Session settings" });
-  for (const field of ["Harness", "Model", "Reasoning effort"]) {
-    await expect(settings.getByRole("combobox", { name: field, exact: true })).toBeVisible();
-  }
-  const identity = form.getByRole("region", { name: "Environment identity" });
-  await expect(identity).toBeVisible();
-  await expect(identity.getByText("environment-policy-identity ·")).toBeVisible();
-  const sets = identity.getByRole("list", { name: "Effective policy sets" });
-  await expect(sets.getByRole("listitem").filter({ hasText: "harness-push" }).locator("time")).toHaveText("3 h");
-  await expect(sets.getByRole("listitem").filter({ hasText: "github-public" })).toHaveText("github-public");
-  const reviews = sets.getByRole("listitem").filter({ hasText: "harness-reviews" });
-  await expect(reviews).toHaveCount(1);
-  await expect(reviews).toHaveText("harness-reviews");
-  await expect(sets.getByText("pypi", { exact: true })).toHaveCount(0);
-  await identity.scrollIntoViewIfNeeded();
-  await expect(identity).toBeInViewport({ ratio: 1 });
-  await capture({ target: identity });
-  const policySet = sets.getByRole("button", { name: "github-public" });
-  await settings.getByRole("combobox", { name: "Harness", exact: true }).focus();
-  for (let i = 0; i < 32; i++) {
-    await page.keyboard.press("Tab");
-    if (await policySet.evaluate((el) => el === document.activeElement)) break;
-  }
-  await expect(policySet).toBeFocused();
-  expect(await policySet.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
-  const preview = page.getByRole("tooltip");
-  await expect(preview).toContainText("api.github.com");
-  await expect(preview).toContainText("ready-environment-github-public");
-  await expect(preview).toBeInViewport({ ratio: 1 });
-  await capture({ target: sets, include: preview, checkpoint: "session-form-policy-set-preview" });
-  const directory = form.getByRole("textbox", { name: "Working directory" });
-  await directory.fill("/state/draft-workspace");
-  await policySet.press("Enter");
-  const details = page.getByRole("dialog", { name: "Policy set: github-public" });
-  await expect(details).toContainText("api.github.com");
-  await expect(details.getByRole("img", { name: "The egress rule resolves" })).toBeVisible();
-  await capture({ target: details, checkpoint: "session-form-policy-set-details" });
-  await page.keyboard.press("Escape");
-  await expect(details).toHaveCount(0);
-  await expect(directory).toHaveValue("/state/draft-workspace");
-  await policySet.click();
-  await details.getByRole("link", { name: "ready-environment-github-public" }).click();
-  const bindings = page.getByRole("region", { name: "Bindings for environment-policy-identity" });
-  const binding = bindings.getByRole("row").filter({ hasText: "ready-environment-github-public" });
-  await expect(binding).toBeFocused();
-  await expect(bindings.getByText("ready-environment-push-afternoon", { exact: true })).toBeVisible();
-  await expect(bindings.getByRole("button", { name: "Grant policy sets" })).toBeVisible();
-  await expect(binding.getByRole("button", { name: "Revoke" })).toHaveAttribute("data-disabled", "true");
-  await page.getByRole("tab", { name: "Policy sets" }).click();
-  const panel = page.getByRole("tabpanel", { name: "Policy sets" });
-  await expect(panel.getByRole("list", { name: "Effective policy sets" })).toBeVisible();
-  await panel.scrollIntoViewIfNeeded();
-  await capture({ target: panel, checkpoint: "identity_policy_sets" });
+  await page.getByRole("link", { name: "New session", exact: true }).click();
+  const form = page.getByRole("region", { name: "New session" });
+  await expect(form.getByRole("link", { name: "environment-policy-identity", exact: true })).toBeVisible();
+  await expect(form.getByRole("combobox", { name: "Identity", exact: true })).toHaveCount(0);
+  await capture({ target: form });
 });
 
 visual("test_environment_egress_watch", "both", async (page, capture) => {
