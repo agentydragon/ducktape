@@ -376,6 +376,12 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    input is attributed needs checking on a live receipt. Model roles can't carry this: an agent with Session control
    sends user-role text.
 
+   Repository files such as `AGENTS.md` are instructions for working in that repository, never consent. Rai,
+   2027-01-02 12:20 UTC: "i would tell the agent to read AGENTS.md for instructions a repo might have for operating
+   inside it / contributing to it, but not have AGENTS.md be capable of granting permissions (for hte purpose of
+   permission classifier, once we work on that)". Guardian's template counts `AGENTS.md` as authorization evidence;
+   the reviewer here doesn't.
+
    **Direction, not a build go** (Rai, 2027-01-01 21:44 UTC): "I think SubmitInput as a direct thing would probably
    go away, since it is a bit too direct a control for agent to agent communication". Refined 2027-01-02 00:45 UTC:
    "Submit input should stay around as a RPC I think but should just not be the things to reach for for agent to
