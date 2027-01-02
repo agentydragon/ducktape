@@ -723,6 +723,19 @@ def test_central_sampler_fixture_renders_app_ingress_executor_and_history_wiring
     sampler_settings = mounted_settings.central_sampler_json(docs)
     settings = json_format.Parse(sampler_settings, config_pb2.Settings())
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
+    assert settings.HasField("code_mode_cell_limits")
+    assert settings.HasField("code_mode_pool_calls")
+    assert settings.HasField("code_mode_pool_reader")
+    supervisor = next(
+        container for container in pod["containers"] if container["name"] == central_sampler.SUPERVISOR_NAME
+    )
+    supervisor_db = next(
+        entry for entry in supervisor["env"] if entry["name"] == "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"
+    )
+    login_secret = supervisor_db["valueFrom"]["secretKeyRef"]["name"]
+    supervisor_uri = urlsplit(find_resource(docs, "Secret", login_secret)["stringData"]["uri"])
+    assert supervisor_uri.username == settings.code_mode_supervisor_database_role == "code_mode_supervisor"
+    assert supervisor_uri.path == "/central_sampler"
     assert settings.HasField("actions")
     assert settings.actions.target == fixture_chart.ACTIONS_SERVICE.authority
     assert settings.actions.HasField("tls")

@@ -65,6 +65,7 @@ from trust_manager_crds.io.cert_manager.trust import (
 from agentplane.action_service import config_pb2 as action_config
 from agentplane.action_service.api import execution_profile_mode_pb2
 from agentplane.app import config_pb2 as app_config, public_config_pb2
+from agentplane.code_mode import cell_pb2, supervisor_limits_pb2
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.env import config_pb2 as env_config
 from agentplane.env.execution_limits import (
@@ -99,6 +100,7 @@ from agentplane.proto.database_pool_pb2 import DatabasePool
 
 # Aliased: the Policy Controller schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
+from agentplane.sampler.supervisor import config_pb2 as supervisor_config
 from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.deployment.rendered_fixture import (
@@ -123,6 +125,7 @@ from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
     app_settings,
+    central_sampler,
     central_sampler_workload,
     control_plane_workload,
     docs,
@@ -332,7 +335,52 @@ def app_props(
 
 
 def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
+    duration = duration_pb2.Duration
+    cell = cell_pb2.CellLimits(
+        heap_bytes=16 << 20,
+        external_bytes=1 << 20,
+        unread_output_bytes=1 << 20,
+        run_time=duration(seconds=120),
+        store_value_bytes=64 << 10,
+        store_session_keys=64,
+        store_session_bytes=1 << 20,
+        call_result_bytes=1 << 20,
+    )
     return CentralSamplerProps(
+        code_mode_cell_limits=cell,
+        code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(recovery_batch=8, max_event_window=16),
+        code_mode_pool_calls=sampler_config.CodeModePoolCallLimits(
+            max_in_flight=4, rescan_interval=duration(nanos=100_000_000)
+        ),
+        code_mode_supervisor=supervisor_config.Settings(
+            worker_path="/usr/local/bin/code_mode_worker",
+            health_listen=f"0.0.0.0:{central_sampler.SUPERVISOR_HEALTH_PORT}",
+            database_pool=DatabasePool(max_open=8, max_idle=2),
+            startup_timeout=duration(seconds=30),
+            limits=supervisor_limits_pb2.SupervisorLimits(
+                max_live_cells=4,
+                max_live_cells_per_session=4,
+                claim_scan_sessions=4,
+                cell_max_heap_bytes=cell.heap_bytes,
+                cell_max_external_bytes=cell.external_bytes,
+                cell_max_unread_output_bytes=cell.unread_output_bytes,
+                cell_max_run_time=cell.run_time,
+                max_event_bytes=1 << 20,
+                max_output_batch_bytes=1 << 20,
+                cell_lease_duration=duration(seconds=24),
+                cell_renew_interval=duration(seconds=4),
+                rescan_interval=duration(nanos=100_000_000),
+                db_operation_timeout=duration(seconds=5),
+                output_flush_interval=duration(nanos=10_000_000),
+                worker_start_timeout=duration(seconds=10),
+                drain_grace=duration(seconds=5),
+                cancel_budget=duration(seconds=3),
+                worker_reap_timeout=duration(seconds=2),
+                max_worker_message_bytes=5 << 20,
+                max_worker_pending_requests=8,
+                max_worker_log_bytes=4 << 10,
+            ),
+        ),
         actions=sampler_config.Actions(
             target=ACTIONS_SERVICE.authority,
             tls=peertls_config_pb2.TLS(
@@ -810,6 +858,7 @@ def add_central_sampler(chart: Chart, env: Environment) -> Construct:
         "central-sampler",
         env,
         database_url=Database.CENTRAL_SAMPLER.url(chart, namespace=env.namespace),
+        code_mode_supervisor_login=True,
         placement=None,
         registry_secret_name=None,
     )

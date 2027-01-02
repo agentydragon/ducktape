@@ -28,7 +28,8 @@ from constructs import Construct
 from python.runfiles import Runfiles
 
 from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME, POSTGRES_USER
-from cluster.cdk8s.agentplane.service_database import Database
+from cluster.cdk8s.agentplane.database import CODE_MODE_SUPERVISOR_ROLE
+from cluster.cdk8s.agentplane.service_database import Database, role_secret_name
 from cluster.cdk8s.secret_ref import SecretRef
 
 _BOOTSTRAP_CONFIG = f"{POSTGRES_NAME}-bootstrap"
@@ -84,6 +85,25 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
                 f"CREATE DATABASE {database} OWNER {database};",
             )
         )
+    if Database.CENTRAL_SAMPLER in databases:
+        role = CODE_MODE_SUPERVISOR_ROLE
+        host = f"{SERVICE}.{namespace}.svc"
+        # The Sampler's migrations grant this separate login access only to pool tables.
+        Secret(
+            db_scope,
+            f"credentials-{role}",
+            metadata=ApiObjectMetadata(name=role_secret_name(role), namespace=namespace),
+            string_data={
+                "password": _PASSWORD,
+                "uri": f"postgresql://{role}:{_PASSWORD}@{host}:{PORT}/{Database.CENTRAL_SAMPLER}?sslmode=disable",
+            },
+        )
+        bootstrap_statements.extend(
+            (
+                f"\\getenv {role}_password {password_env(role)}",
+                f"CREATE ROLE {role} WITH LOGIN PASSWORD :'{role}_password';",
+            )
+        )
     if Database.SESSION_DISPATCHER in databases:
         # The control plane migrates the published Environment schema on startup.
         bootstrap_statements.extend(
@@ -127,6 +147,14 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
             SecretRef(namespace=namespace, name=database.secret_name)
             .key("password")
             .env_value(db_scope, f"postgres-{database}-password")
+        )
+
+    if Database.CENTRAL_SAMPLER in databases:
+        role = CODE_MODE_SUPERVISOR_ROLE
+        env_variables[password_env(role)] = (
+            SecretRef(namespace=namespace, name=role_secret_name(role))
+            .key("password")
+            .env_value(db_scope, f"postgres-{role}-password")
         )
 
     container = deployment.add_container(
