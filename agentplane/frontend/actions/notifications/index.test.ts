@@ -264,6 +264,7 @@ describe("action notification formatting", () => {
     },
   ])("names the records $group / $name touches", async ({ group, name, rpcMethod, args, title }) => {
     const records: RecordNames = {
+      identityName: () => Promise.resolve(undefined),
       environmentName: (uid) => Promise.resolve(uid === "box-uid" ? "review-box" : undefined),
       volume: (uid) =>
         Promise.resolve(

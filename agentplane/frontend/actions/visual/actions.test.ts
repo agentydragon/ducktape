@@ -1,3 +1,4 @@
+import { expect } from "playwright/test";
 import { ActionService, ActionState } from "../../../action_service/api/action_service_pb";
 import { presentations, rpcExample } from "./presentation_cases";
 
@@ -17,7 +18,13 @@ presentations("actions", [
   rpcExample(methods.listActionRequestEvents, {
     copy: { title: "Trace a pending review", description: "Read the request's retained state changes." },
     scopedRead: true,
-    compact: [requestId],
+    compact: [requestId.slice(0, 8)],
+    async checkCompact(sidebar) {
+      await expect(sidebar.getByRole("link", { name: requestId.slice(0, 8) })).toHaveAttribute(
+        "href",
+        `/actions/${requestId}`
+      );
+    },
     arguments: { requestId, afterSequence: 3n },
     result: { events: [{ sequence: 4n, state: ActionState.DECISION_PENDING }] },
     resultText: "DECISION_PENDING",

@@ -1,6 +1,6 @@
 import { Stack, Text } from "@mantine/core";
 import { ActionService, ActionState } from "../../../action_service/api/action_service_pb";
-import { IdentityLink } from "../../references/links";
+import { ActionRequestLink, IdentityLink } from "../../references/links";
 import { nativeRead } from "../rpc";
 import { rpcPresentationGroup, rpcRead } from "./session_action_presentation";
 
@@ -38,6 +38,11 @@ export const actionAuditPresentationGroup: ReturnType<typeof rpcPresentationGrou
       ),
       {
         label: "Read Action request events",
+        args: ({ args }) => (
+          <Text size="sm">
+            Retained state changes of <ActionRequestLink uid={args.requestId} />.
+          </Text>
+        ),
         result: ({ result }) => (
           <Stack gap={4}>
             {result.events.map((event) => (
@@ -87,7 +92,7 @@ export const actionAuditPresentationGroup: ReturnType<typeof rpcPresentationGrou
           <Stack gap={4}>
             {result.actionRequests.map((request) => (
               <Text key={request.id} size="sm">
-                {request.title || request.id} · {ActionState[request.state]}
+                <ActionRequestLink uid={request.id} recordedName={request.title} /> · {ActionState[request.state]}
               </Text>
             ))}
             {result.actionRequests.length === 0 && <Text size="sm">No matching requests.</Text>}

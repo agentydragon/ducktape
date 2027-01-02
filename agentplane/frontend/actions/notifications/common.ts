@@ -1,4 +1,5 @@
 import type { ActionRequest } from "../../../action_service/api/action_service_pb";
+import { referenceName, referenceText } from "../../references/names";
 import { actionArguments } from "../presentation";
 import { type MethodInput, messageDecoder, type NativeRead, type UnaryMethod } from "../rpc";
 import type { ActionNotificationFormatter, ActionNotificationParts, ActionReadDecision, RecordNames } from "./types";
@@ -30,12 +31,16 @@ export function rpcNotification<M extends UnaryMethod>(
 
 // Without its record, an Environment or Session goes by the start of its ID, as its link does.
 export async function environmentReference(uid: string, records: RecordNames): Promise<string> {
-  return `environment ${(await records.environmentName(uid)) ?? uid.slice(0, 8)}`;
+  return referenceText("environment", uid, await records.environmentName(uid));
 }
 
 export async function sessionReference(id: string, records: RecordNames): Promise<string> {
   const title = await records.sessionTitle(id);
-  return title ? `Session “${title}”` : `Session ${id.slice(0, 8)}`;
+  return title ? `Session “${referenceName(id, title)}”` : referenceText("Session", id);
+}
+
+export async function identityReference(uid: string, records: RecordNames): Promise<string> {
+  return referenceText("Identity", uid, await records.identityName(uid));
 }
 
 export function readDecision(

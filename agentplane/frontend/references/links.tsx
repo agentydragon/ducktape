@@ -4,14 +4,26 @@
  * a UID cannot. The name comes from the shared watches in `directory.tsx`. A volume has no name or page, so
  * `VolumeLabel` describes it instead.
  */
-import { Anchor, type MantineSize, Text } from "@mantine/core";
-import type { ComponentProps, CSSProperties, JSX, SVGProps } from "react";
+import { Anchor, type MantineSize, Modal, Text } from "@mantine/core";
+import { type ComponentProps, type CSSProperties, type JSX, type ReactNode, type SVGProps, useState } from "react";
 import { Link } from "react-router";
 
 import type { Volume } from "../../controlplane/environments/api/environment_service_pb";
+import { useStoragePoolInventory } from "../environments/storage_pool_inventory";
 import { volumeNoun } from "../environments/volume_purpose";
 import { formatBytes } from "../ui/format_bytes";
-import { EnvironmentIcon, IdentityIcon, SessionIcon, VolumeIcon } from "../ui/icons";
+import {
+  EnvironmentIcon,
+  IdentityIcon,
+  IconDatabase,
+  IconKey,
+  IconLink,
+  IconListCheck,
+  IconMessages,
+  SessionIcon,
+  VolumeIcon,
+} from "../ui/icons";
+import { referenceName } from "./names";
 import { Placeholder } from "../ui/placeholder";
 import {
   type Resolution,
@@ -20,7 +32,7 @@ import {
   useSessionResolution,
   useVolumeResolution,
 } from "./directory";
-import { environmentPath, identityPath, sessionPath } from "./paths";
+import { actionRequestPath, environmentPath, identityPath, sessionPath, storagePoolPath, threadPath } from "./paths";
 
 // Inline rather than flex, so the name keeps the line's baseline.
 const ICON_STYLE: CSSProperties = { marginInlineEnd: "0.25em" };
@@ -73,7 +85,7 @@ function Reference({
   path: (name: string) => string;
 }): JSX.Element {
   // The icon names the kind, so a nameless reference is its short UID. Proto JSON leaves an unset name empty.
-  const fallback = recordedName || uid.slice(0, 8);
+  const fallback = referenceName(uid, recordedName);
   if (inactive && resolution.kind === "waiting" && recordedName)
     return (
       <Unnamed
@@ -207,7 +219,7 @@ export function VolumeLabel({ uid, size }: ReferenceProps & { uid: string }): JS
         icon={VolumeIcon}
         kind="Volume"
         uid={uid}
-        fallback={uid.slice(0, 8)}
+        fallback={referenceName(uid)}
         resolution={resolution}
         size={size}
       />
@@ -241,4 +253,99 @@ export function SessionLink({ id, ...props }: Omit<RecordedProps, "uid"> & { id:
       {...props}
     />
   );
+}
+
+/** A record whose route is its immutable UID can link without a directory. */
+function DirectReference({
+  name,
+  ...props
+}: RecordedProps & { icon: KindIcon; kind: string; path: (uid: string) => string; name?: string }): JSX.Element {
+  return <Reference {...props} path={() => props.path(props.uid)} resolution={{ kind: "found", name }} />;
+}
+
+export function ThreadLink(props: RecordedProps): JSX.Element {
+  return <DirectReference {...props} icon={IconMessages} kind="Thread" path={threadPath} name={props.recordedName} />;
+}
+
+export function ActionRequestLink(props: RecordedProps): JSX.Element {
+  return (
+    <DirectReference
+      {...props}
+      icon={IconListCheck}
+      kind="Action request"
+      path={actionRequestPath}
+      name={props.recordedName}
+    />
+  );
+}
+
+/** A name selector is not a pinned reference; do not link it to a later same-name record. */
+export function ReferenceSelector({
+  icon: Icon,
+  name,
+  size,
+}: ReferenceProps & { icon: KindIcon; name: string }): JSX.Element {
+  return (
+    <Text span {...textProps(size)}>
+      <Icon aria-hidden="true" style={ICON_STYLE} />
+      {name}
+    </Text>
+  );
+}
+
+export function StoragePoolLink(props: RecordedProps): JSX.Element {
+  const { poolNames } = useStoragePoolInventory();
+  return (
+    <DirectReference
+      {...props}
+      icon={IconDatabase}
+      kind="Storage pool"
+      path={storagePoolPath}
+      name={poolNames?.get(props.uid) || props.recordedName}
+    />
+  );
+}
+
+/** References to resources that have no standalone page open their recorded details. */
+function DetailReference({
+  icon: Icon,
+  kind,
+  uid,
+  name,
+  children,
+  size,
+}: ReferenceProps & { icon: KindIcon; kind: string; uid?: string; name: string; children?: ReactNode }): JSX.Element {
+  const [opened, setOpened] = useState(false);
+  if (!uid) return <ReferenceSelector icon={Icon} name={name} size={size} />;
+  return (
+    <>
+      <Anchor
+        component="button"
+        type="button"
+        {...textProps(size)}
+        onClick={() => setOpened(true)}
+        aria-haspopup="dialog"
+      >
+        <Icon aria-hidden="true" style={ICON_STYLE} />
+        {referenceName(uid, name)}
+      </Anchor>
+      <Modal opened={opened} onClose={() => setOpened(false)} title={`${kind}: ${referenceName(uid, name)}`}>
+        <Text size="sm">UID: {uid}</Text>
+        {children}
+      </Modal>
+    </>
+  );
+}
+
+type DetailProps = ReferenceProps & { uid?: string; name: string; children?: ReactNode };
+export function PolicySetLink(props: DetailProps): JSX.Element {
+  return <DetailReference icon={IconListCheck} kind="Policy set" {...props} />;
+}
+
+export function PolicyBindingLink(props: DetailProps): JSX.Element {
+  return <DetailReference icon={IconLink} kind="Policy binding" {...props} />;
+}
+
+export function EgressCredentialLink(props: DetailProps): JSX.Element {
+  return <DetailReference icon={IconKey} kind="Egress credential" {...props} />;
 }

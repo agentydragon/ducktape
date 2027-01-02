@@ -560,6 +560,7 @@ ts_library(
         "//agentplane/egress/api:egress_admin_pb",
         "//agentplane/egress/api:egress_rules_pb",
         "//agentplane/frontend/environments:volume_purpose",
+        "//agentplane/frontend/references:names",
         "//agentplane/frontend/ui:argv_text",
         "//agentplane/frontend/ui:format_bytes",
         "//agentplane/history_service/api:history_service_pb",

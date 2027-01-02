@@ -16,6 +16,12 @@ typed_lint_sources(
 )
 
 ts_library(
+    name = "names",
+    srcs = ["names.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "paths",
     srcs = ["paths.ts"],
     tsconfig = TSCONFIG,
@@ -42,12 +48,14 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":directory",
+        ":names",
         ":paths",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/environments:storage_pool_inventory",
         "//agentplane/frontend/environments:volume_purpose",
         "//agentplane/frontend/ui:format_bytes",
         "//agentplane/frontend/ui:icons",
