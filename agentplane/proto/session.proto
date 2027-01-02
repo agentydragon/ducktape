@@ -56,7 +56,8 @@ message EnvironmentHostedPlacement {
 message CentralSamplerV1Placement {
   reserved 1;
   reserved "executor_environment";
-  string executor_environment_uid = 2;
+  // The fixed executor for writers that still select one at Session creation.
+  optional string executor_environment_uid = 2;
 }
 
 enum HarnessState {

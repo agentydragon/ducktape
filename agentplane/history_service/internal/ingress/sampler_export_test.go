@@ -265,7 +265,7 @@ func (f samplerExportFixture) openSessionWithAPI(t *testing.T, identity *identit
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-				ExecutorEnvironmentUid: executorUID,
+				ExecutorEnvironmentUid: proto.String(executorUID),
 			}}},
 			Model: "test-model-initial",
 			Cwd:   "/test-workspace",

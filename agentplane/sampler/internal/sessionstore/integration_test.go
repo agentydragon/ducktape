@@ -308,7 +308,7 @@ func TestStoreRequiresDirectExecutorOnCreateAndRetry(t *testing.T) {
 	if _, err := create(direct); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("mismatched placement: %v", err)
 	}
-	direct.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = direct.Executor.Target.Uid
+	direct.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = proto.String(direct.Executor.Target.Uid)
 	if _, err := create(direct); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed executor: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	request := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
-			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "fixture-executor-uid"}}},
+			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: proto.String("fixture-executor-uid")}}},
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: briefing,
 		},
 		Executor: &identitypb.EnvironmentDestination{
@@ -416,7 +416,7 @@ func TestStoreSessionWithoutPlatformGuidanceKeepsCallerPromptAcrossActivation(t 
 	request := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
-			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "fixture-executor-uid"}}},
+			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: proto.String("fixture-executor-uid")}}},
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: "\n  Fixture raw caller prompt.\n",
 		},
 		Executor: &identitypb.EnvironmentDestination{
@@ -3210,7 +3210,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-				ExecutorEnvironmentUid: target.GetUid(),
+				ExecutorEnvironmentUid: proto.String(target.GetUid()),
 			}}},
 			Cwd: "/fixture", Model: "fixture-model",
 		},
@@ -3281,7 +3281,7 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-				ExecutorEnvironmentUid: target.GetUid(),
+				ExecutorEnvironmentUid: proto.String(target.GetUid()),
 			}}},
 			Cwd: "/fixture", Model: "fixture-model",
 		},

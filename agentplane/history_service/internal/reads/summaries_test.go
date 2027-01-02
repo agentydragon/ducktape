@@ -97,7 +97,7 @@ func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 func TestSummaryPreservesUnknownPlacementFields(t *testing.T) {
 	f := newFixture(t)
 	id := f.session(t, f.history, uniqueEnvironmentUID("legacy-"))
-	central := &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "uid"}
+	central := &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: proto.String("uid")}
 	central.ProtoReflect().SetUnknown([]byte{0xa0, 6, 7})
 	attached, err := proto.Marshal(&sessionpb.Attached{Spec: &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: central}},
