@@ -67,7 +67,7 @@ func TestConfirmedRPCErrorIsRelayedAsAnError(t *testing.T) {
 			Result: stored,
 			Error:  &pb.ExecutionError{Kind: pb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND},
 		},
-	}, pb.ExecutorKind_EXECUTOR_KIND_GRPC, 0)
+	}, pb.ExecutorKind_EXECUTOR_KIND_GRPC, "")
 	if err != nil {
 		t.Fatal(err)
 	}
