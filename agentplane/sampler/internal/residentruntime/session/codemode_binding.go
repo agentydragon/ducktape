@@ -24,6 +24,7 @@ func (b *CodeModeToolBinder) Bind(ctx context.Context, owner sessionstore.Owner,
 	code := &CodeMode{budgets: b.budgets, store: b.store, owner: owner}
 	if executor != nil {
 		code.invokeTool = executor.Invoke
+		code.perCommandEnvironment = executor.PerCommandEnvironment()
 	}
 	if b.actions != nil {
 		retained, err := b.store.GetSessionForConversation(ctx, owner)

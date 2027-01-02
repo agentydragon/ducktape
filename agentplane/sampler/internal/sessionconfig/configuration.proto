@@ -16,4 +16,6 @@ message Configuration {
   reserved "execution_principal";
   // Recorded by UID alone.
   agentplane.proto.Identity execution_identity = 7;
+  // Frozen on creation. Older Sessions use their original fixed command tools.
+  bool per_command_environment = 8;
 }

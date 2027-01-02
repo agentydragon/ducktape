@@ -28,22 +28,26 @@ import (
 )
 
 type Executor struct {
-	budgets           samplersettings.ToolBudgets
-	store             *sessionstore.Store
-	owner             sessionstore.Owner
-	transport         *transport.Transport
-	cwd               string
-	codexPath         string
-	inherit           string
-	environment       map[string]string
-	prepareMu         sync.Mutex
-	workspacePrepared atomic.Bool
-	dispatchMu        sync.Mutex
-	stopping          bool
-	processMu         sync.Mutex
-	processLocks      map[string]*sync.Mutex
-	processChanges    *processChangeBroadcaster
+	perCommandEnvironment bool
+	budgets               samplersettings.ToolBudgets
+	store                 *sessionstore.Store
+	owner                 sessionstore.Owner
+	transport             *transport.Transport
+	cwd                   string
+	codexPath             string
+	inherit               string
+	environment           map[string]string
+	prepareMu             sync.Mutex
+	workspacePrepared     atomic.Bool
+	dispatchMu            sync.Mutex
+	stopping              bool
+	processMu             sync.Mutex
+	processLocks          map[string]*sync.Mutex
+	processChanges        *processChangeBroadcaster
 }
+
+// PerCommandEnvironment selects the same nested command tools the provider sees.
+func (e *Executor) PerCommandEnvironment() bool { return e.perCommandEnvironment }
 
 // New restores local executor state without contacting the execution environment.
 func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owner, session *sessionstore.Session, settings samplersettings.Settings) (*Executor, func() error, error) {
@@ -73,8 +77,9 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
-		budgets: settings.Tools(),
-		store:   store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.GetExecutorCodex(),
+		perCommandEnvironment: request.GetPerCommandEnvironment(),
+		budgets:               settings.Tools(),
+		store:                 store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.GetExecutorCodex(),
 		inherit:     settings.GetExecutorInherit(),
 		environment: map[string]string{"AGENTPLANE_SESSION_ID": session.ID}, processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}

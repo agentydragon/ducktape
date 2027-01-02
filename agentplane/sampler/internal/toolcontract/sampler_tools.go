@@ -106,18 +106,38 @@ func ViewImageDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 }
 
 // Definitions builds the sampler's native provider tool definitions.
-func Definitions(b settings.ToolBudgets) []protocol.CodeToolDefinition {
-	return []protocol.CodeToolDefinition{
+func Definitions(b settings.ToolBudgets, perCommandEnvironment bool) []protocol.CodeToolDefinition {
+	definitions := []protocol.CodeToolDefinition{
 		ExecCommandDefinition(b), WriteStdinDefinition(b),
 		{Name: "apply_patch", ToolName: protocol.ToolName{Name: "apply_patch"}, Description: "Apply a Codex *** Begin Patch / *** End Patch patch through upstream apply-patch.", Kind: "freeform"},
 		ViewImageDefinition(b),
 		// TODO: update_plan, which Codex also nests. Action tools come from the live catalog.
 	}
+	if !perCommandEnvironment {
+		return definitions
+	}
+	closed := false
+	for i := range definitions {
+		tool := &definitions[i]
+		switch tool.Name {
+		case "apply_patch":
+			tool.Kind = "function"
+			tool.InputSchema = &protocol.JSONSchema{
+				Type: "object", Required: []string{"patch"}, AdditionalProperties: &closed,
+				Properties: map[string]protocol.JSONSchema{"patch": schemaString("The complete patch text.")},
+			}
+		case "exec_command":
+			tool.InputSchema.Properties["workdir"] = schemaString("Working directory for this command. Defaults to the Environment's workspace root.")
+		}
+		tool.InputSchema.Properties["environment_uid"] = schemaString("Environment UID from ListEnvironments. For a process, use the UID where it started.")
+		tool.InputSchema.Required = append(tool.InputSchema.Required, "environment_uid")
+	}
+	return definitions
 }
 
 // ModelSurface assembles and validates the provider-facing model surface from the native tools.
-func ModelSurface(encoding protocol.ExecEncoding, b settings.ToolBudgets) (protocol.ToolSurface, error) {
-	description, err := ExecToolDescription(Definitions(b), encoding, b.CodeModeDefaultOutputTokens)
+func ModelSurface(encoding protocol.ExecEncoding, b settings.ToolBudgets, perCommandEnvironment bool) (protocol.ToolSurface, error) {
+	description, err := ExecToolDescription(Definitions(b, perCommandEnvironment), encoding, b.CodeModeDefaultOutputTokens, perCommandEnvironment)
 	if err != nil {
 		return protocol.ToolSurface{}, err
 	}
