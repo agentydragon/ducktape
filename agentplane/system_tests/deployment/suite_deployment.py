@@ -68,7 +68,8 @@ def render(
     )
     if include_central_sampler:
         action_props = replace(
-            action_props, exposed_services=action_props.exposed_services | {ExposedServiceKey.EXECUTOR}
+            action_props,
+            exposed_services=action_props.exposed_services | {ExposedServiceKey.EXECUTOR, ExposedServiceKey.PROCESSES},
         )
     if not include_history:
         # The Pod platform suite uses Dispatcher reads without launching a Session.
