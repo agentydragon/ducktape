@@ -24,6 +24,11 @@ import (
 
 const receiptTool = "get_action_request"
 
+const processHelperDescription = `JavaScript helper for these Process RPCs:
+- Use the global processes object, for example: await processes.run("pwd", {environmentUid, cwd, deadline: Date.now() + 5000}). run and start take a shell string or argv, an absolute path cwd, and optional pipeStdin and idleTimeout (ProtoJSON duration, defaults to the Environment's maximum).
+- await processes.start(command, options) returns {handle, output} with the first page. await processes.poll(handle) reads one page without waiting. await processes.collect(handle, {deadline}) reads until output.closed && !output.more or the deadline (Unix milliseconds). Use the latest returned handle. Its offset and output.next_offset count original bytes across both streams, not characters. Output keeps stdout and stderr separate and reports evicted bytes in skipped_bytes.
+- run collects the first page too, releases a fully drained process and returns handle: null. At the deadline it returns partial output and a handle to resume, even if the process has exited with unread output. The deadline bounds the wait requested from the executor, not transport latency. await processes.write(handle, text, {closeStdin: true}) writes to a process started with pipeStdin. Use the raw RPCs to signal, terminate or release a process yourself. If collection or release throws, error.processResult has the latest handle and collected output. Never repeat an uncertain start or write.`
+
 func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	var definitions []protocol.CodeToolDefinition
 	if r.invokeTool != nil {
@@ -44,18 +49,24 @@ func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	}
 	if r.actions != nil {
 		snapshot := r.actions.Catalog()
+		directProcesses := make(map[string]int)
 		for _, group := range snapshot.Groups {
 			for _, action := range group.GetActions() {
 				if !snapshot.Ready(action) {
 					continue
 				}
-				definition, err := toolDefinition(group.GetKey(), action, snapshot.Profiles, snapshot.DirectTool(group.GetKey(), action.GetName()) != nil)
+				direct := snapshot.DirectTool(group.GetKey(), action.GetName()) != nil
+				definition, err := toolDefinition(group.GetKey(), action, snapshot.Profiles, direct)
 				if err != nil {
 					return nil, err
+				}
+				if direct && group.GetKey() == "processes" {
+					directProcesses[action.GetName()] = len(definitions)
 				}
 				definitions = append(definitions, definition)
 			}
 		}
+		describeProcessHelper(definitions, directProcesses)
 	}
 	names := make(map[string]bool, len(definitions))
 	for _, definition := range definitions {
@@ -66,6 +77,16 @@ func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	}
 	slices.SortFunc(definitions, func(a, b protocol.CodeToolDefinition) int { return strings.Compare(a.Name, b.Name) })
 	return definitions, nil
+}
+
+// Provider tool descriptions are frozen; advertise the helper in the cell's live ALL_TOOLS catalog.
+func describeProcessHelper(definitions []protocol.CodeToolDefinition, directProcesses map[string]int) {
+	for _, dependency := range [...]string{"GetExecutor", "StartProcess", "ReadProcess", "ReleaseProcess", "WriteProcess"} {
+		if _, ok := directProcesses[dependency]; !ok {
+			return
+		}
+	}
+	definitions[directProcesses["GetExecutor"]].Description += "\n\n" + processHelperDescription
 }
 
 // hostActionDefinition makes the absence of Agentplane's tool-schema validation visible in ALL_TOOLS.
