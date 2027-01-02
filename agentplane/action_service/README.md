@@ -228,9 +228,10 @@ names. Neither the catalog nor the submit tool has extra MCP-only arguments.
 
 `wait_for_action` follows `WatchActionRequest`, the server stream of committed changes. It accepts
 `until` (`WATCH_UNTIL_DECISION` or `WATCH_UNTIL_TERMINAL`, default terminal) and `wait_seconds` (zero reads once; positive
-values are capped by the Edge's `max_wait` setting). For a result with native MCP blocks, it returns
-those blocks and the backend error flag, then a receipt JSON text block without `execution.result`.
-Otherwise it returns the full structured `action_request` receipt, including any stored result.
+values are capped by the Edge's `max_wait` setting). The last text block contains JSON with the
+`action_request` receipt. Without native result blocks, the same JSON is also in `structuredContent`.
+When native result blocks come first, the backend error flag is preserved and the receipt omits
+`execution.result`.
 Use `actions__GetActionRequest` to read the full stored receipt by ID.
 
 Exceeding the wait time returns the latest receipt. Ending the wait or disconnecting does not cancel

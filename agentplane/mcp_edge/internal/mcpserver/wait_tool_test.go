@@ -17,16 +17,35 @@ import (
 
 func waitReply(t *testing.T, result *mcp.CallToolResult) *pb.ActionRequest {
 	t.Helper()
-	raw, err := json.Marshal(result.StructuredContent)
-	if err != nil {
-		t.Fatal(err)
+	if len(result.Content) == 0 {
+		t.Fatal("wait returned no content blocks")
 	}
+	last := result.Content[len(result.Content)-1]
+	block, ok := last.(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("last block = %T, want receipt text", last)
+	}
+	receipt := decodeWaitReceipt(t, []byte(block.Text))
+	if result.StructuredContent != nil {
+		raw, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if structured := decodeWaitReceipt(t, raw); !proto.Equal(structured, receipt) {
+			t.Fatalf("structuredContent receipt %v differs from text receipt %v", structured, receipt)
+		}
+	}
+	return receipt
+}
+
+func decodeWaitReceipt(t *testing.T, raw []byte) *pb.ActionRequest {
+	t.Helper()
 	var reply map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		t.Fatal(err)
 	}
 	if len(reply) != 1 || reply["action_request"] == nil {
-		t.Fatalf("structuredContent fields = %v, want only action_request", reply)
+		t.Fatalf("wait reply fields = %v, want only action_request", reply)
 	}
 	receipt := new(pb.ActionRequest)
 	if err := protojson.Unmarshal(reply["action_request"], receipt); err != nil {
@@ -80,10 +99,7 @@ func TestWaitForActionReadsByKeyAndRelaysNativeResult(t *testing.T) {
 			if !ok || strings.Contains(last.Text, imageBase64) {
 				t.Fatalf("last block = %#v, want receipt text without image base64", result.Content[2])
 			}
-			got := new(pb.ActionRequest)
-			if err := protojson.Unmarshal([]byte(last.Text), got); err != nil {
-				t.Fatalf("decode receipt text: %v", err)
-			}
+			got := waitReply(t, result)
 			want := proto.CloneOf(receipt)
 			want.Execution.Result = nil
 			if !proto.Equal(got, want) {
@@ -109,6 +125,9 @@ func TestWaitForActionReturnsFullReceiptForStructuredOnlyResult(t *testing.T) {
 	}, noWatch), Options{MaxWaitSeconds: 2}).connect(t, callerToken)
 
 	result := callTool(t, session, waitForActionName, `{"request_id":"`+receipt.GetId()+`"}`)
+	if result.StructuredContent == nil || len(result.Content) != 1 {
+		t.Fatalf("wait result = %v, want structuredContent and one text block", result)
+	}
 	if got := waitReply(t, result); !proto.Equal(got, receipt) || result.IsError {
 		t.Errorf("got receipt %v and isError = %t, want the full receipt and no tool error", got, result.IsError)
 	}

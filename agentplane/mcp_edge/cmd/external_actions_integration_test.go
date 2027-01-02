@@ -131,10 +131,13 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	if !ok {
 		t.Fatalf("last wait block = %T; want a text receipt", result.Content[len(result.Content)-1])
 	}
-	var receipt map[string]any
-	if err := json.Unmarshal([]byte(last.Text), &receipt); err != nil {
+	var reply struct {
+		ActionRequest map[string]any `json:"action_request"`
+	}
+	if err := json.Unmarshal([]byte(last.Text), &reply); err != nil {
 		t.Fatalf("decode wait receipt: %v", err)
 	}
+	receipt := reply.ActionRequest
 	if receipt["id"] != requestID || receipt["state"] != "ACTION_STATE_SUCCEEDED" {
 		t.Fatalf("wait receipt = %v; want success for %s", receipt, requestID)
 	}

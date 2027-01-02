@@ -6,8 +6,7 @@ Keep the request ID and original idempotency key until the task is settled.
 ## Lost submission response
 
 In MCP, call `wait_for_action` with `{"idempotency_key":"ORIGINAL_KEY","wait_seconds":0}`
-or use `request_id` if you know it. Inspect the structured `action_request` receipt, or the
-last text block when the reply includes native MCP result blocks.
+or use `request_id` if you know it. Inspect `action_request` in the last text block.
 
 In Code Mode, call `tools.actions__QueryActionRequests({arguments: {idempotency_key: key}})`
 with the original key or `tools.actions__GetActionRequest({arguments: {request_id: id}})` by ID.
