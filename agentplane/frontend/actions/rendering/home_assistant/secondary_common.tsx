@@ -403,6 +403,8 @@ function haResult(spec: HaResultSpec): ResultPreview {
 
 interface HaActionSpec {
   modeTitle?: (args: HaRecord) => string;
+  /** A read already named by its heading; these arguments only shape the returned page. */
+  compactRead?: readonly string[];
   target?: readonly string[];
   fields: readonly string[];
   required?: readonly string[];
@@ -423,6 +425,10 @@ function haAction(title: string, spec: HaActionSpec): ActionPresentation {
   );
   const requestFields = (args: HaRecord) =>
     spec.fields.filter((field) => field in args && (!target.includes(field) || printable(args[field]) === undefined));
+  const canDecide = (args: HaRecord) =>
+    spec.compactRead !== undefined &&
+    target.every((field) => !(field in args) || (typeof args[field] === "string" && args[field].trim() !== "")) &&
+    requestFields(args).every((field) => spec.compactRead?.includes(field));
   const preview = definePreview(schema, ({ args }) => {
     const fields = requestFields(args);
     return fields.length ? (
@@ -471,7 +477,11 @@ function haAction(title: string, spec: HaActionSpec): ActionPresentation {
     },
     compactCardExpands: (value) => {
       const parsed = schema.safeParse(value);
-      return !parsed.success || requestFields(parsed.data).length > 0;
+      return !parsed.success || (!canDecide(parsed.data) && requestFields(parsed.data).length > 0);
+    },
+    offersCardDecisionButtons: (value) => {
+      const parsed = schema.safeParse(value);
+      return parsed.success && canDecide(parsed.data);
     },
   };
 }

@@ -5,6 +5,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_config_get_automation",
     {
+      compactRead: [],
       target: ["identifier"],
       fields: ["identifier"],
       required: ["identifier"],
@@ -49,6 +50,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_config_get_scene",
     {
+      compactRead: [],
       target: ["scene_id"],
       fields: ["scene_id"],
       required: ["scene_id"],
@@ -93,6 +95,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_config_get_script",
     {
+      compactRead: [],
       target: ["script_id"],
       fields: ["script_id"],
       required: ["script_id"],
@@ -209,6 +212,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_config_list_dashboard_resources",
     {
+      compactRead: ["limit", "offset"],
       fields: ["include_content", "limit", "offset"],
       result: { rows: ["resources"], fields: ["count", "warnings"] },
     },
@@ -233,6 +237,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_config_get_category",
     {
+      compactRead: [],
       target: ["scope", "category_id"],
       fields: ["category_id", "scope"],
       required: ["scope"],
@@ -262,6 +267,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_config_get_label",
     {
+      compactRead: [],
       target: ["label_id"],
       fields: ["label_id"],
       result: { rows: ["labels"], objects: ["label"], fields: ["count"] },
@@ -290,6 +296,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_config_list_groups",
     {
+      compactRead: ["limit", "offset"],
       fields: ["limit", "offset"],
       result: { rows: ["groups"], fields: ["count"] },
     },
@@ -315,6 +322,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_config_list_helpers",
     {
+      compactRead: ["limit", "offset"],
       target: ["helper_type"],
       fields: ["helper_type", "limit", "offset"],
       required: ["helper_type"],
