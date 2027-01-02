@@ -39,6 +39,7 @@ GITLAB_IMAGES = (
     "agentplane-central-sampler",
     "agentplane-code-mode-supervisor",
     "agentplane-control-plane",
+    "agentplane-docs",
     "agentplane-egress-proxy",
     "agentplane-egress-sidecar",
     "agentplane-environment-vm",
