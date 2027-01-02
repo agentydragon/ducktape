@@ -77,7 +77,7 @@ export function SystemStatus(): JSX.Element {
                   <Table.Tr>
                     <Table.Td className="agentplane-system-status-component">{component.name}</Table.Td>
                     <Table.Td className="agentplane-system-status-state">
-                      <span className="agentplane-system-status-mobile-label">Status: </span>
+                      <span className="agentplane-system-mobile-label">Status: </span>
                       <StateBadge state={component.state} />
                     </Table.Td>
                     <Table.Td
@@ -87,13 +87,13 @@ export function SystemStatus(): JSX.Element {
                     >
                       {component.detail !== undefined && (
                         <>
-                          <span className="agentplane-system-status-mobile-label">Detail: </span>
+                          <span className="agentplane-system-mobile-label">Detail: </span>
                           {component.detail}
                         </>
                       )}
                     </Table.Td>
                     <Table.Td className="agentplane-system-status-checked">
-                      <span className="agentplane-system-status-mobile-label">Checked: </span>
+                      <span className="agentplane-system-mobile-label">Checked: </span>
                       <TimeAgo value={timestampDate(component.checkedAt)} />
                     </Table.Td>
                   </Table.Tr>
@@ -283,7 +283,11 @@ function MigrationStatus({ service, status }: { service: string; status: WatchMi
           No background migrations
         </Text>
       ) : (
-        <Table horizontalSpacing="xs" aria-label={`${service} background migrations`}>
+        <Table
+          className="agentplane-system-migrations-table"
+          horizontalSpacing="xs"
+          aria-label={`${service} background migrations`}
+        >
           <Table.Thead>
             <Table.Tr>
               {["Migration", "State", "Rows updated", "Position"].map((h) => (
@@ -294,8 +298,10 @@ function MigrationStatus({ service, status }: { service: string; status: WatchMi
           <Table.Tbody>
             {status.backgroundMigrations.map((migration) => (
               <Table.Tr key={migration.name}>
-                <Table.Th>{migration.name}</Table.Th>
-                <Table.Td>
+                <Table.Th scope="row" className="agentplane-system-migration-name">
+                  {migration.name}
+                </Table.Th>
+                <Table.Td className="agentplane-system-migration-state">
                   <MigrationState migration={migration} />
                   {migration.unknownToReplica && (
                     <Text size="xs" c="dimmed">
@@ -303,12 +309,19 @@ function MigrationStatus({ service, status }: { service: string; status: WatchMi
                     </Text>
                   )}
                 </Table.Td>
-                <Table.Td>{migration.rowsDone.toLocaleString()}</Table.Td>
-                <Table.Td style={{ overflowWrap: "anywhere" }}>
-                  {migration.state.case === "finished" ? null : migration.cursor === undefined ? (
-                    "Start of pass"
-                  ) : (
-                    <Code>{migration.cursor}</Code>
+                <Table.Td className="agentplane-system-migration-count">
+                  <span className="agentplane-system-mobile-label">Rows updated: </span>
+                  {migration.rowsDone.toLocaleString()}
+                </Table.Td>
+                <Table.Td
+                  className="agentplane-system-migration-position"
+                  data-empty={migration.state.case === "finished" || undefined}
+                >
+                  {migration.state.case !== "finished" && (
+                    <>
+                      <span className="agentplane-system-mobile-label">Position: </span>
+                      {migration.cursor === undefined ? "Start of pass" : <Code>{migration.cursor}</Code>}
+                    </>
                   )}
                 </Table.Td>
               </Table.Tr>

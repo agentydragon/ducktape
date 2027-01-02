@@ -248,6 +248,15 @@ visual("test_system_status_page", "both", async (page, capture, viewport) => {
     await expect(down).toHaveCSS("display", "grid");
     const table = page.locator(".agentplane-system-status-table");
     expect(await table.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBeTruthy();
+    const migration = sampler.getByRole("row").filter({ hasText: "running_rewrite" });
+    const position = migration.getByRole("cell", { name: /Position:.*first_cursor/ });
+    const count = migration.getByRole("cell", { name: /Rows updated:/ });
+    await expect(position).toBeVisible();
+    const [rowBox, positionBox, countBox] = await Promise.all(
+      [migration, position, count].map((item) => item.boundingBox())
+    );
+    expect(positionBox!.width).toEqual(rowBox!.width);
+    expect(positionBox!.y).toBeGreaterThan(countBox!.y + countBox!.height);
   }
   await capture({ target: page.locator("#app") });
 });

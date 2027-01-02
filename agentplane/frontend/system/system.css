@@ -1,6 +1,10 @@
 /* On phones, keep the status table's columns together as one readable card per component. */
-.agentplane-system-status-mobile-label {
+.agentplane-system-mobile-label {
   display: none;
+}
+
+.agentplane-system-migration-position {
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 560px) {
@@ -71,7 +75,63 @@
     text-align: right;
   }
 
-  .agentplane-system-status-mobile-label {
+  .agentplane-system-migrations-table,
+  .agentplane-system-migrations-table > tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .agentplane-system-migrations-table > thead {
+    display: none;
+  }
+
+  .agentplane-system-migrations-table > tbody > tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas:
+      "name name"
+      "state count"
+      "position position";
+    gap: var(--mantine-spacing-xs);
+    align-items: start;
+    padding-block: var(--mantine-spacing-xs);
+  }
+
+  .agentplane-system-migrations-table > tbody > tr > :is(th, td) {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .agentplane-system-migration-name {
+    grid-area: name;
+    overflow-wrap: anywhere;
+  }
+
+  .agentplane-system-migration-state {
+    grid-area: state;
+    overflow-wrap: anywhere;
+  }
+
+  .agentplane-system-migration-count {
+    grid-area: count;
+  }
+
+  .agentplane-system-migration-position {
+    grid-area: position;
+  }
+
+  .agentplane-system-migrations-table > tbody > tr:has(.agentplane-system-migration-position[data-empty]) {
+    grid-template-areas:
+      "name name"
+      "state count";
+  }
+
+  .agentplane-system-migration-position[data-empty] {
+    display: none;
+  }
+
+  .agentplane-system-mobile-label {
     display: inline;
     color: var(--mantine-color-dimmed);
   }
