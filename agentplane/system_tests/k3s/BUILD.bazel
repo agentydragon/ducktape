@@ -140,6 +140,18 @@ py_library(
     deps = ["//agentplane/system_tests/driver:tracing"],
 )
 
+py_test(
+    name = "test_bootstrap",
+    srcs = ["test_bootstrap.py"],
+    deps = [
+        ":bootstrap",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
 py_library(
     name = "namespaces",
     srcs = ["namespaces.py"],
