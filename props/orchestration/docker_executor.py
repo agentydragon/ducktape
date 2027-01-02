@@ -120,9 +120,9 @@ class DockerExecutor:
         logger.info("Pulling image %s", image_ref)
         await self._docker_client.pull(image_ref, auth=self._pull_auth)
         info = await self._docker_client.images.inspect(image_ref)
-        image_id = info["Id"]
-        logger.info("Pulled image %s for %s", image_id[:19], image_ref)
-        return image_id
+        pulled_id: str = info["Id"]
+        logger.info("Pulled image %s for %s", pulled_id[:19], image_ref)
+        return pulled_id
 
     async def run_container(
         self,

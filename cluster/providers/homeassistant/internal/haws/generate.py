@@ -63,7 +63,7 @@ def request(name: str, handler: Any) -> Iterator[str]:
     # HA's websocket_command decorator attaches the command and extended Probatio schema.
     command = handler._ws_command
     # HA skips schema construction entirely for commands with no arguments.
-    schema = {"type": command} if handler._ws_schema is False else handler._ws_schema.schema
+    schema: dict[Any, Any] = {"type": command} if handler._ws_schema is False else handler._ws_schema.schema
     if schema["type"] != command:
         raise ValueError(f"unexpected command schema for {command}")
     yield f"type {name} struct {{"

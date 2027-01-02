@@ -242,15 +242,13 @@ class Gateway:
 
     async def ensure_connection(self) -> str:
         """The card profile's D-Bus path, adding it first if NetworkManager lacks it."""
-        paths: list[str]
-        [paths] = await self.bus.call(NM, NM_SETTINGS_PATH, f"{NM}.Settings", "ListConnections")
+        paths: list[str] = (await self.bus.call(NM, NM_SETTINGS_PATH, f"{NM}.Settings", "ListConnections"))[0]
         for path in paths:
             [settings] = await self.bus.call(NM, path, f"{NM}.Settings.Connection", "GetSettings")
             if settings["connection"]["id"].value == self.connection:
                 return path
         settings = card_connection_settings(self.connection, self.card_ssid, self.psk_file.read_text().strip())
-        added: str
-        added, _ = await self.bus.call(
+        reply = await self.bus.call(
             NM,
             NM_SETTINGS_PATH,
             f"{NM}.Settings",
@@ -258,12 +256,12 @@ class Gateway:
             "a{sa{sv}}ua{sv}",
             [settings, NM_ADD_CONNECTION_IN_MEMORY, {}],
         )
+        added: str = reply[0]
         logger.info("added NetworkManager profile %s", self.connection)
         return added
 
     async def wifi_device(self) -> str | None:
-        devices: list[str]
-        [devices] = await self.bus.call(NM, NM_PATH, NM, "GetDevices")
+        devices: list[str] = (await self.bus.call(NM, NM_PATH, NM, "GetDevices"))[0]
         for device in devices:
             if await self.bus.get(NM, device, NM_DEVICE, "DeviceType") == NMDeviceType.WIFI:
                 return device

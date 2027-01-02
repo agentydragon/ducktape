@@ -126,7 +126,11 @@ def test_forecast_is_the_distribution_the_process_actually_produces() -> None:
     transition, cholesky = np.array(TRUE_MACRO_TRANSITION), np.array(TRUE_MACRO_SHOCK_CHOLESKY)
     draws = np.tile(np.array(fit.latest_state), (200_000, 1))
     for _ in range(horizon):
-        draws = np.array(TRUE_MACRO_INTERCEPT) + draws @ transition.T + rng.standard_normal(draws.shape) @ cholesky.T
+        draws = (
+            np.array(TRUE_MACRO_INTERCEPT)
+            + draws @ transition.T
+            + rng.standard_normal((len(draws), len(cholesky))) @ cholesky.T
+        )
 
     assert draws.mean(axis=0) == pytest.approx(mean, abs=2e-4)
     sampled_covariance = np.cov(draws, rowvar=False)

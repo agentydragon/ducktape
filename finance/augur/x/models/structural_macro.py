@@ -303,7 +303,8 @@ def _equity_index(spec: EquityProcess, request: ExogenousSamplingRequest, short_
     log_returns = spec.monthly_log_return_mu + spec.monthly_log_return_sigma * shocks + spec.rate_beta * rate_changes
     # Month 0 is the anchor, not a return: every emitted series starts at its configured level.
     log_returns[:, 0] = 0.0
-    return np.exp(np.cumsum(log_returns, axis=1))
+    index: np.ndarray = np.exp(np.cumsum(log_returns, axis=1))
+    return index
 
 
 def _inflation_level(config: StructuralMacroProviderConfig, inflation_rate: np.ndarray) -> np.ndarray:
@@ -318,4 +319,5 @@ def _inflation_level(config: StructuralMacroProviderConfig, inflation_rate: np.n
     monthly = inflation_rate / MONTHS_PER_YEAR
     # Month 0 is the anchor, not a return: the level starts at exactly the configured value.
     monthly[:, 0] = 0.0
-    return config.initial_inflation_level * np.exp(np.cumsum(monthly, axis=1))
+    level: np.ndarray = config.initial_inflation_level * np.exp(np.cumsum(monthly, axis=1))
+    return level

@@ -76,7 +76,8 @@ class BondFundSpec(FrozenModel):
 def government_curve_yield(short_rate: np.ndarray, term_spread: np.ndarray, *, maturity_years: float) -> np.ndarray:
     """Linear short-to-10y interpolation, flat beyond 10y; not a full term-structure model."""
 
-    return short_rate + min(maturity_years / 10.0, 1.0) * term_spread
+    curve_yield: np.ndarray = short_rate + min(maturity_years / 10.0, 1.0) * term_spread
+    return curve_yield
 
 
 def fund_yield(spec: BondFundSpec, reference_yield: np.ndarray) -> np.ndarray:

@@ -12,6 +12,7 @@ import pytest
 import pytest_bazel
 import yaml
 from cdk8s import App
+from more_itertools import one
 
 from cluster.cdk8s.kyverno import policies
 from cluster.cdk8s.kyverno.apply import apply_policy
@@ -19,8 +20,7 @@ from cluster.cdk8s.kyverno.apply import apply_policy
 
 @pytest.fixture(scope="module")
 def store_policy(scratch_app_factory: Callable[[], App]) -> dict[str, Any]:
-    document: dict[str, Any]
-    [document] = policies.require_secret_store_conditions_chart(scratch_app_factory()).to_json()
+    document: dict[str, Any] = one(policies.require_secret_store_conditions_chart(scratch_app_factory()).to_json())
     return document
 
 

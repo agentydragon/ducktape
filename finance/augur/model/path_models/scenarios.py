@@ -182,4 +182,5 @@ class HistoricalSeries:
 def historical_log_returns(historical: HistoricalSeries) -> np.ndarray:
     """diff(log(levels), axis=time) → (T, F)."""
     historical.require_consecutive_months()
-    return np.diff(np.log(historical.levels), axis=0)
+    log_returns: np.ndarray = np.diff(np.log(historical.levels), axis=0)
+    return log_returns
