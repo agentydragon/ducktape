@@ -28,9 +28,11 @@ export function SessionSetup({
         {harness} with {spec.model}
         {spec.reasoningEffort && `, ${spec.reasoningEffort} effort`}
       </Text>
-      <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-        Working directory {spec.cwd}
-      </Text>
+      {spec.cwd && (
+        <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+          Working directory {spec.cwd}
+        </Text>
+      )}
       {setupScript && (
         <ShellCommandView command={setupScript} notes={["Runs before the Session starts"]} surface="framed" />
       )}

@@ -134,6 +134,7 @@ export const sessionsPresentationGroup: ReturnType<typeof rpcPresentationGroup> 
           <Stack gap="xs">
             {args.identityUid && <IdentityLink uid={args.identityUid} size="sm" />}
             {environmentUid && <EnvironmentLink uid={environmentUid} size="sm" />}
+            {placement?.case === "centralSamplerV1" && !environmentUid && <Text size="sm">No fixed Environment</Text>}
             {args.spec && <SessionSetup spec={args.spec} setupScript={args.setupScript} />}
           </Stack>
         );
