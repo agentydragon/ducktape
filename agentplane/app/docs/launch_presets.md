@@ -1,13 +1,13 @@
 # Environment and Session presets
 
-Status: **implemented by PR [#5648](https://github.com/agentydragon/ducktape/pull/5648)**.
 This is an integration-app feature, not a new Agentplane runtime authority.
 
 ## Outcome
 
-An operator can launch a useful agent without reconstructing its environment and session settings by
-hand, while retaining the existing free-form controls. Selecting a preset fills fields; it does not
-lock them or grant capabilities beyond the caller's authority.
+An operator can launch a useful agent without reconstructing its Environment settings by hand, while
+retaining the existing free-form controls. Selecting a preset fills Environment fields; it does not
+lock them or grant capabilities beyond the caller's authority. A later Session starts from its
+Environment's configured SessionPreset and keeps its own editable fields.
 
 The first concrete preset is `public-coder`: a Codex runner Environment acting as the `public-coder` Identity, whose
 binding names the `baseline` and `github-agentydragon-agent` `PolicySet`s among others, a runner-owned workspace
@@ -49,18 +49,20 @@ A `SessionPreset` owns what is selected when a native Session is opened:
 - a one-time setup script run from the resolved Session working directory; and
 - native session options exposed by the integration app.
 
-An EnvironmentPreset may name one default SessionPreset. This is one explicit association, not arbitrary
-preset inheritance. Preset definitions, Environment-to-preset bindings, and override intent belong to
-the integration app's product layer. Agentplane runtime APIs receive the resolved concrete
-configuration and remain unaware of preset names.
+An EnvironmentPreset names one default SessionPreset. This is one explicit association, not arbitrary
+preset inheritance. Preset definitions live in app configuration. EnvironmentService stores the
+EnvironmentPreset label but does not resolve it; runtime APIs receive resolved concrete configuration
+and remain unaware of preset names. Broader ownership and persistence of per-Environment Session
+settings remain open in the [App TODO](../TODO.md).
 
 ## Live binding
 
-The Environment annotation stores the EnvironmentPreset name, an optional SessionPreset override, and only
-the operator's explicit environment-level Session edits. Later Sessions resolve against the currently
-configured presets, so a changed preset changes future defaults without overwriting a field the
-operator customized. With no SessionPreset override, an Environment follows the default SessionPreset its
-EnvironmentPreset names. A Session keeps the effective configuration it was opened with.
+EnvironmentService stores the EnvironmentPreset label with the concrete Environment choices. It does
+not store a SessionPreset override or Environment-level Session edits. At each Session creation, the
+app resolves the label against its current catalog and applies that EnvironmentPreset's SessionPreset
+before the Session's explicit fields. A catalog change affects future Sessions; an existing Session
+keeps the configuration it was opened with. The ownership and persistence of any broader per-Environment
+Session configuration remain an open design question in the [App TODO](../TODO.md).
 
 ## Resolution
 
@@ -70,16 +72,16 @@ The precedence is:
 explicit launch field > live preset field > platform default
 ```
 
-At the Environment level:
+At Environment creation:
 
 ```text
 EnvironmentPreset + Environment overrides
 ```
 
-At the Session level:
+At Session creation:
 
 ```text
-selected SessionPreset + Environment Session overrides + Session overrides
+selected SessionPreset + Session overrides
 ```
 
 A list supplied explicitly replaces the preset list. An explicit empty value clears a preset field
@@ -112,18 +114,18 @@ mechanism to create independent repository checkouts per Session. The platform m
 Git-specific fields. A public ducktape preset's setup script is the product-specific layer that
 configures the upstream and bot-fork remotes and selects the fork for `bbr`.
 
-## UX
+## Current UX
 
-Keep the existing `Create Environment` and `Launch Session` flows, adding an optional preset selector.
-Selecting an EnvironmentPreset fills both the Environment fields and its inherited SessionPreset fields; every
-normal field remains editable.
+The Environment list has an optional **Launch preset** selector that fills editable Environment fields.
+The selection is kept in the URL as `/#/?preset=<name>`. When an operator opens a Session form, its
+settings start from the SessionPreset currently configured by that Environment's EnvironmentPreset;
+the standing-instructions field identifies the preset source and remains editable. Other resolved
+Session fields are editable there too. See the
+[frontend contract](../../frontend/SPEC.md#session-creation) for browser behavior.
 
-Add a `Create Environment and Launch Session` action for the common case. Creating only an Environment stores
-the live preset binding and the edited defaults. Launching a Session later starts from the Environment's
-current effective Session defaults, while per-Session edits remain local to that Session.
-
-An existing Environment page shows the bound preset and whether its Session default is inherited or
-overridden, for example `Public coder · inherited`.
+A combined **Create Environment and Launch Session** action and an existing-Environment display of
+the bound preset and whether Session defaults are inherited or overridden remain proposals in the
+[frontend TODO](../../frontend/TODO.md#environment-preset-ux).
 
 ## Deferred
 

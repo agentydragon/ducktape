@@ -63,7 +63,7 @@ Status marks map through [status_mark.ts](status_mark.ts) (IconPower, IconClock,
 IconCircleCheck, IconCircleX above) and render through
 [mark_glyph.tsx](mark_glyph.tsx) and [icon_with_badges.tsx](icon_with_badges.tsx).
 Custom marks live in [custom_mark_icons.tsx](custom_mark_icons.tsx): StatusDot
-(neutral placeholder) and RunningChevrons (work in progress).
+(the colored Session and Environment dot) and RunningChevrons (the active-turn mark).
 
 ## Custom and brand icons
 
