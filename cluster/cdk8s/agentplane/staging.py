@@ -1283,6 +1283,17 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 )
             ),
         )
+    StoragePool(
+        chart,
+        "storage-pool-ssd-local-delete",
+        metadata=ApiObjectMetadata(name="ssd-local-delete", namespace=env.namespace),
+        spec=StoragePoolSpec(
+            for_provider=StoragePoolSpecForProvider(
+                ceiling_bytes=128 * 1024**3,
+                kubernetes=StoragePoolSpecForProviderKubernetes(storage_class=piraeus_storage.SSD_LOCAL_DELETE),
+            )
+        ),
+    )
     add_claude_ai_volume_pair(
         chart,
         env.namespace,
