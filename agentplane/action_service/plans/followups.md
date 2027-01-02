@@ -34,7 +34,10 @@ The MCP edge and sampler share an [Action result formatter](../client/actionresu
 
 ### Select direct tools per Connection
 
-Each external Connection currently draws from the same configured `direct_tools` list, narrowed by the bound caller's policy. If a concrete client needs a different list, or a workload needs direct tools, decide whether selection belongs to the ServiceAccount or Connection. Until then, the configured list plus caller policy remains the only selection mechanism.
+Each external Connection draws its directly offered Actions from the configured catalog, narrowed
+by the bound caller's policy. If a client needs a different list, decide whether the selection
+belongs to the ServiceAccount or Connection. Workload RPC tools use
+[service reflection](../../mcp_edge/README.md#service-tools).
 
 ### MCP Tasks interoperability
 
