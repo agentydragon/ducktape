@@ -432,8 +432,9 @@ numbers.
   shown only after Rai decides. The test cases of step 10 run on demand beside it.
 - **Judge.** False approvals and needless holds per class, from the live requests and the test cases.
 - **Sequence.** After [environment-free central Sessions](task_dag.md#environment-free-central-sessions): the
-  reviewer runs without an Environment (`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`) and its inbox nudges need inboxes
-  without one (`CENTRAL_SESSION_NOTIFICATIONS`).
+  reviewer runs without an Environment (`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`). Its nudges are Dispatcher mailbox
+  entries and notices, which reach a Session through its placement, so they need no provider subscriptions
+  (`CENTRAL_SESSION_NOTIFICATIONS`). Unverified by test.
 - **Setup.** Rai launches the reviewer from the reviewer SessionPreset, then sets the reviewed Session's option to
   shadow, naming that reviewer Session.
 - **Off.** Rai sets the option to off. The reviewer has no decide authority, so nothing else needs revoking.
