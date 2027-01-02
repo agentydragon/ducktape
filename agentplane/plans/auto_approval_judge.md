@@ -317,8 +317,11 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    a confused reviewer can't reach another Identity's work. Its only grant is the existing `session_access` read on
    that one Identity ([Session access](../policy/client/sessionaccess/README.md)). Deciding is not an Identity-wide
    grant: the Action Service lets it read and decide only requests from the Session it is assigned to, within the
-   reviewer rule bound to the reviewed Identity. A Dispatcher mailbox notice
-   wakes it per request. Its grants: History reads of the reviewed Session, reads of that Session's Action requests,
+   reviewer rule bound to the reviewed Identity. The Action Service appends an inbox entry per request ("a new
+   request to review" with its ID), and the Dispatcher's notice wakes it (Rai, 2027-01-02 01:07 UTC: "possibly
+   through our inbox mechanism and maybe it would nudge the reviewer as long as it didn't decide on anything that
+   needs its decision"). While a request is still `REVIEW_PENDING` after the reviewer's turn ends, it gets another
+   nudge, up to a configured count; then the request goes to Rai. An explicit abstain goes to Rai at once. Its grants: History reads of the reviewed Session, reads of that Session's Action requests,
    and the decide RPC. It decides by calling the operator's `DecideActionRequest`
    ([Operator API](../action_service/api/operator_action_service.proto)), exposed as a tool like any Agentplane RPC,
    not through a final-output schema as Guardian does (Rai, 2027-01-01 21:53 UTC: "If it works in actions service
@@ -367,8 +370,8 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
 9. **Failure.** A timeout, invalid output or abstention moves the request to `DECISION_PENDING` for Rai. Both
    harnesses deny instead. A deny returns the rationale to the caller, who can try another way, as in both
    harnesses (chosen on Rai's card, 2027-01-01 21:53 UTC, "Deny, agent tries another way"). After configured counts of consecutive or recent denials in a
-   Session, its requests go to Rai and he is told. Timeout, attempts, input budget and breaker counts are required
-   settings.
+   Session, its requests go to Rai and he is told. Timeout, nudge count, input budget and breaker counts are
+   required settings.
 10. **Shadow first.** The Session's reviewer setting has a shadow mode. Requests still wait in `DECISION_PENDING`
     for Rai, and each also wakes the reviewer, which calls `DecideActionRequest` as it would live. The Action
     Service stores that call as a shadow verdict beside the request (verdict, risk, authorization, rationale,
