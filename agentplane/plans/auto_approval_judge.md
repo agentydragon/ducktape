@@ -355,8 +355,8 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    guess we can keep it running in central without one"). **Gotcha:** the Dispatcher doesn't yet allow a central
    Session without an Environment; each has a fixed executor Environment
    ([SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md), [TODO](../controlplane/session_dispatcher/TODO.md)).
-   Until environment-free central Sessions exist, the reviewer gets an Environment bound to its own Identity and
-   no tools that run there. No writes and no execution: Agentplane has no read-only
+   The pilot waits for environment-free central Sessions (Rai, 2027-01-02 08:05 UTC: "let's sequence this to
+   happen after we make running without an environment possible"). No writes and no execution: Agentplane has no read-only
    Executor mode for Guardian-style local checks. It re-reads rules and consent from the platform record for each
    request rather than trusting its own memory of them: the Action Service records which reviewer rule matched at
    admission and names it in the inbox entry, and the reviewer reads that PolicySet from the Policy Service.
@@ -430,9 +430,11 @@ numbers.
   Session's History and calls `DecideActionRequest`. The Action Service stores that call as a shadow verdict,
   shown only after Rai decides. The test cases of step 10 run on demand beside it.
 - **Judge.** False approvals and needless holds per class, from the live requests and the test cases.
-- **Setup.** Rai launches the reviewer in the App: on an Environment bound to the reviewer Identity, a new
-  Session from the reviewer SessionPreset. He then sets the reviewed Session's option to shadow, naming that
-  reviewer Session.
+- **Sequence.** After [environment-free central Sessions](task_dag.md#environment-free-central-sessions): the
+  reviewer runs without an Environment (`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`) and its inbox nudges need inboxes
+  without one (`CENTRAL_SESSION_NOTIFICATIONS`).
+- **Setup.** Rai launches the reviewer from the reviewer SessionPreset, then sets the reviewed Session's option to
+  shadow, naming that reviewer Session.
 - **Off.** Rai sets the option to off. The reviewer has no decide authority, so nothing else needs revoking.
 
 Changes, as separate PRs:
