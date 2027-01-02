@@ -208,6 +208,12 @@ docs cover multiple versions, connection types and feature settings.
   delegation in the parent: "Inside the subagent, the orchestrator's instruction _is_ the user message, so tasks look
   fully authorized." The classifier checks the task at spawn, each subagent action, and the report at return,
   where a flag only prepends a warning. Outgoing `SendMessage` is reviewed too.
+- **How a message from another agent looks.** Documented: Claude Code ["tells B's Claude that the message came
+  from another session, not from you"][claude-xsession], with the sender's name and a reply address, as plain text
+  (commands don't run, `@` mentions attach nothing), between tool calls or as a new turn when idle. Teammates use
+  [mailbox files][claude-teams] and the lead gets an idle notification with the final answer. **Unknown:** the
+  role and exact wrapper; the binary notes cover only the classifier's handling of cross-session messages. The
+  Messages API has no agent item like Codex's `agent_message`, so it is presumably marked text in a user turn.
 - **What it leaves out, and why.** The [post][claude-post]: "we strip out Claude's own messages and tool outputs,
   making it reasoning-blind by design", so the agent can't argue the classifier into a decision, and hostile
   tool output never reaches it. Including them measured worse; tool calls alone lost the user-intent anchor. A
@@ -482,6 +488,7 @@ Ranked; Rai answers one at a time.
 [claude-fallback]: https://code.claude.com/docs/en/permission-modes#when-auto-mode-falls-back
 [claude-precedence]: https://code.claude.com/docs/en/auto-mode-config#override-the-block-and-allow-rules
 [claude-xsession]: https://code.claude.com/docs/en/cross-session-messaging#how-a-session-treats-an-incoming-message
+[claude-teams]: https://code.claude.com/docs/en/agent-teams#context-and-communication
 [claude-fallback-end]: https://code.claude.com/docs/en/auto-mode-classifier-billing#when-claude-codes-own-classifier-requests-end
 [claude-gateway]: https://code.claude.com/docs/en/auto-mode-classifier-billing#make-the-session-eligible
 [claude-post]: https://www.anthropic.com/engineering/claude-code-auto-mode
