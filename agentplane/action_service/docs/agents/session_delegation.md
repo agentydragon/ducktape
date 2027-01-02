@@ -471,8 +471,7 @@ artifacts before reporting success.
 
 Direct MCP tools normally return the Action's structured result after their bounded wait. If the
 structured response instead contains an Action `request_id` and `state`, that is a lifecycle receipt,
-not the Session result. Call `wait_for_action` for the same request and read
-`action_request.execution.result` once it succeeds. CLI workflows likewise need their Action result
-read after the receipt. For Action lifecycle
-details, read `/actions/action_lifecycle.md`; for lost responses and unknown outcomes, read
-`/actions/recovery.md`.
+not the Session result. Call `wait_for_action` for the same request and check `action_request.state`
+in the last text block. Read native result blocks if present; otherwise read
+`action_request.execution.result`. See `/actions/action_lifecycle.md` for the receipt contract and
+`/actions/recovery.md` for lost responses.

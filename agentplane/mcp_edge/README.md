@@ -7,11 +7,11 @@ For backend calls the edge presents its SVID and delegates the Connection's effe
 The Action Service owns upstream MCP linkage and CIMD.
 
 Use `actions__SubmitActionRequest` to submit with a caller-chosen idempotency key, then use
-`wait_for_action` by request ID or key. The wait returns the caller-authorized `action_request`
-receipt, including its state and any retained execution error. When an upstream MCP tool
-produced a result, the wait preserves its content blocks and error flag. The stored result stays
-in `action_request.execution.result`. An unknown execution outcome still requires inspecting
-effects before requesting another execution.
+`wait_for_action` by request ID or key. Read `action_request` in the last JSON text block. Without
+native result blocks, the same JSON is also in `structuredContent`. When native blocks come
+first, the backend error flag is preserved and `action_request` omits `execution.result`. Read the
+full stored receipt by ID with `actions__GetActionRequest`. Inspect effects before retrying an
+unknown execution outcome.
 
 ## Identity claims
 

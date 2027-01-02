@@ -32,7 +32,8 @@ func (t *tools) addWaitForAction(server *mcp.Server) {
 		Title: "Wait for an Action",
 		Description: "Read your Action receipt by request ID or by the original idempotency key. " +
 			"Supply exactly one of request_id or idempotency_key. Use wait_seconds to wait for a decision or a terminal state; zero reads once. " +
-			"A timeout returns the latest receipt. When an MCP result has content blocks, they come first, with the original error flag, followed by receipt JSON without execution.result. Otherwise, the full receipt is in action_request. " +
+			"A timeout returns the latest receipt. Read action_request in the last text block; without native result blocks, the same JSON is also in structuredContent. " +
+			"When native result blocks come first, the original error flag is preserved and action_request omits execution.result. " +
 			"Check the receipt state before starting dependent work. This tool does not submit or cancel an Action.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		InputSchema: map[string]any{
@@ -90,14 +91,17 @@ func (t *tools) waitForAction(ctx context.Context, input waitForActionInput) (*m
 	if err != nil {
 		return nil, fmt.Errorf("encode Action receipt: %w", err)
 	}
-	if !relay {
-		return actionresult.StructuredResult(waitForActionResult{ActionRequest: receipt})
+	reply, err := actionresult.StructuredResult(waitForActionResult{ActionRequest: receipt})
+	if err != nil {
+		return nil, fmt.Errorf("encode wait reply: %w", err)
 	}
-	// Gotcha: Claude Code prefers structuredContent to native content blocks on successful replies.
-	return &mcp.CallToolResult{
-		Content: append(result.Content, &mcp.TextContent{Text: string(receipt)}),
-		IsError: result.IsError,
-	}, nil
+	if relay {
+		// Gotcha: Claude Code prefers structuredContent to native content blocks on successful replies.
+		reply.StructuredContent = nil
+		reply.Content = append(result.Content, reply.Content...)
+		reply.IsError = result.IsError
+	}
+	return reply, nil
 }
 
 func (t *tools) relayWaitMCPResult(ctx context.Context, request *pb.ActionRequest) *mcp.CallToolResult {

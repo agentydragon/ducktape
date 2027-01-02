@@ -124,8 +124,20 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	}
 
 	result := callToolResult(t, session, "wait_for_action", map[string]any{"idempotency_key": key, "wait_seconds": 30})
-	current, _ := result.StructuredContent.(map[string]any)
-	receipt, _ := current["action_request"].(map[string]any)
+	if result.StructuredContent != nil || len(result.Content) < 2 {
+		t.Fatalf("wait result = %v; want native blocks and a text receipt", result)
+	}
+	last, ok := result.Content[len(result.Content)-1].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("last wait block = %T; want a text receipt", result.Content[len(result.Content)-1])
+	}
+	var reply struct {
+		ActionRequest map[string]any `json:"action_request"`
+	}
+	if err := json.Unmarshal([]byte(last.Text), &reply); err != nil {
+		t.Fatalf("decode wait receipt: %v", err)
+	}
+	receipt := reply.ActionRequest
 	if receipt["id"] != requestID || receipt["state"] != "ACTION_STATE_SUCCEEDED" {
 		t.Fatalf("wait receipt = %v; want success for %s", receipt, requestID)
 	}
