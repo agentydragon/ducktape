@@ -13175,6 +13175,17 @@ spec:
       storageClass: piraeus-ssd-local
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: StoragePool
+metadata:
+  name: ssd-local-delete
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    ceilingBytes: 137438953472
+    kubernetes:
+      storageClass: piraeus-ssd-local-delete
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Volume
 metadata:
   name: claude-ai-workspace
