@@ -69,6 +69,10 @@ service ActionService {
   // first response; recover a lost response with `QueryActionRequests` by key, and never resubmit under a new key.
   rpc SubmitActionRequest(SubmitActionRequestRequest) returns (SubmitActionRequestResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Submit one Action for policy evaluation and return its receipt. Read the Action's argument schema with GetAction first. An allow is not execution success; read the current receipt with GetActionRequest. After a lost reply, recover by idempotency key with QueryActionRequests, and never resubmit under a new key."
+    };
   }
 
   // An Identity with the Actions admin grant may read across callers through an approved Action.
@@ -84,6 +88,10 @@ service ActionService {
   // once and never waits; `WatchActionRequest` waits.
   rpc GetActionRequest(GetActionRequestRequest) returns (GetActionRequestResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read an Action request's current receipt by request ID: state, Decision, Execution, and any recorded result. Call directly for your Identity's requests. This read does not wait. To recover a submission by idempotency key, use QueryActionRequests."
+    };
   }
 
   // Streams the receipt at once and again on each change, until it satisfies `until`. The last frame is the one that
@@ -135,6 +143,10 @@ service ActionService {
   // `available` lists no Actions.
   rpc ListActionGroups(ListActionGroupsRequest) returns (ListActionGroupsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "List the current Action catalog, grouped by key, with available Actions, accepted profiles, and group health as seen by the answering replica. Unavailable groups list no Actions. The catalog is not paginated; use GetAction for a single Action's schema."
+    };
   }
 
   // All executor kinds by default. Snapshot and upsert frames carry the authorized
@@ -151,12 +163,20 @@ service ActionService {
   // The request type is qualified because this service's `GetActionRequest` RPC would otherwise shadow it.
   rpc GetAction(.agentplane.action_service.GetActionRequest) returns (GetActionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read one Action's current description, argument schema, and accepted profiles. Use it before submitting instead of guessing arguments. Unknown groups or Actions return NOT_FOUND; a temporarily unavailable group returns UNAVAILABLE."
+    };
   }
 
   // The caller-visible execution profiles. This service's configured profiles are global to its callers; profile IDs
   // are references, and no credential material is returned.
   rpc ListExecutionProfiles(ListExecutionProfilesRequest) returns (ListExecutionProfilesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "List the configured execution profiles visible to callers, with their IDs, modes, and descriptions. An ID is a reference; no credentials are returned. Use GetAction to check which profile IDs an Action accepts."
+    };
   }
 
   // Profiles are fixed for the lifetime of this replica. Each connection starts with
@@ -168,6 +188,10 @@ service ActionService {
   // One execution profile's current description. An unknown profile fails `NOT_FOUND`.
   rpc GetExecutionProfile(GetExecutionProfileRequest) returns (GetExecutionProfileResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read the current description and mode of one execution profile. Use an ID from ListExecutionProfiles or an Action's accepted profiles. An unknown profile returns NOT_FOUND."
+    };
   }
 
   // What an Identity's bindings auto-decide, resolved as admission would resolve them now. An admitted Identity may
@@ -192,32 +216,32 @@ service ActionService {
 }
 
 message SubmitActionRequestRequest {
-  // Chosen by the caller, unique per ServiceAccount: 1 to 200 characters.
-  string idempotency_key = 1;
-  ActionIdentity action = 2;
+  // Chosen by the caller, unique per calling Identity incarnation or ServiceAccount: 1 to 200 characters.
+  string idempotency_key = 1 [(agentplane.proto.agent_field_description) = "Required. Stable key for this submission, 1 to 200 characters. Recover a lost reply with QueryActionRequests using this same key."];
+  ActionIdentity action = 2 [(agentplane.proto.agent_field_description) = "Required. The group and Action name from ListActionGroups or GetAction."];
   // Must satisfy the Action's input schema (`GetAction`) when Agentplane can enforce it; `{}` for no arguments.
-  google.protobuf.Struct arguments = 3;
+  google.protobuf.Struct arguments = 3 [(agentplane.proto.agent_field_description) = "Required object matching the Action's GetAction schema. Pass {} for no arguments."];
   // One plain-language line saying what the request does, for the operator deciding it: 1 to 60 characters, of
   // commit-subject length ("delete crashlooping backend pod"). Not the Action's group and name, which are shown
   // already, and not a decision note.
-  string title = 4;
+  string title = 4 [(agentplane.proto.agent_field_description) = "Required. One plain-language line (1 to 60 characters) that tells the deciding operator what the request does."];
   // Detail or justification the title leaves out, for the operator: at most 250 characters. Build on the title
   // instead of restating it.
-  optional string description = 5;
+  optional string description = 5 [(agentplane.proto.agent_field_description) = "Optional detail or justification the title leaves out, at most 250 characters."];
   // Refuse a request no policy decides instead of leaving it for an operator.
-  bool decided_only = 6;
+  bool decided_only = 6 [(agentplane.proto.agent_field_description) = "Refuse without recording a request if no policy decides it. Omit to allow an operator decision."];
   // Selects an allowed execution profile. Reflected RPCs and multi-profile Actions require
   // this field. It is part of the envelope, not Action arguments.
-  optional string execution_profile_id = 7;
+  optional string execution_profile_id = 7 [(agentplane.proto.agent_field_description) = "An execution profile ID accepted by this Action, outside its arguments. Required for multi-profile Actions and a reflected RPC submitted as an Action."];
   // Reject a profiled Action, including a sole implicit profile. Lets a client pin an unprofiled
   // catalog selection across a configuration change. Mutually exclusive with execution_profile_id.
-  bool require_unprofiled = 8;
+  bool require_unprofiled = 8 [(agentplane.proto.agent_field_description) = "Require that this Action have no execution profile. Mutually exclusive with execution_profile_id."];
   // For direct tools, verify the registered binding on the same snapshot as admission.
   // Requires decided_only and an explicit profile selection or require_unprofiled.
-  DirectToolBinding direct_tool = 9;
+  DirectToolBinding direct_tool = 9 [(agentplane.proto.action_omit) = true];
   // Optional Identity incarnation to delegate at execution under a caller_identity profile.
   // Selecting another Identity requires its operator's approval and cannot be decided_only.
-  optional string run_as_identity_uid = 10;
+  optional string run_as_identity_uid = 10 [(agentplane.proto.agent_field_description) = "Optional Identity UID for a caller Identity profile that permits named approval. A different Identity's operator must approve; do not set decided_only."];
 }
 
 message DirectToolBinding {
@@ -269,7 +293,7 @@ message QueryActionRequestsResponse {
 
 message GetActionRequestRequest {
   // UUID.
-  string request_id = 1;
+  string request_id = 1 [(agentplane.proto.agent_field_description) = "Required. Request UUID from the submission receipt or QueryActionRequests results."];
 }
 
 message GetActionRequestResponse {
@@ -389,9 +413,9 @@ message WatchActionGroupsResponse {
 
 message GetActionRequest {
   // The ActionGroup's key.
-  string group_key = 1;
+  string group_key = 1 [(agentplane.proto.agent_field_description) = "Required. Group key from ListActionGroups."];
   // The Action's name within the group.
-  string action_key = 2;
+  string action_key = 2 [(agentplane.proto.agent_field_description) = "Required. Action name within that group, from ListActionGroups."];
 }
 
 message GetActionResponse {
@@ -417,7 +441,7 @@ message ListExecutionProfilesResponse {
 }
 
 message GetExecutionProfileRequest {
-  string profile_id = 1;
+  string profile_id = 1 [(agentplane.proto.agent_field_description) = "Required. Profile ID from ListExecutionProfiles or the Action's accepted profiles."];
 }
 
 message GetExecutionProfileResponse {
@@ -529,9 +553,9 @@ message DelegatingServiceAccount {
 // The Action a request names.
 message ActionIdentity {
   // The ActionGroup's key: lowercase letters, digits, `_` and `-`, starting with a letter, 1 to 200 characters.
-  string group = 1;
-  // The Action's name, in the same form.
-  string name = 2;
+  string group = 1 [(agentplane.proto.agent_field_description) = "Required. The ActionGroup key, 1 to 200 characters, from ListActionGroups."];
+  // The Action's name: ASCII letters, digits, `_` and `-`, starting with a letter, 1 to 200 characters.
+  string name = 2 [(agentplane.proto.agent_field_description) = "Required. The Action's name within the group, 1 to 200 characters, from ListActionGroups."];
 }
 
 enum ActionState {
