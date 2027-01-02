@@ -358,7 +358,8 @@ func skipValue(decoder *json.Decoder) error {
 }
 
 // checkSocketMessage checks one whole client message of a Responses WebSocket. Only a `response.create`
-// names an LLM route; a `response.interrupt` stops a response and passes. Any other message is refused.
+// names an LLM route. A `response.interrupt` or `response.steer` acts on the socket's last checked
+// response.create without selecting a route and passes. Any other message is refused.
 func (g *routeGrants) checkSocketMessage(ctx context.Context, identityUID string, attrs []any, text bool, message []byte) error {
 	var refusal *routeRefusal
 	var route string
@@ -371,7 +372,7 @@ func (g *routeGrants) checkSocketMessage(ctx context.Context, identityUID string
 		switch fields["type"] {
 		case "response.create":
 			refusal = g.decide(identityUID, route)
-		case "response.interrupt":
+		case "response.interrupt", "response.steer":
 		default:
 			refusal = &routeRefusal{status: http.StatusForbidden, reason: "unknown_message", detail: fmt.Sprintf("WebSocket message type %q is not relayed", fields["type"])}
 			attrs = append(attrs, "message_type", fields["type"])
