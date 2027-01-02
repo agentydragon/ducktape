@@ -180,8 +180,9 @@ def matrix_include(decisions: list[Decision], tests: TestEvidence) -> list[dict[
             "test_target": decision.image.test or "",
             "registry": decision.image.registry,
         }
-        if row := tests.apply_publication_gate(row, decision.image.name, decision.image.test, action="pushed"):
-            rows.append(row)
+        gated = tests.apply_publication_gate(row, decision.image.name, decision.image.test, action="pushed")
+        if gated is not None:
+            rows.append(gated)
     return rows
 
 

@@ -102,8 +102,9 @@ def matrix_include(decided: list[tuple[Release, bool]], tests: TestEvidence) -> 
         if published:
             continue
         row = release.as_matrix_row()
-        if row := tests.apply_publication_gate(row, release.pkg, release.tests, action="released"):
-            rows.append(row)
+        gated = tests.apply_publication_gate(row, release.pkg, release.tests, action="released")
+        if gated is not None:
+            rows.append(gated)
     return rows
 
 
