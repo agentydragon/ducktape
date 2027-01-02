@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -240,14 +241,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, session 
 		if err != nil {
 			return "", err
 		}
-		step, err := r.executeCell(ctx, owner, session, intentID, *call)
-		if err != nil {
-			return "", err
-		}
-		if step.snapshot == nil {
-			return sessionstore.TurnCell, nil
-		}
-		return r.sampleStep(ctx, owner, session, adapter, step)
+		return r.runSteps(ctx, owner, session, adapter, &sessionstore.CellDispatch{IntentID: intentID, Call: *call}, samplingStep{})
 	}
 	if frontier == nil {
 		// TODO: Codex rust-v0.162.1 keeps notify() outputs and user input in one arrival-ordered pending
@@ -321,7 +315,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, session 
 	if err != nil {
 		return "", &deferredError{cause: err}
 	}
-	return r.sampleStep(ctx, owner, session, adapter, step)
+	return r.runSteps(ctx, owner, session, adapter, nil, step)
 }
 
 type samplingStep struct {
@@ -332,20 +326,50 @@ type samplingStep struct {
 	recovery     protocol.Context // Only retries without a prepared snapshot use the read transcript.
 }
 
+// Stay within the interrupt subscription only while the next dispatch was
+// committed with the preceding result. A declined handoff returns to the
+// driver for drain, recovery and input checks.
+func (r *Driver) runSteps(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session,
+	adapter protocolAdapter, cell *sessionstore.CellDispatch, step samplingStep,
+) (sessionstore.TurnResult, error) {
+	for {
+		var err error
+		if cell != nil {
+			step, err = r.executeCell(ctx, owner, session, cell.IntentID, cell.Call)
+			if err != nil {
+				return "", err
+			}
+			if step.snapshot == nil {
+				return sessionstore.TurnCell, nil
+			}
+		}
+		cell, err = r.sampleStep(ctx, owner, session, adapter, step)
+		if err != nil {
+			return "", err
+		}
+		if cell == nil {
+			return sessionstore.TurnSample, nil
+		}
+	}
+}
+
 func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session,
 	adapter protocolAdapter, step samplingStep,
-) (sessionstore.TurnResult, error) {
+) (*sessionstore.CellDispatch, error) {
 	config := r.settings.GetModels()[session.Model]
 	intentID, wire, snapshot := step.id, step.wire, step.snapshot
 	requestCtx := samplermetrics.WithRequest(ctx, intentID)
 	response, err := r.sampleProvider(requestCtx, owner, session, intentID, adapter, wire, step.extraHeaders, false)
 	if errors.Is(err, errProviderSteered) {
-		return sessionstore.TurnSample, nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	samplermetrics.ResultReady(requestCtx)
+	// If committing the combined result and next intent fails, retry saving
+	// just the provider reply. The ordinary advance will pick up the call.
+	allowHandoff := snapshot != nil
 	validate := func(transcript protocol.Context) (*sessionstore.CellHandoff, error) {
 		pending, err := transcript.PendingCalls()
 		if err != nil {
@@ -356,13 +380,21 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, sessi
 				return nil, &protocol.KnownFailureError{Message: "A pending model tool call has an invalid tool encoding.", Evidence: &intentrecord.Failure{Reason: "invalid model tool encoding", Call: call.Proto()}}
 			}
 		}
+		if allowHandoff && len(pending) != 0 && pending[0].IsModelTool(samplersettings.ExecEncoding(config)) && ctx.Err() == nil && !r.isDraining() {
+			parsed, err := toolcontract.ParseModelCodeModeCall(pending[0])
+			if err == nil && parsed.Source != nil {
+				return &sessionstore.CellHandoff{Call: pending[0], Drain: r.slot.Drain()}, nil
+			}
+		}
 		return nil, nil
 	}
 
+	var dispatch *sessionstore.CellDispatch
 	err = r.finishProvider(ctx, owner, intentID, func(writeCtx context.Context) error {
 		if snapshot != nil {
 			var finishErr error
-			_, finishErr = r.store.FinishPreparedSampling(writeCtx, owner, intentID, snapshot, response.Audit, response.Records, response.ContextTokens, validate)
+			dispatch, finishErr = r.store.FinishPreparedSampling(writeCtx, owner, intentID, snapshot, response.Audit, response.Records, response.ContextTokens, validate)
+			allowHandoff = false
 			return finishErr
 		}
 		// Recovery replays the durable request and has no prepared snapshot.
@@ -377,12 +409,12 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, sessi
 	})
 	if errors.As(err, new(*sessionstore.InvalidSamplingContinuationError)) {
 		failure := &protocol.KnownFailureError{Message: "The model response is not a valid continuation of the conversation.", Evidence: &intentrecord.Failure{Reason: "invalid native conversation continuation", Result: response.Audit, Error: err.Error()}}
-		return "", r.providerFailure(ctx, owner, session, intentID, failure)
+		return nil, r.providerFailure(ctx, owner, session, intentID, failure)
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return sessionstore.TurnSample, nil
+	return dispatch, nil
 }
 
 func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, intentID string, call protocol.ToolInvocation) (samplingStep, error) {
@@ -409,8 +441,8 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, sess
 	}
 	config := r.settings.GetModels()[session.Model]
 	next := sessionstore.SamplingHandoff{
-		Drain:        r.slot.Drain(),
-		HostInstance: sessionstore.RetiredCodeHostInstanceID, SessionID: session.ID, CommandID: *session.ActiveCommand,
+		Drain:     r.slot.Drain(),
+		SessionID: session.ID, CommandID: *session.ActiveCommand,
 		Request:     sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config),
 		Preparation: requestPreparation(config, session, protocol.SessionAttribution{}, false, r.settings.Tools()),
 		Policy:      runtimeProviderAttemptPolicy(r.settings, config, nil),

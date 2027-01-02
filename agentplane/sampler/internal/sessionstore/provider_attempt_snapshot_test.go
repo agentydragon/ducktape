@@ -457,23 +457,29 @@ func TestPreparedSamplingFinishRetriesAfterRollback(t *testing.T) {
 	}
 }
 
+func markLegacyHandoffConversation(t *testing.T, store *Store, owner Owner, host string) {
+	t.Helper()
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, host); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPreparedSamplingCellHandoff(t *testing.T) {
 	const host = "10000000-0000-4000-8000-000000000001"
 	const reply = `{"type":"custom_tool_call","call_id":"next-call","name":"exec","input":"text(1)"}`
-	for _, mode := range []string{"connected", "host-changed", "interrupt", "dispatch-failed"} {
+	for _, mode := range []string{"pool", "legacy-marker", "drain", "interrupt", "dispatch-failed"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			store, session, owner := claimedSession(t)
 			admitProviderCommand(t, store, owner, session.ID, "handoff-command", false)
-			if err := store.StampCodeHostInstance(ctx, owner, host); err != nil {
-				t.Fatal(err)
-			}
 			id, _, snapshot := beginSnapshotFixture(t, store, owner, snapshotFixtureRead(t, store, owner))
 			before := snapshotFixtureCursor(t, store, session.ID)
-			instance := host
+			drain := make(chan struct{})
 			switch mode {
-			case "host-changed":
-				instance = "10000000-0000-4000-8000-000000000002"
+			case "legacy-marker":
+				markLegacyHandoffConversation(t, store, owner, host)
+			case "drain":
+				close(drain)
 			case "interrupt":
 				if _, err := store.RequestInterrupt(ctx, owner.ConversationID, owner.Generation); err != nil {
 					t.Fatal(err)
@@ -488,7 +494,7 @@ func TestPreparedSamplingCellHandoff(t *testing.T) {
 				if err != nil || len(calls) != 1 || !calls[0].IsModelTool(protocol.ExecEncodingFreeform) {
 					t.Fatalf("pending calls=%v err=%v", calls, err)
 				}
-				return &CellHandoff{HostInstance: instance, Call: calls[0]}, nil
+				return &CellHandoff{Call: calls[0], Drain: drain}, nil
 			})
 			current := snapshotFixtureRead(t, store, owner)
 			if mode == "interrupt" || mode == "dispatch-failed" {
@@ -506,7 +512,7 @@ func TestPreparedSamplingCellHandoff(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "host-changed" {
+			if mode == "legacy-marker" || mode == "drain" {
 				if next != nil || current.Pending != nil {
 					t.Fatalf("unexpected dispatch: next=%v pending=%v", next, current.Pending)
 				}
@@ -599,8 +605,8 @@ func TestToolSamplingHandoff(t *testing.T) {
 	const host = "10000000-0000-4000-8000-000000000001"
 	const command = "tool-handoff"
 	for _, mode := range []string{
-		"connected", "commit-reply-lost", "commit-rolled-back", "readback-failed", "owner-takeover",
-		"steering", "notification", "interrupt", "host-changed", "command-changed", "another-call", "compact", "dispatch-failed",
+		"pool", "commit-reply-lost", "commit-rolled-back", "readback-failed", "owner-takeover",
+		"steering", "notification", "interrupt", "legacy-marker", "command-changed", "another-call", "compact", "dispatch-failed",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			store, dsn := newTestStoreWithDSN(t)
@@ -608,9 +614,6 @@ func TestToolSamplingHandoff(t *testing.T) {
 			owner := claim(t, store, session)
 			ctx := WithTurnCheckpoint(t.Context(), owner)
 			admitProviderCommand(t, store, owner, session.ID, command, false)
-			if err := store.StampCodeHostInstance(ctx, owner, host); err != nil {
-				t.Fatal(err)
-			}
 			id, _, snapshot := beginSnapshotFixture(t, store, owner, snapshotFixtureRead(t, store, owner))
 			reply := []json.RawMessage{json.RawMessage(`{"type":"custom_tool_call","call_id":"first","name":"exec","input":"text(1)"}`)}
 			if mode == "another-call" {
@@ -621,13 +624,13 @@ func TestToolSamplingHandoff(t *testing.T) {
 				if err != nil || len(calls) == 0 {
 					t.Fatalf("pending calls=%v err=%v", calls, err)
 				}
-				return &CellHandoff{HostInstance: host, Call: calls[0]}, nil
+				return &CellHandoff{Call: calls[0]}, nil
 			})
 			if err != nil || cell == nil {
 				t.Fatalf("cell=%v err=%v", cell, err)
 			}
 			request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
-			next := SamplingHandoff{HostInstance: host, SessionID: session.ID, CommandID: command, Request: request, Preparation: prepare, Policy: providerAttemptTestPolicy()}
+			next := SamplingHandoff{SessionID: session.ID, CommandID: command, Request: request, Preparation: prepare, Policy: providerAttemptTestPolicy()}
 			switch mode {
 			case "steering":
 				admitInput(t, store, session.ID, "late", "queued text")
@@ -639,8 +642,8 @@ func TestToolSamplingHandoff(t *testing.T) {
 				if _, err := store.RequestInterrupt(ctx, owner.ConversationID, owner.Generation); err != nil {
 					t.Fatal(err)
 				}
-			case "host-changed":
-				next.HostInstance = "10000000-0000-4000-8000-000000000002"
+			case "legacy-marker":
+				markLegacyHandoffConversation(t, store, owner, host)
 			case "command-changed":
 				next.CommandID = "another"
 			case "compact":
@@ -703,7 +706,7 @@ func TestToolSamplingHandoff(t *testing.T) {
 				}
 				return
 			}
-			if mode != "connected" && mode != "commit-reply-lost" {
+			if mode != "pool" && mode != "commit-reply-lost" {
 				if started != nil || model != "" || len(wire) != 0 || current.Pending != nil || len(events) != 3 {
 					t.Fatalf("expected result only: model=%q pending=%v events=%d", model, current.Pending, len(events))
 				}
