@@ -45,13 +45,33 @@ Skip previews while the class has a stable version, unless the roster already us
 
 ## 2. Check that the account can serve it
 
-A published model may still be missing from our account, our gateway or our quota. Send one small request through the
-deployed LiteLLM or CLIProxyAPI, and check that it completes and returns the requested model ID. Try each reasoning
-effort you plan to offer. Use Agentplane Actions if your session can't reach the gateway. A route that isn't deployed
-yet can only be tested against its upstream.
+A published model may still be missing from our account, our gateway or our quota. Check every account we serve models
+from, including Antigravity. Send one small request, and check that it completes and returns the requested model ID. Try
+each reasoning effort you plan to offer.
 
-If the new model doesn't work, keep the old one. Put a comment with the error and the date beside the model, as the catalog does for
-Antigravity, and recheck it next time. If you can't test at all, open the PR as a draft and say which request is missing.
+From outside the cluster, send it from an Agentplane `sandbox` box to
+`http://litellm.litellm.svc.cluster.local:4000`. Use the placeholder credential of a PolicySet you hold:
+
+| PolicySet               | Covers                                                                                                                   | Access                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `inference-experiments` | Gemini API, Mistral, and the Haiku and Luna API routes                                                                   | `claude-ai` holds it. `GET /v1/models` lists the exact routes.                               |
+| `inference-all-models`  | every route, including Antigravity, the ChatGPT and Claude subscriptions, and the larger OpenAI and Anthropic API models | Ask for a temporary grant as in Agentplane's `/actions/grants.md`. The operator approves it. |
+
+Both sets cover only routes that are already deployed. To check the rest:
+
+- **The model list is deployed, the route isn't:** the `cli-proxy-api` ConfigMap `models` and the proxy's log show whether the
+  proxy loaded the list. `claude-ai` can read both with `kubectl`.
+- **What Antigravity offers our account:** `fetchAvailableModels` through CLIProxyAPI's management API, as in
+  [the Antigravity notes](https://github.com/agentydragon/ducktape/blob/devel/model_catalog/antigravity_limits.md). That
+  needs the management key, so ask the operator to run or approve it. Upstream's `antigravity` section is not proof: it
+  has listed models our account didn't have.
+- **After the route is deployed:** send the request then, and report the result on the PR.
+
+Ask for a grant only when a PR needs it, and once per run. Don't wait for the answer.
+
+**If you can't check a model, open the PR as a draft.** Start the description with the exact request that is missing. If
+a check fails, keep the old model. Put a comment with the error and the date beside the new one, as the catalog does for
+Antigravity, and recheck it next time.
 
 ## 3. Change every roster together
 
