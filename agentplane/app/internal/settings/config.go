@@ -94,7 +94,7 @@ func (c Config) validate() error {
 	if err := validateCatalog(c.Models, s.GetSessionPresets()); err != nil {
 		return err
 	}
-	return validateSamplerPresets(s.GetSessionPresets(), s.GetEnvironmentPresetList())
+	return validateSamplerPresets(s.GetSessionPresets())
 }
 
 func validateHTTPURL(name, raw string) error {
@@ -166,19 +166,12 @@ func validateCatalog(catalog runtimeconfig.ModelCatalog, sessionPresets map[stri
 	return nil
 }
 
-// CLEANUP(added 2027-01-02): Remove the attached-Sampler exception once no App caller
-// creates a Sampler Session with a fixed executor and its old image is off staging.
-func validateSamplerPresets(presets map[string]*publicconfig.SessionPreset, environments []*publicconfig.EnvironmentPreset) error {
+func validateSamplerPresets(presets map[string]*publicconfig.SessionPreset) error {
 	for key, preset := range presets {
 		if preset.GetHarness() != sessionpb.Harness_HARNESS_CENTRAL_SAMPLER || (preset.Cwd == nil && preset.SetupScript == nil) {
 			continue
 		}
-		if preset.GetIdentity() == nil && slices.ContainsFunc(environments, func(env *publicconfig.EnvironmentPreset) bool {
-			return env.GetSessionPreset() == key
-		}) {
-			continue
-		}
-		return fmt.Errorf("Sampler SessionPreset %q cannot set setup_script or cwd without an Environment", key)
+		return fmt.Errorf("Sampler SessionPreset %q cannot set setup_script or cwd", key)
 	}
 	return nil
 }

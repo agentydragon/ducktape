@@ -413,7 +413,8 @@ row takes precedence.
 
 Open **New session** from the sidebar plus, the Sessions home, or an Environment's Sessions tab.
 The form is at `/#/sessions/new`. Optional `preset` and `environment` parameters prefill the SessionPreset
-key and an exact Environment UID. `thread=1` prefills an authored Thread when authored Threads are enabled.
+key and an exact Environment UID for a hosted harness. `thread=1` prefills an authored Thread when authored
+Threads are enabled.
 Without an explicit SessionPreset, an Environment link starts with the SessionPreset associated with that
 Environment's EnvironmentPreset. The selected SessionPreset fills editable fields for the harness, model,
 reasoning effort, standing instructions, and options.
@@ -424,13 +425,12 @@ shows the Environment's bound Identity, and offers working directory and setup s
 does not exist. The Environment list's optional **Launch preset** fills editable Environment fields and
 keeps that choice in `/#/environments?preset=<name>`.
 
-For Central Sampler, the Environment is optional by default. A preset with a working directory or
-setup script requires an Environment. When one is chosen, the Session uses it as the executor, shows
-its bound Identity read-only, and offers the same working directory and setup fields as a hosted launch.
-Without an Environment, the form offers an existing Identity and its effective policy set badges, or a
-new Identity and the policy sets to grant it. A new Identity outlives the Session and is kept if Session
-creation is refused. Use standing instructions to say where to work. Authored Thread creation is offered
-only with Sampler and opens the Thread after the Session is accepted.
+Central Sampler Sessions launched by the form have no fixed Environment, working directory, or setup
+script. An Environment link can select the initial SessionPreset but does not attach an executor when
+the harness is Central Sampler. The form offers an existing Identity and its effective policy sets, or
+a new Identity and the policy sets to grant it. A new Identity outlives the Session and is kept if
+Session creation is refused. Use standing instructions to say where to work. Authored Thread creation
+is offered only with Sampler and opens the Thread after the Session is accepted.
 
 The form gives the reason beside a disabled **Create session** button. It tracks an uncertain launch by
 the Session ID and, when requested, the Thread ID, including after reloading the page. Status checks do
