@@ -872,7 +872,7 @@ it("waits for the Environment's sessions under a placeholder, not an empty table
   live.snapshot.sessionItems = [];
   await rerender();
   expect(container.querySelector('[aria-label="Waiting for Sessions"]')).toBeNull();
-  expect(container.textContent).toContain("No sessions yet.");
+  await vi.waitFor(() => expect(container.textContent).toContain("No sessions yet."));
 });
 
 it("waits for resource readings under a placeholder until the first frame says there are none", async () => {
