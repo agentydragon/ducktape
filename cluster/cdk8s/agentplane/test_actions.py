@@ -353,7 +353,10 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
 def test_staging_rpc_actions_only_offer_caller_profile(staging_manifests: list[dict[str, Any]]) -> None:
     settings = mounted_settings.actions(staging_manifests)
     groups = {key: group for key, group in settings["action_groups"].items() if "endpoint" in group["executor"]}
-    assert set(groups) == (set(ExposedServiceKey) - {ExposedServiceKey.PROCESSES}) | {actions.HISTORY_WAIT_GROUP}
+    assert set(groups) == (set(ExposedServiceKey) - {ExposedServiceKey.PROCESSES}) | {
+        actions.HISTORY_WAIT_GROUP,
+        actions.ENVIRONMENT_WAIT_GROUP,
+    }
     caller_profile_id = one(settings["execution_profiles"])
     caller_profile = settings["execution_profiles"][caller_profile_id]
     assert caller_profile["allow_named_identity"] is True
@@ -404,7 +407,11 @@ def test_native_executor_without_process_tools_admits_no_tool_hosts(scratch_app:
 
 def test_session_delegation_network_caller_requires_the_group() -> None:
     without_actions = replace(
-        staging.ENV.actions, exposed_services=frozenset(), exposed_caller_profile_id=None, history_wait=None
+        staging.ENV.actions,
+        exposed_services=frozenset(),
+        exposed_caller_profile_id=None,
+        history_wait=None,
+        environment_wait=None,
     )
     env_without_actions = replace(staging.ENV, actions=without_actions)
     assert actions.history_service_callers(env_without_actions) == {}
@@ -436,6 +443,7 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
         (ExposedServiceKey.SESSIONS, {session_dispatcher.NAME}),
         (ExposedServiceKey.HISTORY, {history_service.NAME}),
         (actions.HISTORY_WAIT_GROUP, {history_service.NAME}),
+        (actions.ENVIRONMENT_WAIT_GROUP, {session_dispatcher.NAME}),
         # Threads adds the Action Service's egress itself.
         (ExposedServiceKey.THREADS, set()),
         # Docs adds the Action Service's egress itself.
@@ -451,14 +459,17 @@ def test_service_action_groups_scope_endpoints_and_egress(
     scratch_app: App, group_key: str, expected_group_services: set[str]
 ) -> None:
     history_wait = group_key == actions.HISTORY_WAIT_GROUP
+    environment_wait = group_key == actions.ENVIRONMENT_WAIT_GROUP
+    hand_written_wait = history_wait or environment_wait
     env = replace(
         staging.ENV,
         namespace=f"only-{group_key.replace('_', '-')}",
         actions=replace(
             staging.ENV.actions,
-            exposed_services=frozenset() if history_wait else frozenset({ExposedServiceKey(group_key)}),
-            exposed_caller_profile_id=None if history_wait else staging.ENV.actions.exposed_caller_profile_id,
+            exposed_services=frozenset() if hand_written_wait else frozenset({ExposedServiceKey(group_key)}),
+            exposed_caller_profile_id=None if hand_written_wait else staging.ENV.actions.exposed_caller_profile_id,
             history_wait=staging.ENV.actions.history_wait if history_wait else None,
+            environment_wait=staging.ENV.actions.environment_wait if environment_wait else None,
         ),
     )
     docs = _render_actions(scratch_app, env)
@@ -531,7 +542,7 @@ def test_service_action_groups_scope_endpoints_and_egress(
         group_key in {ExposedServiceKey.HISTORY, actions.HISTORY_WAIT_GROUP}
     )
     assert actions.environment_service_delegation_enabled(env) == (
-        group_key in {ExposedServiceKey.ENVIRONMENTS, ExposedServiceKey.SESSIONS}
+        group_key in {ExposedServiceKey.ENVIRONMENTS, ExposedServiceKey.SESSIONS, actions.ENVIRONMENT_WAIT_GROUP}
     )
 
 
