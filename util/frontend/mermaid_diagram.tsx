@@ -39,8 +39,6 @@ export function MermaidDiagram({ text }: { text: string }): JSX.Element {
           maxTextSize: 20000,
           maxEdges: 200,
           theme: theme === "dark" ? "dark" : "default",
-          htmlLabels: false,
-          flowchart: { htmlLabels: false },
         });
         const { svg } = await mermaid.render(`diagram-${id}`, text);
         const clean = DOMPurify.sanitize(svg, {
