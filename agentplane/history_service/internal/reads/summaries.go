@@ -60,6 +60,10 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 	if p.EnvironmentUID == "" {
 		return nil, invalid("an environment UID is required")
 	}
+	// Legacy placement strings match verbatim. Projected executor UIDs use canonical UUID spelling.
+	if uid, err := uuid.Parse(p.EnvironmentUID); err == nil && uid.String() == p.EnvironmentUID {
+		p.ExecutorEnvironmentUID = &uid
+	}
 	limit := request.GetLimit()
 	if limit < 1 || limit > maxSummaries {
 		return nil, invalid("a search pages 1-200 Sessions")
