@@ -362,7 +362,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -741,7 +741,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -1120,7 +1120,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -1499,7 +1499,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -1878,7 +1878,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -2257,7 +2257,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -2636,7 +2636,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -3015,7 +3015,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -3394,7 +3394,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -3773,7 +3773,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
+          image: quay.io/piraeusdatastore/piraeus-server:v1.36.0
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
