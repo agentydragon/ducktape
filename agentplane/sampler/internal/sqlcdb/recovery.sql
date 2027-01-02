@@ -71,10 +71,10 @@ UPDATE sampler_cell SET status = 'abandoned' WHERE conversation_id = sqlc.arg(co
 -- name: AbandonLiveProcesses :many
 UPDATE sampler_process SET status = 'abandoned'
 WHERE conversation_id = sqlc.arg(conversation_id) AND status NOT IN ('exited', 'exited_unread', 'abandoned')
-RETURNING id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid;
+RETURNING id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes;
 
 -- name: LockLiveProcesses :many
-SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid
+SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes
 FROM sampler_process WHERE conversation_id = sqlc.arg(conversation_id) AND status NOT IN ('exited', 'exited_unread', 'abandoned')
 FOR UPDATE;
 
