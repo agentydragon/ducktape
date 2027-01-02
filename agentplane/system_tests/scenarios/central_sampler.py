@@ -279,6 +279,7 @@ text(JSON.stringify({stdout, exit_code: page.exit_code}));
         last_cursor = await wait_for_turn_status(deployed, session_id, process_id, event_pb2.TURN_STATUS_COMPLETED)
         summary = await wait_for_history_fold(deployed, session_id, last_cursor)
         assert not summary.HasField("environment_uid")
+        assert summary.executor_environment_uids == [deployed.environment_uid]
         assert summary.attached.session_id == session_id
         assert last_cursor > first_cursor
 
