@@ -1,7 +1,7 @@
 # Message another Session
 
 A Sampler Session uses the direct Dispatcher tools in Code Mode. An Environment-hosted Session can use
-`agentplane notifications send` and `message` from its shell.
+`agentplane rpc sessions AppendMailboxMessage` and `agentplane message` from its shell.
 
 ## Send
 
@@ -15,8 +15,21 @@ You may send to any Session that runs as your own Identity, and otherwise only t
 Identities a Session grant bound to your Identity allows `send_inbox_message` to. Without one the send fails
 `PERMISSION_DENIED`; ask whoever grants your access.
 
+Write `message.json` with your own fresh `message.idempotencyKey` and save it before sending:
+
+```json
+{
+  "sessionId": "THEIR_SESSION_ID",
+  "message": {
+    "body": "The change is ready for review.",
+    "idempotencyKey": "FRESH_MESSAGE_KEY",
+    "fromSession": "YOUR_SESSION_ID"
+  }
+}
+```
+
 ```bash
-agentplane notifications send THEIR_SESSION_ID --body 'The change is ready for review.'
+agentplane rpc sessions AppendMailboxMessage @message.json
 ```
 
 Use the direct tool or the CLI, as appropriate to your runtime, in both directions when coordinating existing workers: send
@@ -31,8 +44,7 @@ and `sessions__SubmitInput` queue a Session command and require access
 to the target Session as your Identity. A cross-Identity inbox grant does
 not authorize those commands.
 
-`--body-file FILE` takes longer text, `-` from stdin. The command names your own Session from
-`AGENTPLANE_SESSION_ID` as `fromSession`; `--from-session` replaces it. Use the Session ID you were given; nothing lists other agents' Sessions. The Dispatcher resolves the
+Set `fromSession` explicitly if you want to give the recipient a reply address. Use the Session ID you were given; nothing lists other agents' Sessions. The Dispatcher resolves the
 Session's current Environment and pins its UID in the response.
 For `central_sampler_v1` this is its fixed `executor_environment_uid`; Central sampler V1 still requires
 that Environment-backed target. The body is plain text, 32 KiB at most unless the
@@ -40,8 +52,8 @@ platform says otherwise. `fromSession` lets the recipient answer you; it is opti
 verifies it.
 
 Retry a failed or uncertain send with the identical body and key: a send already accepted answers
-with the same message. The key reused for another body fails `ALREADY_EXISTS`. The command prints the
-key it generated on stderr; pass it back as `--key`. Keep the returned `message.id`.
+with the same message. The key reused for another body fails `ALREADY_EXISTS`. Recover with the original `message.json`, including the same saved key. Keep the returned
+`.entry.message.messageId`.
 
 `NOT_FOUND` means no Dispatcher Session, a replaced Environment, or no matching History record for the
 exact Environment incarnation. The logical Session record can exist before its placement owner or History
@@ -55,7 +67,7 @@ Give a worker the parent **Session ID** and verify that the worker Identity can 
 The orchestrator's launch grants provide access to the worker; a reply to the parent has its own
 authorization check.
 
-If a worker gets `NOT_FOUND: dispatch not found` from `notifications send`,
+If a worker gets `NOT_FOUND: dispatch not found` from `AppendMailboxMessage`,
 the send did not return a receipt. The error alone does not identify which
 lookup failed. Check the recipient Session ID, its Dispatcher record, and the
 matching Environment incarnation in History. If the send outcome is uncertain,

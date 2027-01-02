@@ -50,11 +50,16 @@ To cancel, call `sessions__CancelSubscription` with top-level `session_id` and
 From a shell, follow the worker's ended turns, closure, and failures in your current Session's inbox:
 
 ```bash
-agentplane notifications subscribe session WATCHED_SESSION_ID \
-  --event SESSION_EVENT_NAME_TURN_ENDED --event SESSION_EVENT_NAME_CLOSED --event SESSION_EVENT_NAME_FAILED
+agentplane rpc sessions CreateSubscription '{
+  "sessionId":"YOUR_SESSION_ID",
+  "idempotencyKey":"follow-WORKER_SESSION_ID",
+  "source":{"session":{"sessionId":"WORKER_SESSION_ID","events":[
+    "SESSION_EVENT_NAME_TURN_ENDED","SESSION_EVENT_NAME_CLOSED","SESSION_EVENT_NAME_FAILED"
+  ]}}
+}'
 ```
 
-Declare at least one interest by its exact protobuf enum name. Repeat `--event` to select more:
+Declare at least one interest by its exact protobuf enum name. Add enum values to `source.session.events` to select more:
 
 - `SESSION_EVENT_NAME_TURN_STARTED`: a new active turn is observed.
 - `SESSION_EVENT_NAME_TURN_ENDED`: a previously active turn is gone from observed activity.
@@ -63,16 +68,14 @@ Declare at least one interest by its exact protobuf enum name. Repeat `--event` 
   failure or unexpected exit, or deletion of a required Environment.
 - `SESSION_EVENT_NAME_STATUS_CHANGED`: the initial snapshot and every meaningful status change. This can be noisy.
 
-Use `--session INBOX_SESSION_ID` to choose another inbox you own.
+Use the top-level `sessionId` to choose an inbox you own.
 The two Session IDs must differ. You can follow a Session with your Identity UID automatically.
 For another Identity, you need `session_access.read` on that Identity. A read grant never lets
 you manage its inbox.
 
-Keep the subscription ID and verify it separately with `agentplane notifications subscription ID`.
-The default key is `session:WATCHED_SESSION_ID`.
-Retry the same command after an uncertain response. Pass a fresh `--key` for different interests
-or after cancellation.
-The default lifetime is seven days. Use `--lifetime-days N` for one to thirty days.
+Keep the subscription ID and verify it separately with `GetSubscription` (template below).
+Save your own stable key before sending. Retry the same request after an uncertain response. Use a fresh
+`idempotencyKey` for different interests or after cancellation. Set `lifetimeDays` for a non-default lifetime.
 
 The provider records a subscription decision once. After that, it appends a snapshot only when
 one of your interests matches. A new payload contains `events` (matching enum names) and `session`
@@ -88,14 +91,14 @@ Keep the Action's actual request ID and original submission idempotency key. If 
 uncertain, recover through the Actions API first; do not invent a request ID or submit another
 Action. For an already-finished Action, read its result directly.
 
-Create an Action subscription with `agentplane notifications subscribe create --request-file FILE`.
+Create an Action subscription with `agentplane rpc sessions CreateSubscription @action-watch.json`.
 The file contains a protobuf JSON `CreateSubscriptionRequest` with an `actions` source:
 
 ```json
 {
   "sessionId": "YOUR_SESSION_ID",
   "idempotencyKey": "follow-YOUR_ACTION_REQUEST_ID",
-  "source": { "actions": { "requestId": "YOUR_ACTION_REQUEST_ID", "afterSequence": 0 } }
+  "source": { "actions": { "requestId": "YOUR_ACTION_REQUEST_ID", "afterSequence": "0" } }
 }
 ```
 
@@ -138,7 +141,13 @@ not proof that the current head passed required checks.
 
 ## Health, expiry, and cleanup
 
-Inspect `agentplane notifications subscription ID` or list with `agentplane notifications subscriptions`.
+Inspect a watch with `GetSubscription` below, or list your watches:
+
+```bash
+agentplane rpc sessions ListSubscriptions '{"sessionId":"YOUR_SESSION_ID"}'
+```
+
+Read `.subscriptions` and pass the last record’s version as `afterVersion` for the next page.
 Each record is a Dispatcher `MailboxSubscription`. Keep its `subscriptionId` and check `expiresAt`
 and `cancelled` (present when true). `accepted` is absent while the provider's decision is pending,
 `true` when accepted, and `false` when refused. `decisionCursor` points to the inbox entry with the decision.
@@ -158,8 +167,18 @@ use a bounded status check or explain the limitation; do not claim monitoring is
 A notice waits until the Environment runs again.
 Automatic wake requires wake on send and cannot override a manual stop.
 
-Subscriptions expire unless renewed: `agentplane notifications renew ID --lifetime-days N`
-(the API contract documents the limits). Exit `4` means the subscription was cancelled or changed since `renew` read
-it: read it again. Cancel watches you created when you no longer need updates, including after a worker
-handoff ends. Use `agentplane notifications cancel ID` from the CLI. Cancelling a watch does not cancel
-an Action or erase accepted notifications.
+Renew a watch using the current `.subscription.version` from `GetSubscription`. Use the two IDs
+nested under `subscription` and pass the version as a decimal string:
+
+```bash
+agentplane rpc sessions RenewSubscription '{"subscription":{"sessionId":"YOUR_SESSION_ID","subscriptionId":"SUBSCRIPTION_ID"},"version":"VERSION","lifetimeDays":7}'
+```
+
+On `ABORTED`, read the subscription again before deciding whether to renew. Cancel watches you no
+longer need, including after a worker handoff:
+
+```bash
+agentplane rpc sessions CancelSubscription '{"sessionId":"YOUR_SESSION_ID","subscriptionId":"SUBSCRIPTION_ID"}'
+```
+
+Cancelling a watch does not cancel an Action or erase accepted notifications.

@@ -11,11 +11,16 @@ submission key. If you have the request ID, use `tools.get_action_request({reque
 instead. Both return the current receipt for your Identity, including pending decisions,
 without submitting another Action or waiting for approval.
 
-Find the original request with `agentplane actions get --key KEY`, using the original key. A repeated
-submission is refused; neither a retry nor a new key recovers the response. After a lost response, `agentplane actions submit` reports the error without a lookup; run
-`get --key` using the original key and never resubmit. Admission can still be running when a lookup initially finds
-nothing: use a bounded lookup of the same key and report unresolved submission rather than issuing
-another operation.
+From a shell, recover the request using the original `idempotencyKey` saved before submission:
+
+```bash
+agentplane rpc actions QueryActionRequests '{"idempotencyKey":"ORIGINAL_KEY"}'
+agentplane rpc actions GetActionRequest '{"requestId":"REQUEST_ID"}'
+```
+
+Use the second command when you already know the ID. For the key query, inspect `.actionRequests`
+for the matching receipt. If admission is still running, a lookup may initially return nothing.
+Use a bounded lookup of the same key and report an unresolved submission if needed. Never resubmit.
 
 Read the original request and its events to establish the decision and execution outcome. A
 transport error, expired wait, or `execution_unknown` does not prove that execution failed to

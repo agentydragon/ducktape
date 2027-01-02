@@ -22,8 +22,7 @@ message GetRulesRequest {}
 message GetRulesResponse {
   reserved 1;
   reserved "subject";
-  // Whom this view is of: the Identity incarnation the caller's credential resolves to now, the values
-  // `session-dispatcher create --identity --identity-uid` takes.
+  // The Identity incarnation the caller's credential resolves to now.
   agentplane.proto.Identity identity = 3;
   // Granted egress policies; empty means no egress.
   repeated Policy policies = 2;

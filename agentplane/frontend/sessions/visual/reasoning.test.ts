@@ -57,7 +57,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         "",
         "",
         "",
-        { tool: "Bash", arguments: { command: "agentplane actions submit kubernetes_admin/pods_log" } },
+        { tool: "Bash", arguments: { command: "agentplane rpc actions SubmitActionRequest @pod-logs.json" } },
       ]);
       const group = page.locator(".transcript-steps").first().locator(":scope > .ui-collapsible-card").nth(1);
       const summary = group.locator(".ui-disclosure-summary").first();

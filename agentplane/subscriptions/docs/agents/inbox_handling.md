@@ -78,4 +78,4 @@ agentplane rpc sessions AcknowledgeMailbox '{"sessionId":"SESSION_ID","throughCu
 agentplane rpc sessions GetMailboxStatus '{"sessionId":"SESSION_ID"}'
 ```
 
-Use `agentplane notifications subscriptions` to inspect the watches.
+Inspect watches with `agentplane rpc sessions ListSubscriptions '{"sessionId":"YOUR_SESSION_ID"}'`.

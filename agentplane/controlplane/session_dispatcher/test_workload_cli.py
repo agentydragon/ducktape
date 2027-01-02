@@ -82,18 +82,14 @@ async def test_workload_session_binding(
         reasoning_effort="low",
     )
     session_id = str(uuid4())
-    create = (
-        "session-dispatcher",
-        "create",
-        session_id,
-        "--environment-uid",
-        environment.uid,
-        "--identity-uid",
-        identity.uid,
-        "--spec",
-        MessageToJson(spec),
-    )
-    refused = await cli(*create, denied=True)
+    spec.placement.environment_hosted.environment_uid = environment.uid
+
+    async def create(id: str, *, denied: bool = False) -> dict[str, Any]:
+        request = session_dispatcher_pb2.CreateSessionRequest(session_id=id, identity_uid=identity.uid, spec=spec)
+        response = await cli("rpc", "sessions", "CreateSession", MessageToJson(request), denied=denied)
+        return response if denied else response["session"]
+
+    refused = await create(session_id, denied=True)
     assert refused["error"]["code"] == "PERMISSION_DENIED", refused
     assert refused["error"]["source"] == "grpc"
 
@@ -119,11 +115,10 @@ async def test_workload_session_binding(
             {"subject": {"identity": {"uid": identity.uid}}, "policySetRefs": [{"uid": created_set.identity.uid}]},
         )
         await manager.wait_for_binding("bind", "EnvironmentReady", timeout_s=15, poll_s=0.1)
-        created = await cli(*create)
+        created = await create(session_id)
         assert created["sessionId"] == session_id
         retained = await dispatcher.get_session(session_id)
         assert retained.identity == identity
-        spec.placement.environment_hosted.environment_uid = environment.uid
         assert retained.placement == spec.placement
         assert created["placement"] == MessageToDict(spec.placement)
         assert created["identity"] == MessageToDict(identity)
@@ -131,16 +126,13 @@ async def test_workload_session_binding(
 
     # A fresh creation is denied again, but replay returns the original receipt.
     other_id = str(uuid4())
-    denied = await cli("session-dispatcher", "create", other_id, *create[3:], denied=True)
+    denied = await create(other_id, denied=True)
     assert denied["error"]["code"] == "PERMISSION_DENIED", denied
-    recovered = await cli(*create)
-    # Pinning the same UID in the spec recovers the receipt without discovery.
-    pinned = ("session-dispatcher", "create", session_id, "--identity-uid", identity.uid, "--spec")
-    by_spec = await cli(*pinned, MessageToJson(spec))
+    recovered = await create(session_id)
     for field in ("sessionId", "identity", "placement", "createdAt"):
-        assert recovered[field] == by_spec[field] == created[field]
+        assert recovered[field] == created[field]
     spec.placement.environment_hosted.environment_uid = str(uuid4())
-    conflict = await cli(*pinned, MessageToJson(spec), denied=True)
+    conflict = await create(session_id, denied=True)
     assert conflict["error"]["code"] == "ALREADY_EXISTS", conflict
     listed = await cli("rpc", "sessions", "ListSessions", '{"limit":50}')
     assert not any(row["sessionId"] == other_id for row in listed["sessions"])

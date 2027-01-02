@@ -604,7 +604,7 @@ func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitI
 			SubmitInput: &commandpb.SubmitInput{Text: request.GetText()},
 		}})
 	if status.Code(err) == codes.NotFound {
-		return nil, status.Error(codes.NotFound, "target Session or Environment may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send")
+		return nil, status.Error(codes.NotFound, "target Session or Environment may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane rpc sessions AppendMailboxMessage @message.json")
 	}
 	if err != nil {
 		return nil, err
