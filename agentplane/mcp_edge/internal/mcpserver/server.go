@@ -5,7 +5,6 @@ package mcpserver
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,27 +20,13 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 )
 
-// toolsJSON is the tool definitions: names, descriptions, input schemas and annotations.
-// The Go MCP contract tests hold the listed generic tools to this file.
-//
-//go:embed tools.json
-var toolsJSON []byte
-
-type toolDefinition struct {
-	Name        string               `json:"name"`
-	Title       string               `json:"title"`
-	Description string               `json:"description"`
-	InputSchema json.RawMessage      `json:"inputSchema"`
-	Annotations *mcp.ToolAnnotations `json:"annotations"`
-}
-
 // Options configures the /mcp handler.
 type Options struct {
 	Reflected   *directtools.Hosts
 	ToolContext func(context.Context) (context.Context, error)
 	// ToolListTimeout bounds tools/list's wait for the Action Service's group list.
 	ToolListTimeout time.Duration
-	// MaxWaitSeconds bounds wait.wait_seconds.
+	// MaxWaitSeconds bounds wait_for_action.wait_seconds.
 	MaxWaitSeconds float64
 	// DirectWaitSeconds is how long a direct tool call waits for its Action to finish before answering with the
 	// request to wait on; at most MaxWaitSeconds, which the settings validation enforces.
@@ -72,7 +57,7 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 			var err error
 			catalog, err = core.ListActionGroups(r.Context(), &pb.ListActionGroupsRequest{})
 			if err != nil {
-				options.Logger.WarnContext(r.Context(), "listing direct MCP tools failed; serving generic tools only", "error", err)
+				options.Logger.WarnContext(r.Context(), "listing direct MCP tools failed; serving without catalog Action tools", "error", err)
 				catalog = nil
 			}
 		}
@@ -105,43 +90,15 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 		SchemaCache:  schemaCache,
 	})
 	server.AddReceivingMiddleware(t.advertiseCompatibleSchemas)
-	var definitions []toolDefinition
-	if err := json.Unmarshal(toolsJSON, &definitions); err != nil {
-		panic(fmt.Sprintf("mcpserver: tools.json: %v", err))
-	}
-	known := map[string]toolDefinition{}
-	for _, definition := range definitions {
-		known[definition.Name] = definition
-	}
-	logger := options.Logger
 	t.addWaitForAction(server)
-	addTool(server, known["list_actions"], logger, func(ctx context.Context, input listActionsInput) (*mcp.CallToolResult, error) {
-		// Reuse this request's snapshot. If tool registration couldn't fetch it, let the generic tool retry.
-		groups := catalog
-		if groups == nil {
-			var err error
-			groups, err = t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
-			if err != nil {
-				return nil, err
-			}
-		}
-		return listActions(groups, input)
-	})
-	addTool(server, known["get_action_group"], logger, t.getActionGroup)
-	addTool(server, known["get_action"], logger, t.getAction)
-	addTool(server, known["list_execution_profiles"], logger, t.listExecutionProfiles)
-	addTool(server, known["get_execution_profile"], logger, t.getExecutionProfile)
-	addTool(server, known["request_action"], logger, t.requestAction)
-	addTool(server, known["get_action_request"], logger, t.getActionRequest)
-	addTool(server, known["get_action_result"], logger, t.getActionResult)
 	if options.Reflected != nil {
 		return server, t.registerReflected(server, options)
 	}
-	direct, err := t.registerDirectTools(server, catalog, logger, nil)
+	direct, err := t.registerDirectTools(server, catalog, options.Logger, nil)
 	if err != nil {
 		return nil, err
 	}
-	server.AddReceivingMiddleware(t.directTools(logger, direct))
+	server.AddReceivingMiddleware(t.directTools(options.Logger, direct))
 	return server, nil
 }
 
@@ -206,27 +163,6 @@ func branchesDeclareProperties(raw json.RawMessage) bool {
 		}
 	}
 	return false
-}
-
-// addTool registers one tool. The tool runs on a context a disconnect does not cancel, so a call that changes state
-// finishes: only a wait ends with its caller.
-func addTool[In any](server *mcp.Server, definition toolDefinition, logger *slog.Logger,
-	handle func(context.Context, In) (*mcp.CallToolResult, error),
-) {
-	tool := &mcp.Tool{
-		Name:        definition.Name,
-		Title:       definition.Title,
-		Description: definition.Description,
-		InputSchema: definition.InputSchema,
-		Annotations: definition.Annotations,
-	}
-	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, input In) (*mcp.CallToolResult, any, error) {
-		result, err := handle(context.WithoutCancel(ctx), input)
-		if err != nil {
-			return nil, nil, toolFailure(ctx, logger, definition.Name, err)
-		}
-		return result, nil, nil
-	})
 }
 
 // toolFailure is what the caller reads of a failed tool call: a toolError as written, and any other failure masked

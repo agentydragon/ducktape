@@ -22,20 +22,11 @@ const (
 		"wait_seconds=0. Do not submit a new idempotency key.")
 	authorizationExpired = toolError("Caller authorization expired during the wait; reconnect with a valid caller " +
 		"bearer.")
-	unknownGroup      = toolError("Unknown group; omit group to discover configured Action identifiers.")
-	afterElsewhere    = toolError("after.group must match the selected group; use the previous page's next_after.")
-	nameOneRequest    = toolError("Name the request by exactly one of request_id or idempotency_key.")
-	fieldsNeedReceipt = toolError(`include_fields shapes a receipt; pass respond_with="receipt" to get one.`)
-	groupGone         = toolError("This Action's group is no longer configured; read the request with " +
-		"wait_for_action.")
+	nameOneRequest = toolError("Name the request by exactly one of request_id or idempotency_key.")
 )
 
 func waitTooLong(maxWaitSeconds float64) toolError {
-	return toolError(fmt.Sprintf("wait.wait_seconds must be at most %g seconds for this instance.", maxWaitSeconds))
-}
-
-func unknownAction(group, name string) toolError {
-	return toolError(fmt.Sprintf("unknown group/action (%q, %q)", group, name))
+	return toolError(fmt.Sprintf("wait_seconds must be at most %g seconds for this instance.", maxWaitSeconds))
 }
 
 // maskedError answers a failure whose detail is not the caller's to read.
@@ -43,7 +34,7 @@ func maskedError(tool string) error {
 	return fmt.Errorf("Error calling tool %q", tool)
 }
 
-// requestError maps a failed read or cancellation of one of the caller's requests.
+// requestError maps a failed read of one of the caller's requests.
 func requestError(err error) error {
 	if status.Code(err) == codes.NotFound {
 		return requestNotFound
@@ -59,16 +50,6 @@ func submitError(err error) error {
 		return keyAlreadyUsed
 	case codes.InvalidArgument, codes.Unavailable:
 		return toolError(status.Convert(err).Message())
-	}
-	return err
-}
-
-func actionError(err error, group, name string) error {
-	switch status.Code(err) {
-	case codes.NotFound:
-		return unknownAction(group, name)
-	case codes.Unavailable:
-		return groupUnavailable
 	}
 	return err
 }

@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,7 +148,7 @@ func TestRefusedBearersNeverReachTheCore(t *testing.T) {
 		{name: "two bearers", authorization: []string{"Bearer " + callerToken, "Bearer " + otherCallerToken}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			call := `{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "request_action", "arguments": {}}}`
+			call := `{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "wait_for_action", "arguments": {"idempotency_key":"test-key"}}}`
 			if response := post(t, h.url(), mcpHeaders(tc.authorization...), call); response.StatusCode != http.StatusUnauthorized {
 				t.Errorf("status = %d, want 401", response.StatusCode)
 			}
@@ -200,7 +199,7 @@ func TestToolsCallTheCoreAsTheVerifiedCaller(t *testing.T) {
 			policy.ActionPolicy.Identity.Name != identity.GetName() || policy.ActionPolicy.Identity.UID != identity.GetUid() {
 			t.Errorf("policy = %q, want %s with UID %s", text(t, result), identity.GetName(), identity.GetUid())
 		}
-		callTool(t, session, "get_action_request", `{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": 10}}`)
+		callTool(t, session, waitForActionName, `{"request_id": "`+testRequestID+`", "wait_seconds": 10}`)
 	}
 	rpcs, callers := recorder.recorded()
 	if slices.ContainsFunc(callers, func(caller string) bool { return caller != "test-caller" && caller != "test-other-caller" }) {
@@ -214,90 +213,14 @@ func TestToolsCallTheCoreAsTheVerifiedCaller(t *testing.T) {
 	}
 }
 
-func TestListActionsReadsOneFreshCatalogPerRequest(t *testing.T) {
-	var reads atomic.Int32
-	core := &fakeCore{unary: func(_ context.Context, rpc string, _ proto.Message) (proto.Message, error) {
-		if rpc != "ListActionGroups" {
-			return nil, status.Error(codes.Unimplemented, rpc)
-		}
-		catalog := proto.CloneOf(testCatalog)
-		if reads.Add(1) > 1 {
-			catalog.ActionGroups[0].Actions[0].Name = "beta"
-		}
-		return catalog, nil
-	}}
-	h := newHarness(t, core, Options{MaxWaitSeconds: 30})
-	for i, tc := range []struct{ args, want string }{
-		{`{}`, "alpha"},
-		{`{"group":"test-mcp"}`, "beta"},
-	} {
-		call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_actions","arguments":` + tc.args + `}}`
-		response := post(t, h.url(), mcpHeaders("Bearer "+callerToken), call)
-		body, err := io.ReadAll(response.Body)
-		if err != nil || int(reads.Load()) != i+1 || !bytes.Contains(body, []byte(tc.want)) {
-			t.Fatalf("catalog reads %d, response %s, error %v", reads.Load(), body, err)
-		}
-	}
-}
-
-func TestActionGroupInspectionShowsSchemaWarnings(t *testing.T) {
-	warning := "Agentplane cannot validate arguments against this tool's input schema"
-	catalog := &pb.ListActionGroupsResponse{ActionGroups: []*pb.ActionGroup{{
-		Key: "tana", Title: "Tana", Available: true,
-		Health:  &pb.McpHealth{State: pb.McpLifecycle_MCP_LIFECYCLE_AVAILABLE},
-		Actions: []*pb.Action{{Group: "tana", Name: "search_nodes", InputSchemaValidation: &pb.InputSchemaValidation{Status: pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED, Reason: pb.InputSchemaValidationReason_INPUT_SCHEMA_VALIDATION_REASON_SCHEMA_COMPILE_FAILED, Detail: &warning}}},
-	}}}
-	recorder := &recordingCore{}
-	session := newHarness(t, recorder.core(map[string]proto.Message{
-		"ListActionGroups": catalog,
-		"GetAction":        &pb.GetActionResponse{Action: catalog.ActionGroups[0].Actions[0]},
-	}, noWatch), Options{}).connect(t, callerToken)
-	result := callTool(t, session, "get_action_group", `{"group":"tana"}`)
-	view, ok := result.StructuredContent.(map[string]any)
-	if !ok || view["group"] != "tana" || view["available"] != true {
-		t.Fatalf("group result = %#v", result.StructuredContent)
-	}
-	health, ok := view["health"].(map[string]any)
-	if !ok || health["state"] != "available" {
-		t.Errorf("health = %#v", view["health"])
-	}
-	warnings, ok := view["warnings"].([]any)
-	if !ok || len(warnings) != 1 {
-		t.Fatalf("warnings = %#v", view["warnings"])
-	}
-	got, ok := warnings[0].(map[string]any)
-	if !ok || got["action"] != "search_nodes" || got["code"] != "input_schema_not_enforced" || got["detail"] != warning {
-		t.Errorf("warning = %#v", warnings[0])
-	}
-	action := callTool(t, session, "get_action", `{"group":"tana","name":"search_nodes"}`)
-	actionView, ok := action.StructuredContent.(map[string]any)
-	validation, valid := actionView["input_schema_validation"].(map[string]any)
-	if !ok || !valid || validation["status"] != "not_enforced" || validation["reason"] != "schema_compile_failed" || validation["detail"] != warning {
-		t.Errorf("action result = %#v", action.StructuredContent)
-	}
-}
-
-func TestMissingOrUnrecognizedSchemaValidationIsUnknown(t *testing.T) {
-	for _, validation := range []*pb.InputSchemaValidation{nil, {Status: pb.InputSchemaValidationStatus(99)}} {
-		if got := schemaValidation(validation); got.Status != "unknown" || got.Reason != nil || got.Detail != nil {
-			t.Errorf("schemaValidation(%v) = %#v, want unknown", validation, got)
-		}
-	}
-}
-
 func TestInvalidArgumentsAreRefusedBeforeTheCore(t *testing.T) {
 	recorder := &recordingCore{}
 	session := newReflectedActionHarness(t, recorder.core(nil, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
-	request := `{"idempotency_key": "test-key", "title": "test title", "action": {"group": "test-mcp", "name": "alpha"}, ` +
-		`"arguments": {}`
 	for _, tc := range []struct{ name, tool, arguments string }{
 		{"malformed policy identity", "test_actions__GetActionPolicy", `{"identity_uid":"test-not-a-uuid"}`},
-		{"forged caller", "request_action", `{"request": ` + request + `, "caller_principal": "test-other"}}`},
-		{"negative wait", "request_action", `{"request": ` + request + `}, "wait": {"wait_seconds": -1}}`},
-		{"wait above the limit", "request_action", `{"request": ` + request + `}, "wait": {"wait_seconds": 31}}`},
-		{"unknown wait condition", "get_action_result", `{"request_id": "` + testRequestID + `", "wait": {"wait_until": "test-never"}}`},
-		{"unsupported Action field", "get_action", `{"group": "test-mcp", "name": "alpha", "include_fields": ["output_schema"]}`},
-		{"unknown receipt field", "get_action_request", `{"request_id": "` + testRequestID + `", "include_fields": ["bogus"]}`},
+		{"forged caller", "test_actions__SubmitActionRequest", `{"idempotency_key":"test-key","title":"test title","action":{"group":"test-mcp","name":"alpha"},"arguments":{},"caller_principal":"test-other"}`},
+		{"negative wait", waitForActionName, `{"request_id":"` + testRequestID + `","wait_seconds":-1}`},
+		{"unknown wait condition", waitForActionName, `{"request_id":"` + testRequestID + `","until":"test-never"}`},
 		{"malformed request id", "test_actions__CancelActionRequest", `{"request_id": "test-not-a-uuid"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -312,19 +235,13 @@ func TestInvalidArgumentsAreRefusedBeforeTheCore(t *testing.T) {
 	}
 }
 
-// receiptState is the state a receipt answer reports.
-func receiptState(t *testing.T, result *mcp.CallToolResult) string {
+func receiptState(t *testing.T, result *mcp.CallToolResult) pb.ActionState {
 	t.Helper()
 	if result.IsError {
 		t.Fatalf("answer = %q, want a receipt", text(t, result))
 	}
-	var receipt struct {
-		State string `json:"state"`
-	}
-	if err := json.Unmarshal([]byte(text(t, result)), &receipt); err != nil {
-		t.Fatal(err)
-	}
-	return receipt.State
+	receipt := waitReply(t, result)
+	return receipt.GetState()
 }
 
 func TestAWaitAnswersTheReceiptThatSatisfiesIt(t *testing.T) {
@@ -387,20 +304,20 @@ func TestAWaitDeadlineAnswersTheCurrentReceipt(t *testing.T) {
 		name  string
 		wait  string
 		watch func(*pb.WatchActionRequestRequest, grpc.ServerStreamingServer[pb.WatchActionRequestResponse]) error
-		want  string
+		want  pb.ActionState
 	}{
-		{"the last frame at the deadline", "1", blockUntilDone(make(chan struct{}), running), "running"},
+		{"the last frame at the deadline", "1", blockUntilDone(make(chan struct{}), running), pb.ActionState_ACTION_STATE_RUNNING},
 		// The core sees the deadline as grpc-timeout and can end the watch before this side's clock does.
-		{"the last frame when the core ends the wait", "10", sendThenFail(codes.DeadlineExceeded, running), "running"},
+		{"the last frame when the core ends the wait", "10", sendThenFail(codes.DeadlineExceeded, running), pb.ActionState_ACTION_STATE_RUNNING},
 		// Only the read answers decision_pending.
-		{"a read when no frame came", "0.001", blockUntilDone(make(chan struct{})), "decision_pending"},
-		{"a read when the core ends the wait first", "10", sendThenFail(codes.DeadlineExceeded), "decision_pending"},
+		{"a read when no frame came", "0.001", blockUntilDone(make(chan struct{})), pb.ActionState_ACTION_STATE_DECISION_PENDING},
+		{"a read when the core ends the wait first", "10", sendThenFail(codes.DeadlineExceeded), pb.ActionState_ACTION_STATE_DECISION_PENDING},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			session := newHarness(t, (&recordingCore{}).core(map[string]proto.Message{
 				"GetActionRequest": &pb.GetActionRequestResponse{ActionRequest: testRequest(pb.ActionState_ACTION_STATE_DECISION_PENDING)},
 			}, tc.watch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
-			result := callTool(t, session, "get_action_request", `{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": `+tc.wait+`}}`)
+			result := callTool(t, session, waitForActionName, `{"request_id": "`+testRequestID+`", "wait_seconds": `+tc.wait+`}`)
 			if got := receiptState(t, result); got != tc.want {
 				t.Errorf("state = %q, want %q", got, tc.want)
 			}
@@ -409,16 +326,16 @@ func TestAWaitDeadlineAnswersTheCurrentReceipt(t *testing.T) {
 }
 
 func TestAWaitUsesTheLastReceiptOnlyOnCleanStreamEnd(t *testing.T) {
-	const tool = "get_action_request"
+	const tool = waitForActionName
 	for _, tc := range []struct {
 		name      string
 		last      pb.ActionState
 		end       codes.Code
-		wantState string
+		wantState pb.ActionState
 		wantError string
 	}{
-		{name: "denied", last: pb.ActionState_ACTION_STATE_DENIED, wantState: "denied"},
-		{name: "early EOF", last: pb.ActionState_ACTION_STATE_RUNNING, wantState: "running"},
+		{name: "denied", last: pb.ActionState_ACTION_STATE_DENIED, wantState: pb.ActionState_ACTION_STATE_DENIED},
+		{name: "early EOF", last: pb.ActionState_ACTION_STATE_RUNNING, wantState: pb.ActionState_ACTION_STATE_RUNNING},
 		{name: "disconnect", last: pb.ActionState_ACTION_STATE_RUNNING, end: codes.Unavailable, wantError: string(updatesLost)},
 		{name: "permission revoked", last: pb.ActionState_ACTION_STATE_RUNNING, end: codes.PermissionDenied, wantError: maskedError(tool).Error()},
 	} {
@@ -426,7 +343,7 @@ func TestAWaitUsesTheLastReceiptOnlyOnCleanStreamEnd(t *testing.T) {
 			recorder := &recordingCore{}
 			watch := sendThenFail(tc.end, testRequest(pb.ActionState_ACTION_STATE_DECISION_PENDING), testRequest(tc.last))
 			session := newHarness(t, recorder.core(nil, watch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
-			result := callTool(t, session, tool, `{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": 10}}`)
+			result := callTool(t, session, tool, `{"request_id": "`+testRequestID+`", "wait_seconds": 10}`)
 			if tc.wantError != "" {
 				if !result.IsError || text(t, result) != tc.wantError {
 					t.Fatalf("answer = %q (error %v), want %q", text(t, result), result.IsError, tc.wantError)
@@ -456,7 +373,7 @@ func TestAWaitStopsAtTheFirstMalformedReceipt(t *testing.T) {
 			watch := sendThenFail(codes.OK, testRequest(pb.ActionState_ACTION_STATE_RUNNING), tc.frame,
 				testRequest(pb.ActionState_ACTION_STATE_SUCCEEDED))
 			session := newHarness(t, recorder.core(nil, watch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
-			result := callTool(t, session, "get_action_request", `{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": 10}}`)
+			result := callTool(t, session, waitForActionName, `{"request_id": "`+testRequestID+`", "wait_seconds": 10}`)
 			if got := text(t, result); !result.IsError || got != string(updatesLost) {
 				t.Fatalf("answer = %q (error %v), want %q", got, result.IsError, updatesLost)
 			}
@@ -478,7 +395,7 @@ func TestAWatchTheCoreEndsEarlyReturnsTheDefinedToolError(t *testing.T) {
 			session := newHarness(t, recorder.core(nil, func(*pb.WatchActionRequestRequest, grpc.ServerStreamingServer[pb.WatchActionRequestResponse]) error {
 				return status.Error(tc.code, "test watch ended")
 			}), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
-			result := callTool(t, session, "get_action_result", `{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": 10}}`)
+			result := callTool(t, session, waitForActionName, `{"request_id": "`+testRequestID+`", "wait_seconds": 10}`)
 			if got := text(t, result); !result.IsError || got != string(tc.want) {
 				t.Errorf("answer = %q (error %v), want %q", got, result.IsError, tc.want)
 			}
@@ -578,7 +495,7 @@ func TestGRPCResultIsReturnedAsStructuredContent(t *testing.T) {
 	}
 }
 
-func TestRequestActionForwardsNamedIdentityOutsideArguments(t *testing.T) {
+func TestReflectedSubmissionForwardsNamedIdentityOutsideArguments(t *testing.T) {
 	const operatorUID = "11111111-1111-4111-8111-111111111111"
 	const profile = "test-named-caller"
 	seen := make(chan *pb.SubmitActionRequestRequest, 1)
@@ -592,10 +509,10 @@ func TestRequestActionForwardsNamedIdentityOutsideArguments(t *testing.T) {
 		},
 		watch: noWatch,
 	}
-	session := newHarness(t, core, Options{MaxWaitSeconds: 30}).connect(t, callerToken)
-	result := callTool(t, session, "request_action", `{"request": {"idempotency_key": "test-named", "title": "test named approval", `+
+	session := newReflectedActionHarness(t, core, Options{MaxWaitSeconds: 30}).connect(t, callerToken)
+	result := callTool(t, session, "test_actions__SubmitActionRequest", `{"idempotency_key": "test-named", "title": "test named approval", `+
 		`"action": {"group": "test-threads", "name": "PostThreadMessage"}, "arguments": {"body": "test message"}, `+
-		`"execution_profile_id": "`+profile+`", "run_as_identity_uid": "`+operatorUID+`"}, "respond_with": "receipt"}`)
+		`"execution_profile_id": "`+profile+`", "run_as_identity_uid": "`+operatorUID+`"}`)
 	if result.IsError {
 		t.Fatalf("request failed: %v", result.Content)
 	}
@@ -609,46 +526,5 @@ func TestRequestActionForwardsNamedIdentityOutsideArguments(t *testing.T) {
 		}
 	default:
 		t.Fatal("request did not reach the Action Service RPC")
-	}
-}
-
-func TestRequestActionWaitsForTheResultItsToolAnswered(t *testing.T) {
-	succeeded := answeredRequest(t)
-	recorder := &recordingCore{}
-	session := newHarness(t, recorder.core(map[string]proto.Message{
-		"SubmitActionRequest": &pb.SubmitActionRequestResponse{ActionRequest: testRequest(pb.ActionState_ACTION_STATE_DECISION_PENDING)},
-		"ListActionGroups":    testCatalog,
-	}, func(_ *pb.WatchActionRequestRequest, stream grpc.ServerStreamingServer[pb.WatchActionRequestResponse]) error {
-		for _, frame := range []*pb.ActionRequest{testRequest(pb.ActionState_ACTION_STATE_ALLOWED), succeeded} {
-			if err := stream.Send(&pb.WatchActionRequestResponse{ActionRequest: frame}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
-	result := callTool(t, session, "request_action", `{"request": {"idempotency_key": "test-answered", "title": "test title", `+
-		`"action": {"group": "test-mcp", "name": "alpha"}, "arguments": {}}, "wait": {"wait_seconds": 10}}`)
-	if result.IsError || text(t, result) != "test answer" {
-		t.Errorf("answer = %v (error %v), want the stored one", result.Content, result.IsError)
-	}
-}
-
-func TestReceiptRejectsOnlySelectedMalformedFields(t *testing.T) {
-	request := testRequest(pb.ActionState(999))
-	request.Id = "broken-id"
-	if _, err := receiptResult(request, []string{"version"}); err != nil {
-		t.Fatalf("version-only receipt: %v", err)
-	}
-	for _, tc := range []struct {
-		fields []string
-		want   string
-	}{
-		{[]string{"id", "state"}, "broken-id"},
-		{[]string{"state", "id"}, "ACTION_STATE_999"},
-	} {
-		result, err := receiptResult(request, tc.fields)
-		if result != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("fields %v: got %v, %v, want error naming %s", tc.fields, result, err, tc.want)
-		}
 	}
 }

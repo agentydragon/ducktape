@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,7 +36,7 @@ type goldenVectors struct {
 	Calls          []goldenCall    `json:"calls"`
 }
 
-// goldenListing is the direct tools the caller receives, after the generic tools.
+// goldenListing is the direct tools the caller receives, alongside the wait tool.
 type goldenListing struct {
 	MaxWaitSeconds    float64           `json:"max_wait_seconds"`
 	DirectWaitSeconds float64           `json:"direct_wait_seconds"`
@@ -303,7 +302,6 @@ func TestToolCallsMatchTheGoMCPContract(t *testing.T) {
 func TestToolsAreListedAccordingToTheGoMCPContract(t *testing.T) {
 	vectors := jsonassert.Decode[goldenVectors](t, goldenJSON)
 	catalog := vectors.catalog(t)
-	generic := jsonassert.Decode[[]map[string]any](t, toolsJSON)
 	for _, listing := range vectors.DirectListings {
 		t.Run(fmt.Sprintf("direct wait %vs", listing.DirectWaitSeconds), func(t *testing.T) {
 			core, arrived := scriptedCore(t, catalog, listing.Core)
@@ -321,42 +319,13 @@ func TestToolsAreListedAccordingToTheGoMCPContract(t *testing.T) {
 			if arrived() != len(listing.Core) {
 				t.Errorf("%d of the script's %d RPCs arrived", arrived(), len(listing.Core))
 			}
-			// The SDK sorts generic tools by name and the Go server appends direct tools in group/name order.
-			want := map[string]any{}
-			for _, definition := range generic {
-				want[definition["name"].(string)] = toolValue(t, definition)
-			}
-			got, gotDirect := map[string]any{}, []*mcp.Tool{}
+			gotDirect := []*mcp.Tool{}
 			for _, tool := range listed.Tools {
-				if tool.Name == waitForActionName {
-					continue // The standalone wait tool has its own contract tests.
-				}
-				if strings.Contains(tool.Name, directSeparator) {
+				if tool.Name != waitForActionName {
 					gotDirect = append(gotDirect, tool)
-				} else {
-					got[tool.Name] = tool
 				}
 			}
-			jsonassert.SameMarshaledValue(t, "generic tools", got, want)
 			jsonassert.SameMarshaledValue(t, "direct tools", gotDirect, listing.Tools)
 		})
 	}
-}
-
-// toolValue reads static definitions through the SDK type so the expected wire form includes its false hint defaults.
-func toolValue(t *testing.T, tool map[string]any) map[string]any {
-	t.Helper()
-	fields := maps.Clone(tool)
-	if hints, ok := fields["annotations"]; ok {
-		encoded, err := json.Marshal(hints)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var parsed mcp.ToolAnnotations
-		if err := json.Unmarshal(encoded, &parsed); err != nil {
-			t.Fatal(err)
-		}
-		fields["annotations"] = parsed
-	}
-	return fields
 }

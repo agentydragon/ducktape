@@ -306,7 +306,7 @@ func (t *tools) callDirect(ctx context.Context, binding *pb.DirectToolBinding, a
 		}
 	}
 	id := submitted.GetActionRequest().GetId()
-	request, err := t.read(ctx, id, waitOptions{WaitSeconds: t.directWaitSeconds, WaitUntil: "terminal"})
+	request, err := t.read(ctx, id, waitOptions{WaitSeconds: t.directWaitSeconds, WaitUntil: pb.WatchUntil_WATCH_UNTIL_TERMINAL})
 	if err != nil {
 		return nil, toolError(fmt.Sprintf("Action submitted but wait failed. Call wait_for_action(request_id=%q) to recover. Do not repeat the direct call.", id))
 	}

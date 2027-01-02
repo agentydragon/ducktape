@@ -8,9 +8,11 @@ import (
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
 const waitForActionName = "wait_for_action"
@@ -57,21 +59,7 @@ func (t *tools) addWaitForAction(server *mcp.Server) {
 }
 
 func (t *tools) waitForAction(ctx context.Context, input waitForActionInput) (*mcp.CallToolResult, error) {
-	// The existing receipt reader takes the legacy wait options. Keep those
-	// names out of this tool's schema while its receipt reader is shared.
-	var until string
-	switch input.Until {
-	case pb.WatchUntil_WATCH_UNTIL_DECISION.String():
-		until = "decision"
-	case "", pb.WatchUntil_WATCH_UNTIL_TERMINAL.String():
-		until = "terminal"
-	default:
-		return nil, toolError("until must be WATCH_UNTIL_DECISION or WATCH_UNTIL_TERMINAL")
-	}
-	request, err := t.namedReceipt(ctx, namedRequest{
-		RequestID: input.RequestID, IdempotencyKey: input.IdempotencyKey,
-		Wait: waitOptions{WaitSeconds: input.WaitSeconds, WaitUntil: until},
-	})
+	request, err := t.namedReceipt(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +93,7 @@ func (t *tools) waitForAction(ctx context.Context, input waitForActionInput) (*m
 }
 
 func (t *tools) relayWaitMCPResult(ctx context.Context, request *pb.ActionRequest) *mcp.CallToolResult {
-	// Older receipts have no result format. Use the executor kind, as the current result tool does.
+	// Older receipts have no result format. Use the executor kind, as the direct tools do.
 	// A missing catalog entry or unreadable stored result must not discard an otherwise valid receipt.
 	group, err := t.lookupGroup(ctx, request.GetAction().GetGroup())
 	if err != nil {
@@ -121,4 +109,53 @@ func (t *tools) relayWaitMCPResult(ctx context.Context, request *pb.ActionReques
 		return nil
 	}
 	return result
+}
+
+// namedReceipt reads the request a caller names, waiting as it asks.
+func (t *tools) namedReceipt(ctx context.Context, input waitForActionInput) (*pb.ActionRequest, error) {
+	if input.WaitSeconds > t.maxWaitSeconds {
+		return nil, waitTooLong(t.maxWaitSeconds)
+	}
+	if (input.RequestID == nil) == (input.IdempotencyKey == nil) {
+		return nil, nameOneRequest
+	}
+	var requestID string
+	if input.RequestID != nil {
+		id, err := parseRequestID(*input.RequestID)
+		if err != nil {
+			return nil, err
+		}
+		requestID = id
+	} else {
+		listed, err := t.core.QueryActionRequests(ctx, &pb.QueryActionRequestsRequest{IdempotencyKey: input.IdempotencyKey, FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"id"}}})
+		if err != nil {
+			return nil, requestError(err)
+		}
+		switch requests := listed.GetActionRequests(); len(requests) {
+		case 0:
+			return nil, requestNotFound
+		case 1:
+			requestID = requests[0].GetId()
+		default:
+			return nil, fmt.Errorf("core answered %d requests for one idempotency key", len(requests))
+		}
+	}
+	var until pb.WatchUntil
+	switch input.Until {
+	case pb.WatchUntil_WATCH_UNTIL_DECISION.String():
+		until = pb.WatchUntil_WATCH_UNTIL_DECISION
+	case "", pb.WatchUntil_WATCH_UNTIL_TERMINAL.String():
+		until = pb.WatchUntil_WATCH_UNTIL_TERMINAL
+	default:
+		return nil, toolError("until must be WATCH_UNTIL_DECISION or WATCH_UNTIL_TERMINAL")
+	}
+	return t.read(ctx, requestID, waitOptions{WaitSeconds: input.WaitSeconds, WaitUntil: until})
+}
+
+func parseRequestID(text string) (string, error) {
+	id, err := canonicaluuid.Parse(text)
+	if err != nil {
+		return "", toolError(fmt.Sprintf("request_id %q is not a UUID: %v", text, err))
+	}
+	return id.String(), nil
 }
