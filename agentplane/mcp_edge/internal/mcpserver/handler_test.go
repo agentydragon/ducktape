@@ -240,7 +240,7 @@ func receiptState(t *testing.T, result *mcp.CallToolResult) pb.ActionState {
 	if result.IsError {
 		t.Fatalf("answer = %q, want a receipt", text(t, result))
 	}
-	receipt, _ := waitReply(t, result)
+	receipt := waitReply(t, result)
 	return receipt.GetState()
 }
 
