@@ -69,7 +69,6 @@ from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.situs import UNTAXED, flat_parcel, property_tax
 from finance.augur.sim.world import World
 
-QUANTUM = Decimal("0.01")
 OWNER = AgentId("owner")
 TENANT = AgentId("tenant")
 AGENCY = AgentId("property_management_agency")
@@ -339,7 +338,9 @@ def mortgage_balance_and_interest_after_payments(
     balance = float(principal)
     interest_paid = 0.0
     payment = float(
-        mortgage_monthly_payment(Decimal(str(principal)), annual_interest_rate, term_months, currency_quantum=QUANTUM)
+        mortgage_monthly_payment(
+            Decimal(str(principal)), annual_interest_rate, term_months, currency_quantum=USD.quantum
+        )
     )
     for _ in range(payment_count):
         interest = balance * float(annual_interest_rate) / 12
@@ -458,7 +459,7 @@ def sale_situation(
                 schedule=Recurring(start_month=12, end_month=23),
                 payer=EMPLOYER,
                 payee=OWNER,
-                amount=USD.quanta(round_currency_amount(Decimal(year2_wage) / Decimal(12), quantum=QUANTUM)),
+                amount=USD.quanta(round_currency_amount(Decimal(year2_wage) / Decimal(12), quantum=USD.quantum)),
                 income=ORDINARY_INCOME,
             )
         )

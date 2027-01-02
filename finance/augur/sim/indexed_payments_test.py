@@ -12,7 +12,6 @@ from finance.augur.policy.funding import ClaimPayer
 from finance.augur.sim.books import AccountRef, Book
 from finance.augur.sim.claims import ObligationType
 from finance.augur.sim.external_series import ExternalSeriesContext, compile_series
-from finance.augur.sim.fixed_point import currency_amount_to_quanta
 from finance.augur.sim.ids import CHECKING, AgentId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import IndexedAmount, MarketPath, Series
@@ -20,12 +19,12 @@ from finance.augur.sim.money import USD
 from finance.augur.sim.results import Paid, Rollout
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.session import ActionSession
+from finance.augur.sim.testing.accounts import account
 from finance.augur.sim.testing.bills import biller
 from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.world import World
 
 RENT = RentKey(location_id=LocationId("san_francisco_ca"))
-QUANTUM = Decimal("0.01")
 
 
 def _series(levels: list[list[float]], *, horizon_months: int) -> tuple[Series, ...]:
@@ -39,16 +38,11 @@ def _series(levels: list[list[float]], *, horizon_months: int) -> tuple[Series, 
 
 def _indexed(base_amount: Decimal, *, base_month_index: int, adjustment_period_months: int) -> IndexedAmount:
     return IndexedAmount(
-        base_amount=int(currency_amount_to_quanta(base_amount, quantum=QUANTUM)),
+        base_amount=USD.quanta(base_amount),
         series_id=RENT.wire_id,
         base_month_index=base_month_index,
         adjustment_period_months=adjustment_period_months,
     )
-
-
-def _account(agent_id: AgentId, balance: Decimal) -> tuple[AccountRef, int]:
-    """An account and its opening balance."""
-    return AccountRef(agent_id=agent_id, account_id=CHECKING), int(currency_amount_to_quanta(balance, quantum=QUANTUM))
 
 
 def _compose(
@@ -97,7 +91,7 @@ def _compose(
 
 def _rent_worlds(amount: IndexedAmount, levels: list[list[float]], *, horizon_months: int) -> dict[int, World]:
     series = _series(levels, horizon_months=horizon_months)
-    accounts = (_account(AgentId("alice"), Decimal(20_000)), _account(AgentId("landlord"), Decimal(0)))
+    accounts = (account(AgentId("alice"), Decimal(20_000)), account(AgentId("landlord"), Decimal(0)))
     return {
         rollout_id: _compose(
             series,
@@ -178,7 +172,7 @@ def test_series_indexed_recurring_transfer_uses_same_amount_schedule() -> None:
                 0,
                 rollout_count=1,
                 horizon_months=13,
-                accounts=(_account(AgentId("tenant"), Decimal(20_000)), _account(AgentId("alice"), Decimal(0))),
+                accounts=(account(AgentId("tenant"), Decimal(20_000)), account(AgentId("alice"), Decimal(0))),
                 tenant_rent=amount,
             )
         }
@@ -204,9 +198,9 @@ def test_half_quantum_indexing_funds_same_month_claim_without_losing_cash() -> N
                 rollout_count=1,
                 horizon_months=3,
                 accounts=(
-                    _account(AgentId("alice"), Decimal(0)),
-                    _account(AgentId("landlord"), Decimal(0)),
-                    _account(AgentId("tenant"), Decimal(1)),
+                    account(AgentId("alice"), Decimal(0)),
+                    account(AgentId("landlord"), Decimal(0)),
+                    account(AgentId("tenant"), Decimal(1)),
                 ),
                 owed_rent=amount,
                 tenant_rent=amount,

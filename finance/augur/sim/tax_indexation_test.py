@@ -7,7 +7,6 @@ import pytest
 import pytest_bazel
 
 from finance.augur.sim import tax
-from finance.augur.sim.fixed_point import currency_amount_to_quanta
 from finance.augur.sim.ids import AgentId, JurisdictionId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.jurisdictions import load_jurisdiction
@@ -20,13 +19,12 @@ from finance.augur.sim.tax_profile import TaxProfile, compile_profile
 from finance.augur.sim.tax_year import TaxBook
 from finance.augur.sim.world import World
 
-QUANTUM = Decimal("0.01")
 FILER = AgentId("test_filer")
 FEDERAL, CALIFORNIA = JurisdictionId("federal_us"), JurisdictionId("california")
 
 
 def dollars(amount: Fraction | int) -> int:
-    return int(currency_amount_to_quanta(Decimal(amount.numerator) / amount.denominator, quantum=QUANTUM))
+    return USD.quanta(Decimal(amount.numerator) / amount.denominator)
 
 
 @pytest.fixture

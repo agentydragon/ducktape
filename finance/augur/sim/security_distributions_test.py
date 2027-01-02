@@ -11,13 +11,15 @@ from finance.augur.model.series import LevelSeriesKey, SecurityDistributionKey
 from finance.augur.policy.funding import ClaimPayer
 from finance.augur.sim.books import AccountRef
 from finance.augur.sim.claims import ObligationType
-from finance.augur.sim.fixed_point import currency_amount_to_quanta, quantity_scale_for_asset, quantity_to_quanta
+from finance.augur.sim.fixed_point import quantity_scale_for_asset, quantity_to_quanta
 from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId, JurisdictionId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME, TransferIncomeCategory, income_source_sort_key
 from finance.augur.sim.market_path import MarketPath, Series
+from finance.augur.sim.money import USD
 from finance.augur.sim.results import Finished, Paid, Rollout
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.session import ActionSession
+from finance.augur.sim.testing.accounts import declare_account
 from finance.augur.sim.testing.bills import biller
 from finance.augur.sim.testing.rollouts import tax_by_jurisdiction
 from finance.augur.sim.testing.security_distributions import (
@@ -46,7 +48,6 @@ from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.tax_authority import filer
 from finance.augur.sim.world import World
 
-QUANTUM = Decimal("0.01")
 ALICE = AgentId("alice")
 IRS = AgentId("irs")
 BROKERAGE = AccountId("brokerage")
@@ -77,13 +78,6 @@ def _paths(payout: np.ndarray) -> tuple[Series, ...]:
     return level_series(blocks, rollout_count=1, horizon_months=HORIZON)
 
 
-def _account(world: World, agent_id: AgentId, balance: Decimal) -> None:
-    world.declare_account(
-        account=AccountRef(agent_id=agent_id, account_id=CHECKING),
-        opening_balance=int(currency_amount_to_quanta(balance, quantum=QUANTUM)),
-    )
-
-
 def compose(
     *,
     tax_character: Mapping[TransferIncomeCategory, int] = TREASURY,
@@ -108,8 +102,8 @@ def compose(
         horizon_months=HORIZON,
         income_sources=tuple(sorted({ORDINARY_INCOME, *categories}, key=income_source_sort_key)),
     )
-    _account(world, ALICE, opening_cash)
-    _account(world, IRS, Decimal(0))
+    declare_account(world, ALICE, opening_cash)
+    declare_account(world, IRS, Decimal(0))
     if is_taxed:
         # One single filer paying from checking to the irs agent; the rates, brackets and
         # exemptions come from the deployment's own jurisdiction records.
@@ -124,7 +118,7 @@ def compose(
         purchase_month=-24,
         quantity_scale=scale,
         units=quantity_to_quanta(UNITS, scale=scale),
-        basis=int(currency_amount_to_quanta(UNITS * PRICE, quantum=QUANTUM)),
+        basis=USD.quanta(UNITS * PRICE),
     )
     if distributes:
         world.declare_distribution(
@@ -141,7 +135,7 @@ def compose(
                 obligation_type=ObligationType.CASH_SPEND,
                 from_account=AccountRef(agent_id=ALICE, account_id=CHECKING),
                 to_account=AccountRef(agent_id=IRS, account_id=CHECKING),
-                amount_due=int(currency_amount_to_quanta(bill, quantum=QUANTUM)),
+                amount_due=USD.quanta(bill),
                 schedule=Once(month=0),
             )
         )

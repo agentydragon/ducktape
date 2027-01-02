@@ -19,7 +19,6 @@ import pytest_bazel
 
 from finance.augur.policy.funding import ClaimPayer
 from finance.augur.sim.books import AccountRef
-from finance.augur.sim.fixed_point import currency_amount_to_quanta
 from finance.augur.sim.ids import CHECKING, AgentId, JurisdictionId
 from finance.augur.sim.income import (
     ORDINARY_INCOME,
@@ -30,15 +29,16 @@ from finance.augur.sim.income import (
     income_source_sort_key,
 )
 from finance.augur.sim.market_path import MarketPath
+from finance.augur.sim.money import USD
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.session import ActionSession
+from finance.augur.sim.testing.accounts import declare_account
 from finance.augur.sim.testing.rollouts import book, tax_by_jurisdiction
 from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.tax_authority import filer
 from finance.augur.sim.world import World
 
-QUANTUM = Decimal("0.01")
 PAYER = AgentId("payer")
 IRS = AgentId("irs")
 # Every recipient is a California resident filing federally too.
@@ -79,13 +79,6 @@ class Payment:
     month: int = WAGE_MONTH
 
 
-def _account(world: World, agent_id: AgentId, balance: Decimal) -> None:
-    world.declare_account(
-        account=AccountRef(agent_id=agent_id, account_id=CHECKING),
-        opening_balance=int(currency_amount_to_quanta(balance, quantum=QUANTUM)),
-    )
-
-
 def compose(payments: tuple[Payment, ...]) -> World:
     """Every recipient a California resident with their own tax profile, paid from `payer`."""
 
@@ -102,7 +95,7 @@ def compose(payments: tuple[Payment, ...]) -> World:
         (PAYER, sum((payment.amount for payment in payments), Decimal(0))),
         (IRS, Decimal(0)),
     ):
-        _account(world, agent_id, balance)
+        declare_account(world, agent_id, balance)
     for recipient in recipients:
         world.track(filer(recipient, FILED_IN, authority=IRS))
     for index, payment in enumerate(payments):
@@ -111,7 +104,7 @@ def compose(payments: tuple[Payment, ...]) -> World:
             cause_id=f"payment-{index}",
             from_account=AccountRef(agent_id=PAYER, account_id=CHECKING),
             to_account=AccountRef(agent_id=payment.to_agent_id, account_id=CHECKING),
-            amount=int(currency_amount_to_quanta(payment.amount, quantum=QUANTUM)),
+            amount=USD.quanta(payment.amount),
             income_category=payment.source,
             deduction_category=None,
         )
