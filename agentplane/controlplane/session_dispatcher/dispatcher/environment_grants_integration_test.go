@@ -22,7 +22,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
