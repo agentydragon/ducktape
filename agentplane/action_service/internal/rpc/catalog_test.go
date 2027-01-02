@@ -204,12 +204,16 @@ func TestNativeActionServiceServesTheCatalogReads(t *testing.T) {
 		request *action_servicepb.GetActionRequest
 		code    codes.Code
 	}{
+		"missing group":     {&action_servicepb.GetActionRequest{ActionKey: "test-read"}, codes.InvalidArgument},
+		"missing Action":    {&action_servicepb.GetActionRequest{GroupKey: "test-mcp"}, codes.InvalidArgument},
 		"unknown Action":    {&action_servicepb.GetActionRequest{GroupKey: "test-mcp", ActionKey: "test-unknown"}, codes.NotFound},
 		"unavailable group": {&action_servicepb.GetActionRequest{GroupKey: "test-offline", ActionKey: "test-read"}, codes.Unavailable},
 	} {
 		_, err := s.client.GetAction(as(t, callerCertificate), tc.request)
 		wantCode(t, name, err, tc.code)
 	}
+	_, err = s.client.GetExecutionProfile(as(t, callerCertificate), &action_servicepb.GetExecutionProfileRequest{})
+	wantCode(t, "missing profile ID", err, codes.InvalidArgument)
 }
 
 type groupStream = grpc.ServerStreamingClient[action_servicepb.WatchActionGroupsResponse]

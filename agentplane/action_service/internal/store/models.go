@@ -8,9 +8,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // ServiceAccount is comparable so ownership checks use namespace/name values, not protobuf pointer identity.
@@ -430,10 +432,7 @@ func unknownOutcomeError(reason action_servicepb.ExecutionErrorKind) []byte {
 	return document
 }
 
-var (
-	keyPattern        = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
-	actionNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
-)
+var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 // invalid is ErrInvalid with the bound or pattern a value breaks.
 func invalid(format string, args ...any) error {
@@ -455,16 +454,13 @@ func validateServiceAccount(a ServiceAccount) error {
 	return nil
 }
 
-// Validate checks the group is a lowercase key and the Action name is an ASCII identifier, each 1 to 200 characters.
+func (a ActionIdentity) proto() *action_servicepb.ActionIdentity {
+	return &action_servicepb.ActionIdentity{Group: a.Group, Name: a.Name}
+}
+
 func (a ActionIdentity) Validate() error {
-	if err := validateKey("group", a.Group); err != nil {
-		return err
-	}
-	if err := bounded("name", a.Name, 1, 200); err != nil {
-		return err
-	}
-	if !actionNamePattern.MatchString(a.Name) {
-		return invalid("name must match %s", actionNamePattern)
+	if err := protovalidate.Validate(a.proto()); err != nil {
+		return invalid("%s", err)
 	}
 	return nil
 }
@@ -509,26 +505,24 @@ func isObject(data json.RawMessage) bool {
 }
 
 func (i ActionRequestInput) Validate() error {
-	if err := bounded("idempotency_key", i.IdempotencyKey, 1, 200); err != nil {
-		return err
-	}
-	if err := bounded("title", i.Title, 1, 60); err != nil {
-		return err
-	}
-	if i.Description != nil {
-		if err := bounded("description", *i.Description, 0, 250); err != nil {
-			return err
-		}
-	}
+	// The store accepts raw JSON, so check its shape before marking arguments present
+	// in the proto, without decoding or rewriting the stored JSON values.
 	if !isObject(i.Arguments) {
 		return invalid("arguments must be a JSON object")
 	}
-	if i.ExecutionProfile != nil {
-		if err := validateExecutionProfile(i.ExecutionProfile, true); err != nil {
-			return err
-		}
+	if err := protovalidate.Validate(&action_servicepb.SubmitActionRequestRequest{
+		IdempotencyKey: i.IdempotencyKey,
+		Action:         i.Action.proto(),
+		Arguments:      &structpb.Struct{},
+		Title:          i.Title,
+		Description:    i.Description,
+	}); err != nil {
+		return invalid("%s", err)
 	}
-	return i.Action.Validate()
+	if i.ExecutionProfile != nil {
+		return validateExecutionProfile(i.ExecutionProfile, true)
+	}
+	return nil
 }
 
 func (i DecisionInput) Validate() error {

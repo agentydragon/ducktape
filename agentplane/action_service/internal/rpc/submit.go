@@ -161,9 +161,6 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 // submission reads a submission's envelope, and its arguments as jsonschema.UnmarshalJSON decodes them, which is how
 // the input schema and the policies read them.
 func submission(request *action_servicepb.SubmitActionRequestRequest) (store.ActionRequestInput, map[string]any, error) {
-	if request.GetArguments() == nil {
-		return store.ActionRequestInput{}, nil, invalidRequest("arguments are required: {} for an Action without arguments")
-	}
 	document, err := protojson.Marshal(request.GetArguments())
 	if err != nil {
 		return store.ActionRequestInput{}, nil, invalidRequest("arguments are not JSON: %v", err)
@@ -173,14 +170,11 @@ func submission(request *action_servicepb.SubmitActionRequestRequest) (store.Act
 		Action:         store.ActionIdentity{Group: request.GetAction().GetGroup(), Name: request.GetAction().GetName()},
 		Arguments:      document, Title: request.GetTitle(), Description: request.Description,
 	}
-	if err := input.Validate(); err != nil {
-		return store.ActionRequestInput{}, nil, err
-	}
 	arguments, err := jsonschema.UnmarshalJSON(bytes.NewReader(document))
 	if err != nil {
 		return store.ActionRequestInput{}, nil, invalidRequest("arguments are not JSON: %v", err)
 	}
-	// Validate held them to a JSON object.
+	// ProtoJSON for a Struct is an object.
 	return input, arguments.(map[string]any), nil
 }
 
