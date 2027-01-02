@@ -4,4 +4,4 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/github-graphql-rate-exporter
     newTag: devel-20270102091830-2df2bfc # {"$imagepolicy": "flux-system:github-graphql-rate-exporter:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/rendered-branch-lag-exporter
-    newTag: devel-20270102090503-5fcf717 # {"$imagepolicy": "flux-system:rendered-branch-lag-exporter:tag"}
+    newTag: devel-20270102091836-2df2bfc # {"$imagepolicy": "flux-system:rendered-branch-lag-exporter:tag"}
