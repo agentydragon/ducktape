@@ -1,4 +1,4 @@
-# Kubernetes access and temporary grants
+# Kubernetes access
 
 For cluster reads from MCP, use `environments__ListEnvironments` and `environments__GetEnvironment`
 to find a running Environment bound to your Identity. Visibility alone does not grant execution.
@@ -17,7 +17,7 @@ Kubernetes accounts namespace, not the ServiceAccount your Pod runs as), and giv
 `kubectl` command. The proxy impersonates that account; the placeholder itself is inert.
 
 For example, use `kubectl --server <host> --token <placeholder> auth whoami` to confirm which account
-a command acts as. It is not your Identity: see the grant section below.
+a command acts as. It is not your Identity: see [Use another Kubernetes account](#use-another-kubernetes-account).
 
 ## Check standing access
 
@@ -35,7 +35,7 @@ task calls for one. A preset or selectable grant catalog does not prove current 
 
 For user-authorized work, use standing access when it safely suffices. Otherwise check an
 appropriate auto-approved Action before submitting an Action requiring manual approval. When the
-task needs a missing verb repeatedly, request a temporary binding to another Kubernetes account
+task needs a missing verb repeatedly, request a temporary grant of another Kubernetes account
 (below) instead of one approval per call.
 
 ## Kubernetes admin Actions
@@ -52,55 +52,17 @@ migration check, prefer a read-only query in the named database Pod over an admi
 mutation. Do not read or print secrets as a diagnostic shortcut, impersonate the operator, or use
 another account's credentials after a refusal.
 
-## Request a temporary PolicyBinding
+## Use another Kubernetes account
 
-When authorized work needs an additional PolicySet, ask for the narrowest existing set and the
-shortest useful duration. Ask in plain terms, then submit the grant once the operator agrees or
-the task plainly requires it. Do not retry a denied grant under another key or name.
-
-Use the Identity and policy namespace from `agentplane egress rules`.
-`kubectl auth whoami` identifies the impersonated account. PolicyService
+Request the account's use PolicySet through `/actions/grants.md`. The grant names your Identity,
+not the Kubernetes account: PolicyService
 [requires an Identity subject](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy/SPEC.md#grants)
-even for a PolicySet granting use of that account. Find existing sets with `policy__ListPolicySetNames`
-and read one with `policy__GetPolicySet`. Call them directly: they run as your Identity. From a shell, use
-`agentplane rpc policy ListPolicySetNames '{}'` and `agentplane rpc policy GetPolicySet '{"name":"NAME"}'`.
+even for a set granting use of that account.
 
-Apply the binding with `kubernetes_admin` `resources_create_or_update`, using its discovered
-argument schema. Identity, `PolicySet` and `PolicyBinding` are PolicyService records that Kubernetes
-declares through the Agentplane Crossplane provider (`cluster/providers/agentplane`), so the whole
-grant sits under `spec.forProvider`. The manifest is the complete desired state:
+An account-use set grants the account's entire profile. Choose the narrowest one covering the
+missing verb. Only GitOps changes native roles. If no account fits, use a one-off `kubernetes_admin`
+Action or report the recurring gap.
 
-```yaml
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicyBinding
-metadata:
-  name: <your-identity-name>-<purpose>
-  namespace: <policy-namespace>
-spec:
-  forProvider:
-    subject:
-      identity:
-        name: <your-identity-name>
-    policySetRefs: [{ name: <existing-policyset> }]
-    expiresAt: "<UTC-RFC3339-instant>"
-```
-
-An account-use set grants the account's entire profile. Choose the narrowest
-one covering the missing verb. Only GitOps changes native roles. If no account
-fits, use a one-off `kubernetes_admin` Action or report the recurring gap.
-Use the new placeholder only for commands needing that account. Keep the preset
-account for other work.
-
-Use a binding name distinct from your standing binding: replacing that binding would replace its
-existing grants. State the requested set and duration in the Action title; durations are usually
-under a few hours.
-
-Keep `subject`, `policySetRefs` and `expiresAt` under `spec.forProvider`.
-Flat fields under `spec` cannot grant access.
-
-Approval is not a live grant. After execution succeeds, confirm effective access with
-`agentplane rpc actions GetActionPolicy '{}'`, `agentplane egress rules`, or the exact `kubectl auth can-i` check.
-For egress, use the rules output to make a harmless request through your own proxy before
-depending on the grant. Policy changes can take a moment to reach the proxy. An operator can
-inspect missing or invalid sets in the app's Policies view. The Policy Controller deletes the
-binding at `expiresAt`; if the task finishes sooner, revoke only that temporary binding.
+Once the grant runs, `agentplane egress rules` lists the new account's credential and placeholder.
+Use that placeholder only for commands needing the account, confirm it with
+`kubectl --server <host> --token <placeholder> auth can-i`, and keep the preset account for other work.

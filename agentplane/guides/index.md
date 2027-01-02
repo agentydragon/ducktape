@@ -9,7 +9,8 @@ Live APIs describe current operations, permissions and deployment settings.
   - `/actions/action_lifecycle.md` — submit and follow an Action.
   - `/actions/recovery.md` — recover a submitted Action after a timeout or lost reply.
   - `/actions/session_delegation.md` — delegate work and read Session history.
-  - `/actions/kubernetes.md` — check Kubernetes access and request grants.
+  - `/actions/kubernetes.md` — check Kubernetes access.
+  - `/actions/grants.md` — request a temporary PolicySet grant.
 - `/egress/index.md` — network access.
   - `/egress/credentials.md` — present credentials and diagnose refusals.
 - `/notifications/index.md` — subscriptions and inboxes.
