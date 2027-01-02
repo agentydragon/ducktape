@@ -357,6 +357,37 @@ subjects:
     name: controlplane
     namespace: agentplane-staging
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agentplane-staging-controlplane-controller-placement
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - persistentvolumes
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+    verbs:
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agentplane-staging-controlplane-controller-placement
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agentplane-staging-controlplane-controller-placement
+subjects:
+  - kind: ServiceAccount
+    name: controlplane
+    namespace: agentplane-staging
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -676,6 +707,7 @@ data:
     quiesce_timeout: 30s
     pod_setup_config_map: environment-pod-setup
     vm_setup_config_map: environment-vm-setup
+    pod_node_selector_allowlist: {}
 immutable: false
 ---
 apiVersion: v1
