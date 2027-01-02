@@ -2,6 +2,37 @@
 
 See the [December 20–23 staging investigation](thread_orchestration_audit.md) for the first case review.
 
+## 2027-01-02 · Open: an audit-only task in standing instructions blocked later code work
+
+**Observed.** At 10:09 UTC an orchestrating agent created
+[worker Session `84661381-1fa6-4dd7-83a5-c0ec20d99ddd`](https://agentplane-staging.allegedly.works/#/sessions/84661381-1fa6-4dd7-83a5-c0ec20d99ddd)
+to audit agent prompts. It put the task, beginning “Your task: audit only, no PR and no code
+changes”, into the Session's standing `instructions`, ahead of its project rules block. The
+audit arrived at 10:20. At 11:00 the orchestrator sent a code task as user input, saying “this
+one is a code change, so the audit-only rule no longer applies”. At 11:02 the worker answered
+“I can't take over #30346 from this audit-only Session”, made no edits and cancelled its PR
+watch. The orchestrator missed the refusal, and the operator merged #30346 at 11:42 without
+the two requested review changes. Between 11:56 and 11:58 the orchestrator sent three more code
+tasks, the operator's picks from the audit. The worker refused each one, though it still added
+useful verification notes. The operator noticed at 12:10.
+
+**Why.** The worker ranked its standing instructions above a later user message, as intended.
+The restriction was meant for the first task only, but it sat where only a relaunch can change
+it. This is a second case of [the launch review below](#2026-12-23--open-review-what-workers-receive-at-launch):
+a task constraint in developer text that a later user message could not correct. The
+[delegation guide](../../action_service/docs/agents/session_delegation.md) already keeps
+standing `additional_instructions` separate from the first task, sent as input. The
+orchestrator did not follow it. The same standing text also told the worker to open PRs, so it
+contradicted itself.
+
+**Fix.** The orchestrator moved the code tasks to write-capable workers. From now on, standing
+instructions hold only the worker's role and project rules. Each task, including any read-only
+scope, goes in as input.
+
+**Operator's words (12:10 UTC).** “record in our feedback this as one other case where you
+apparently made the session be read only and now you're trying to use it to also write and
+it's refusing”
+
 ## 2027-01-01 · Open: Session status notices flooded a worker, then an instruction silenced its inbox
 
 **Observed.** At 14:59 UTC an orchestrating agent sent
@@ -130,6 +161,8 @@ Record the launch path and harness. Check which role carried the task, whether a
 operator correction worked, and which notification instructions reached the worker.
 Distinguish missing guidance from guidance the worker received but didn't follow. Report
 patterns without publishing private prompts.
+
+Second case: [2027-01-02](#2027-01-02--open-an-audit-only-task-in-standing-instructions-blocked-later-code-work).
 
 Depending on the findings, consider reminding orchestrators what presets supply, making
 important defaults harder to drop accidentally, or changing the role of the initial task.
