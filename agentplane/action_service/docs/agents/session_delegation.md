@@ -66,6 +66,31 @@ Explicit resume is available only when the receiving backend allows the authenti
 caller under the target's current policy; it grants no authority to another caller or a new
 Environment. Automatic wake-on-send remains a separate backend policy.
 
+## Launch a chat-only Sampler Session
+
+Use a chat-only Session for work that does not need a fixed executor. You can skip Environment
+discovery and readiness checks. For a native harness or a Sampler Session that needs a fixed
+executor, working directory, or setup script, follow the Environment-backed recipe below.
+
+Choose a fresh UUID for `sessionId` and keep it for follow-up. Use the execution Identity's UID
+(even when creating as yourself) and a configured central model for that Identity. The caller
+needs Session `create` on that Identity. Run the RPC with those values substituted:
+
+```bash
+agentplane rpc sessions CreateSession '{
+  "sessionId": "<fresh Session UUID>",
+  "identityUid": "<execution Identity UID>",
+  "spec": {
+    "placement": { "centralSamplerV1": {} },
+    "model": "<configured central model>"
+  }
+}'
+```
+
+Keep `centralSamplerV1` empty and omit both `cwd` and `setupScript`.
+Creation does not start a turn. Send the task separately with `agentplane rpc sessions SubmitInput`,
+using the same Session ID and a fresh command UUID, as in the [CLI recipe](#cli-equivalent).
+
 ## Need a new Environment?
 
 Call `environments/CreateEnvironment` directly if your create grant covers the requested Pod Environment. Otherwise request named approval. Supply:
@@ -369,14 +394,15 @@ when interpreting partial reads.
 
 ## CLI equivalent
 
-From a shell, call the same RPCs as yourself with `agentplane rpc`, using the same JSON inputs as the
-MCP recipe. `agentplane rpc SERVICE METHOD` prints a method's request fields:
+From a shell, call the same RPCs as yourself with `agentplane rpc`.
+`agentplane rpc SERVICE METHOD` prints a method's request fields:
 
 ```sh
 agentplane rpc sessions CreateSession @create-session.json
 ```
 
-Put the substituted `sessions__CreateSession` input in `create-session.json` first. Then call
+Put the substituted `CreateSession` input from the [chat-only](#launch-a-chat-only-sampler-session)
+or [Environment-backed](#mcp-call-recipe) recipe in `create-session.json` first. Then call
 `sessions SubmitInput`, `sessions GetDispatch`, `sessions GetSession`, `history GetSessionSummary`,
 `history ListSessionTurns` and `history ReadSessionEvents` the same way, with their recipe inputs.
 Retain the Session and command IDs. Use `agentplane rpc sessions` to list unary Dispatcher methods.
