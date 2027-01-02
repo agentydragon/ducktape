@@ -2531,7 +2531,6 @@ flowchart LR
     SESSION_IDENTITY_ENFORCEMENT[Blocked: enforce identity in shared Environments]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: services accept a Sampler Session without an Environment]
     NO_ENVIRONMENT_SESSION_STATUS[Decision: report that a Session needs no Environment]
-    CODE_MODE_SESSION_ID[Unscheduled: Session ID in Code Mode JavaScript]
     SESSION_LIFETIME_IMPLEMENTATION[Blocked: implement reviewed Session and inbox lifetimes]
     CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions and inbox for Sampler Sessions without an Environment]
     DELIVERY_DESTINATION_AUTHORITY_DESIGN[Decision: send authority and internal fencing]
@@ -2720,14 +2719,6 @@ replacement. Cover absent, shared, changed and deleted targets and retained
 History. Preserve accepted mail and prevent grant expansion. Align cross-principal
 policy with Identity, attachment and lifetime reviews. Keep History read policy
 on operator hold. Same-principal work can proceed.
-
-### `CODE_MODE_SESSION_ID` — give Code Mode JavaScript the Session ID
-
-**Unscheduled.** Agents are told to work under `workspace/<Session ID>` in a shared Environment, and Code Mode
-JavaScript has no global for the Session ID. Rai, 2027-01-02 07:17 UTC: "And we can also give agents the session
-ID in code mode JS somewhere".
-
-**Exit:** a Code Mode cell reads its own Session ID.
 
 ### `SESSION_ENVIRONMENT_SETUP_DESIGN` — choose where setup belongs
 
