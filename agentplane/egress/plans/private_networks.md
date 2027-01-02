@@ -44,7 +44,8 @@ Chosen 2027-01-01 over in-cluster Service targets, keeping the flag, and droppin
   (`cluster/providers/agentplane/apis/v1alpha1/policy_{grant,rule}_types.go`).
 - They resolve to ClusterIPs in the Service network: Talos' default `10.96.0.0/12`, which the repo
   never sets. Declare it once in cdk8s. Before step 2, confirm it with the `kubernetes` Service's
-  ClusterIP, and resolve each of the 13 hosts from a build Sandbox. A headless Service would resolve
+  ClusterIP, and resolve each of the 13 hosts from a running Environment bound to your Identity
+  with `processes__StartProcess`. A headless Service would resolve
   into the Pod network (`10.244.0.0/16`) instead.
 - Test fixtures set the flag too: `agentplane/system_tests/deployment/fixture_chart.py` and the
   `egress_platform` scenario.

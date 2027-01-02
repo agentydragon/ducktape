@@ -357,28 +357,6 @@ py_library(
 )
 
 py_library(
-    name = "egress_native",
-    srcs = ["egress_native.py"],
-    deps = [
-        ":egress_platform",
-        "//agentplane/action_service/api:action_service_pb2",
-        "//agentplane/controlplane/environments/api:environment_service_pb2",
-        "//agentplane/policy/api:policy_service_pb2",
-        "//agentplane/proto:identity_pb2",
-        "//agentplane/system_tests/deployment:svid_box",
-        "//agentplane/system_tests/driver:action_cli",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:identity",
-        "//agentplane/system_tests/driver:policy_objects",
-        "//agentplane/system_tests/driver:policy_service",
-        "//agentplane/system_tests/driver:workload_registrations",
-        "//cluster/cdk8s/agentplane:namespaces",
-        "@pypi//more_itertools",
-        "@pypi//protobuf",
-    ],
-)
-
-py_library(
     name = "egress_platform",
     srcs = ["egress_platform.py"],
     deps = [

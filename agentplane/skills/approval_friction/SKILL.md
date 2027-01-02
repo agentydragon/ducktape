@@ -28,9 +28,9 @@ Read these docs rather than relying on summaries; the constraints in them decide
   how agents request an expiring binding.
 - [Egress credentials](../../egress/docs/agents/credentials.md) and the
   [egress README](../../egress/README.md): credential routes.
-- [Sandbox Actions](../../action_service/sandbox/README.md) and
-  [session delegation](../../action_service/session_delegation/README.md): existing wrapper-Action
-  mechanisms.
+- [Environment and process tools](../../mcp_edge/README.md#service-tools): direct commands under
+  the Connection Identity. Check the Environment binding before proposing an approval rule.
+- [Session delegation](../../action_service/session_delegation/README.md): delegated Actions.
 - [Agent RBAC](../../../cluster/docs/agent_rbac.md) § Kubernetes accounts: how `kubectl` access works.
   The proxy impersonates an account named by a `k8s-account-<name>` use set, so binding another
   account's use set (optionally with `expiresAt`) adds that account's roles.

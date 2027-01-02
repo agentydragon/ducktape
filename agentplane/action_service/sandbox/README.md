@@ -1,5 +1,11 @@
 # Sandbox Actions: exec targets for an Identity
 
+For new work, use [Environment and process tools](../../mcp_edge/README.md#service-tools).
+For builds, choose a running Environment with the required toolchain, workspace Volume and
+repository and BuildBuddy grants. Check them before starting a checkout. Use the repository's
+remote build workflow where available. If no suitable Environment is bound to your Identity,
+ask the operator for one. The legacy build template has no drop-in replacement.
+
 An Action group that creates a box and runs bounded commands in it. A box is created for the
 reviewed Identity effective caller on the request, whether the actor is an agent in a Session Sandbox
 or an external Connection. An actor's platform ServiceAccount authenticates the service call; it does

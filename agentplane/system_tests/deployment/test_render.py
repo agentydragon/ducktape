@@ -571,33 +571,6 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     services = json.loads(runtime_env[exposed_services.RPC_SERVICES_ENV])["services"]
     assert _host_port(one(entry["url"] for entry in services if entry["name"] == "egress_rules")) == pod_listener
     assert "AGENTPLANE_EGRESS_GRPC_CREDENTIAL" not in runtime_env
-    for name in ("sandbox", "sandbox-build"):
-        pod_template = find_resource(docs, "PodTemplate", name)
-        command_pod = pod_template["template"]["spec"]
-        assert command_pod["automountServiceAccountToken"] is False
-        assert not command_pod.get("initContainers")
-        workload = command_pod["containers"][0]
-        sidecar = one(c for c in command_pod["containers"] if c["name"] == "egress-sidecar")
-        projected_volumes = {v["name"] for v in command_pod["volumes"] if "projected" in v}
-        assert not projected_volumes
-        settings_volume = one(v for v in command_pod["volumes"] if v["name"] == "egress-sidecar-settings")
-        assert settings_volume["name"] in {mount["name"] for mount in sidecar["volumeMounts"]}
-        settings = config_map_yaml(docs, settings_volume["configMap"]["name"], "settings.yaml")
-        transport = settings["proxy"]["transport"]
-        # The Action Service mounts the box's SVID there (agentplane/action_service/sandbox/inventory.go).
-        assert transport["auth"] == {
-            "cert_file": "/run/agentplane/workload-svid/tls.crt",
-            "key_file": "/run/agentplane/workload-svid/tls.key",
-        }
-        assert "tls_connect" in settings["platform_routes"]["routes"]["egress-rules"]["transport"]
-        assert not any(
-            source.get("serviceAccountToken", {}).get("audience") == "agentplane-egress"
-            for volume in command_pod["volumes"]
-            if "projected" in volume
-            for source in volume["projected"]["sources"]
-        )
-        assert {"http_proxy", "https_proxy"} <= {entry["name"].lower() for entry in workload["env"]}
-        assert all("secret" not in v for v in command_pod["volumes"])
     # The stack mints operator tokens with the key the App pins.
     assert fixture.operator_tokens is not None
     app_oidc = mounted_settings.app(docs)["oidc"]

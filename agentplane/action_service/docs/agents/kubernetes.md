@@ -1,5 +1,15 @@
 # Kubernetes access and temporary grants
 
+For cluster reads from MCP, use `environments__ListEnvironments` and `environments__GetEnvironment`
+to find a running Environment bound to your Identity. Visibility alone does not grant execution.
+If you have a launch grant and the required Volumes, you can use `environments__CreateEnvironment`.
+Otherwise ask the operator for a suitable Environment.
+
+Pass its UID to `processes__GetExecutor` to check the shell and limits. Run the commands below with
+`processes__StartProcess`. Follow long commands with `processes__ReadProcess` using the process ID
+and next byte offset. Check the exit code; a successful start alone does not mean the command worked.
+Never repeat a start after a lost reply.
+
 Run `agentplane egress rules` and read the Kubernetes credential description. It names the
 API server, names the explicit ServiceAccount the credential acts as (a preset account in the
 Kubernetes accounts namespace, not the ServiceAccount your Pod runs as), and gives the invocation
