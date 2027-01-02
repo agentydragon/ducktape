@@ -197,7 +197,7 @@ spec:
       type: postgres
       user: grafana
     plugins:
-      preinstall: grafana-clock-panel,grafana-clickhouse-datasource@4.20.0
+      preinstall: grafana-clock-panel,grafana-clickhouse-datasource@4.26.0
     security:
       admin_password: ${GF_SECURITY_ADMIN_PASSWORD}
       admin_user: ${GF_SECURITY_ADMIN_USER}
@@ -237,7 +237,7 @@ spec:
                       key: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
                       name: grafana-oidc-config
               name: grafana
-  version: docker.io/grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
+  version: docker.io/grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
