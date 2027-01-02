@@ -211,15 +211,16 @@ only when its `state` is `RESUME_ELIGIBILITY_STATE_AVAILABLE`; copy its fresh `r
 call `environments__ResumeEnvironment` with the same `environment_uid` or run
 `agentplane environments resume UID --resume-token TOKEN`. The service rechecks the effective caller's
 current policy and the complete target. `RESUME_OUTCOME_REQUESTED` means the desired running state
-was accepted, not that the environment is ready. Refresh the same target with `environments__GetEnvironment`
-and continue only when `readiness.state` is `READINESS_STATE_READY`. `environments__GetEnvironment` returns the
-current snapshot immediately and has no wait fields or implicit resume. If permission is denied or
-the target remains unready, stop and ask the operator.
+was accepted, not that the Environment is ready. Use `environment_wait__wait_for_ready` with the same
+`environment_uid` and a positive `wait_seconds`, or run `agentplane environments wait UID --timeout SECONDS`.
+Continue only when the tool returns `outcome: ready` or the CLI wait succeeds. The wait observes
+readiness as the caller and does not resume the Environment. `environments__GetEnvironment` still
+returns the current snapshot immediately if you only need a check.
 
-With an Environment suspend grant, stop an Environment you no longer need with
-`environments__SuspendEnvironment`. Sessions running in it stop with it, including yours if you run
-there. With an Environment configure grant, change whether a message resumes it with
-`environments__SetEnvironmentWakeOnSend` or when it suspends itself with
+With an Environment suspend grant, request a stop with `environments__SuspendEnvironment`.
+Check the operating mode with `environments__GetEnvironment` to confirm it has stopped. Sessions
+running in it stop with it, including yours if you run there. With an Environment configure grant,
+change whether a message resumes it with `environments__SetEnvironmentWakeOnSend` or when it suspends itself with
 `environments__SetEnvironmentIdleSuspend`.
 
 ## MCP call recipe
@@ -251,19 +252,21 @@ will run the Action:
 ```
 
 Use that input with `environments__ResumeEnvironment`. `RESUME_OUTCOME_REQUESTED` means the backend accepted
-the desired running-state update; it does not prove readiness or prior command delivery. Read the current
-snapshot again before creating a Session or submitting input:
+the desired running-state update; it does not prove readiness or prior command delivery. Call
+`environment_wait__wait_for_ready` before creating a Session or submitting input:
 
 ```json
 {
-  "environment_uid": "<uid from discovery>"
+  "environment_uid": "<uid from discovery>",
+  "wait_seconds": 10
 }
 ```
 
-Pass this input to `environments__GetEnvironment`. If readiness is still not `READY`, stop and reconcile with
-the operator before creating or submitting new work. An uncertain resume reply is not retried;
-refresh the same target and use only a fresh descriptor's token for another explicit request. Never
-replay an earlier input or execution request.
+Choose `wait_seconds` for the current task; the Action caps it at the configured request budget.
+Continue only on `ready`. `not_ready` means the wait ended before readiness, `target_gone` means the
+UID is missing or no longer visible, and `source_error` reports a watch failure. Refresh the descriptor
+after an uncertain resume reply and use only its fresh token for another explicit request. Never replay
+an earlier input or execution request.
 
 Always supply `identity_uid` to `sessions__CreateSession`, including your own UID when creating as
 yourself. Caller authority requires an explicit Session `create` grant even for self, and

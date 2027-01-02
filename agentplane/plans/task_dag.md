@@ -2049,7 +2049,6 @@ flowchart TD
     ENVIRONMENT_AUTODISKFUL[Decision, unscheduled: auto-diskful storage for Environments]
     ENVIRONMENT_ARCHIVE[Unscheduled: a suspended Environment archived to object storage]
     AGENT_RESUME_NOTICE[Unscheduled: tell agents when their Environment was suspended and resumed]
-    ENVIRONMENT_READINESS_WAIT[In flight: bounded CLI and Action/MCP readiness waits]
     AGENT_EXECUTOR_LOSS_NOTICE[Unscheduled: tell agents when executor restarts or kills lose their processes]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central Session execution and Environment lifecycle]
     ENVIRONMENT_QUIESCENCE_DESIGN[Decision: Environment stop, Session settlement and unused-Environment deletion]
@@ -2178,17 +2177,6 @@ to distinguish intentional suspension from a crash. Choose the delivery owner an
 Report mode, duration, incarnation and what survived for memory, processes, terminals and workspace.
 Test retained, lost and unknown state. Coordinate with `RUNNER_BUSY_TRACKING`.
 `ENVIRONMENT_SUSPEND_MODES_DESIGN` gates multi-mode notices only.
-
-### `ENVIRONMENT_READINESS_WAIT` — wait for environment readiness in client adapters
-
-**In flight; the Helper worker, reported by the dispatcher thread 2027-01-02 13:58 UTC (operator's pick, 12:44 UTC:
-"#2").** [#30495](https://github.com/agentydragon/ducktape/pull/30495) merged `agentplane environments wait` and
-the `environment_wait/wait_for_ready` Action over `WatchEnvironment`. They return ready, not ready, target gone or
-source error, and the watch RPC is unchanged. Left: the staging group
-([#30526](https://github.com/agentydragon/ducktape/pull/30526)), then pointers from the resume and suspend
-descriptions and the guides once the direct tool works live.
-
-**Exit:** a Sampler Session calls the direct tool on staging, and the guides point to it.
 
 ### `AGENT_EXECUTOR_LOSS_NOTICE` — tell agents when executor restarts or kills lose their processes
 
