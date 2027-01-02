@@ -74,11 +74,25 @@ func TestContentAndContextShareHashesAndFollowCallerRollback(t *testing.T) {
 	if want := []content.ContentID{instructions, tool, extra}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("LoadContext() = %v, want %v", got, want)
 	}
-	if extends, err := store.ContextExtends(nextRoot, firstRoot); err != nil || !extends {
-		t.Fatalf("ContextExtends(next, first) = %t, %v; want true", extends, err)
+	branch, err := store.AppendContextIDs(protocol.APIStyleResponses, firstRoot, 2, []content.ContentID{instructions})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if extends, err := store.ContextExtends(firstRoot, nextRoot); err != nil || extends {
-		t.Fatalf("ContextExtends(first, next) = %t, %v; want false", extends, err)
+	for _, tc := range []struct {
+		name          string
+		current, base string
+		want          bool
+	}{
+		{"extends", nextRoot, firstRoot, true},
+		{"shorter", firstRoot, nextRoot, false},
+		{"same depth, different branch", nextRoot, branch, false},
+		{"missing base", nextRoot, "missing-context", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if extends, err := store.ContextExtends(tc.current, tc.base); err != nil || extends != tc.want {
+				t.Errorf("ContextExtends() = %t, %v; want %t", extends, err, tc.want)
+			}
+		})
 	}
 	if count, err := store.ContextItemCount(nextRoot); err != nil || count != 3 {
 		t.Fatalf("ContextItemCount(next) = %d, %v; want 3", count, err)
