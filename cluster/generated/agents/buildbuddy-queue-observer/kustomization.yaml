@@ -1,0 +1,6 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - buildbuddy-queue-observer.k8s.yaml
+components:
+  - ../../../k8s/agents/buildbuddy-queue-observer-image-pins

@@ -1,0 +1,45 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-app:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-central-sampler:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-code-mode-supervisor
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-code-mode-supervisor:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-control-plane:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-egress-proxy:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-frontend
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-github-observer:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-mcp-edge:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-runtime-gateway:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-sandbox:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox-build
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-thread-service
+    newTag: unpinned # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools
+    newTag: unpinned # {"$imagepolicy": "flux-system:environment-tools:tag"}
+configurations:
+  - kustomizeconfig
