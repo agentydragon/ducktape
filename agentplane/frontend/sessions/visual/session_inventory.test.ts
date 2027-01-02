@@ -61,7 +61,9 @@ visual("test_session_executor_environments", "both", async (page, capture) => {
   await expect(
     page.getByRole("heading", { name: "Sampler session with recorded executor Environments" })
   ).toBeVisible();
-  const target = page.getByRole("button", { name: /Executor Environments/ }).locator("../../../..");
+  const target = page
+    .locator(".ui-disclosure")
+    .filter({ has: page.getByRole("button", { name: "Executor Environments" }) });
   await expect(target.getByText("Not in inventory", { exact: true })).toBeVisible();
   await expect(target.getByRole("link", { name: "ready-environment" })).toBeVisible();
   await capture({ checkpoint: "full" });
