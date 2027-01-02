@@ -24,8 +24,8 @@ Read these docs rather than relying on summaries; the constraints in them decide
 - [Action Service README](../../action_service/README.md): § Execution profiles (selector matching,
   roll order for new rule fields), § Action catalog (Action groups and executors).
 - [Policy sets ADR](../../docs/adr_policy_sets.md): live semantics, who may write sets.
-- [Agent guide: Kubernetes and temporary grants](../../action_service/docs/agents/kubernetes.md):
-  how agents request an expiring binding.
+- [Agent guide: temporary grants](../../action_service/docs/agents/grants.md): how agents request
+  an expiring binding.
 - [Egress credentials](../../egress/docs/agents/credentials.md) and the
   [egress README](../../egress/README.md): credential routes.
 - [Environment and process tools](../../mcp_edge/README.md#service-tools): direct commands under

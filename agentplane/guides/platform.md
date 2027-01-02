@@ -30,8 +30,8 @@ For Kubernetes, use the credential description in the rules response. It names t
 identifies the explicit ServiceAccount your Identity may use, and gives the
 `kubectl --server <host> --token <placeholder>` invocation. Use that host and placeholder
 for `kubectl auth can-i`; its `--list` view may be incomplete. Check the exact verb,
-resource/subresource, name and namespace. If denied, use an appropriate Action or request the missing
-scope through the Kubernetes and grants workflow in `/actions/kubernetes.md`.
+resource/subresource, name and namespace. If denied, use an appropriate Action or request another
+account's use set through `/actions/grants.md`.
 A refusal is not permission to use another account's credentials.
 
 An Action catalog entry does not establish auto-approval. Inspect current policy constraints and

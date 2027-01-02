@@ -86,7 +86,7 @@ If Git only prints an HTTP status, inspect the response headers with
 
 Report a missing route, credential, or unavailable proxy with the intended operation and scope.
 Use an independently authorized alternative, or request a narrow temporary PolicySet through the
-workflow in `/actions/kubernetes.md`. Bypassing the proxy, disabling certificate verification, and
+workflow in `/actions/grants.md`. Bypassing the proxy, disabling certificate verification, and
 reusing another account's credentials are all futile — egress rules and per-Identity substitution
 are enforced regardless of your client settings. Repeatedly retrying an unchanged denied call does
 not help either.

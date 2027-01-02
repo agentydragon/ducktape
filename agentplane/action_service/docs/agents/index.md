@@ -32,4 +32,5 @@ execution result are authoritative; approval alone is not success.
 - `/actions/session_delegation.md`: Read before choosing an existing environment, opening a child Session, submitting its task, reading results or controlling it.
 - `/actions/action_lifecycle.md`: Read before submitting an Action or following its result.
 - `/actions/recovery.md`: Read after a lost response, timeout, uncertain execution, or before switching to an alternative.
-- `/actions/kubernetes.md`: Read when checking Kubernetes permissions, using admin Actions, or requesting additional PolicySets.
+- `/actions/kubernetes.md`: Read when checking Kubernetes permissions, using admin Actions, or using another Kubernetes account.
+- `/actions/grants.md`: Read before requesting an additional PolicySet.
