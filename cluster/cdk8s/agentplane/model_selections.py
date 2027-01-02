@@ -4,10 +4,8 @@ from dataclasses import dataclass
 
 from model_catalog.catalog import (
     ANTHROPIC_API_ROUTES,
-    ANTIGRAVITY_GEMINI_38_FLASH_HIGH,
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
-    ANTIGRAVITY_OPUS,
     ANTIGRAVITY_SONNET,
     BASALT_ROUTES,
     GPT6_2_ASTRA_RESPONSES,
@@ -38,11 +36,9 @@ class HarnessRoutes:
 # and Gemini routes. Claude uses Anthropic Messages; the central sampler reaches the same upstream
 # through LiteLLM's Responses-to-Messages bridge.
 _AGENTPLANE_ANTIGRAVITY_ROUTES = (
-    ANTIGRAVITY_OPUS,
     ANTIGRAVITY_SONNET,
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
-    ANTIGRAVITY_GEMINI_38_FLASH_HIGH,
 )
 
 

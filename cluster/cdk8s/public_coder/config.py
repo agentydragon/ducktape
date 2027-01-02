@@ -7,8 +7,6 @@ from cluster.cdk8s.public_coder.egress_proxy_url import PROXY_URL as _EGRESS_PRO
 from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
-    ANTIGRAVITY_GPT_OSS_120B_MEDIUM,
-    ANTIGRAVITY_OPUS,
     ANTIGRAVITY_SONNET,
     GEMINI_ROUTES,
     GPT6_1_TERRA_RESPONSES,
@@ -136,10 +134,7 @@ def config(*, litellm_url: str) -> dict:
                             _model_entry(route, context_budget=1_048_576, output_budget=65_536)
                             for route in GEMINI_ROUTES
                         ),
-                        *(
-                            _model_entry(route, context_budget=200_000, output_budget=64_000)
-                            for route in (ANTIGRAVITY_OPUS, ANTIGRAVITY_SONNET)
-                        ),
+                        _model_entry(ANTIGRAVITY_SONNET, context_budget=200_000, output_budget=64_000),
                         *(
                             _model_entry(route, context_budget=1_048_576, output_budget=output_budget)
                             for route, output_budget in (
@@ -147,7 +142,6 @@ def config(*, litellm_url: str) -> dict:
                                 (ANTIGRAVITY_GEMINI_FLASH_LITE, 65_535),
                             )
                         ),
-                        _model_entry(ANTIGRAVITY_GPT_OSS_120B_MEDIUM, context_budget=114_000, output_budget=32_768),
                     ],
                     "request": {"allowPrivateNetwork": True},
                 }
