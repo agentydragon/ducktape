@@ -30,6 +30,7 @@ from agentplane.net.peertls.config import (
 from cluster.cdk8s.agentplane import (
     actions,
     central_sampler,
+    docs as docs_service,
     egress,
     exposed_services,
     github_observer,
@@ -308,6 +309,7 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
         ExposedServiceKey.EXECUTOR: (dispatcher, SESSION_DISPATCHER_URI),
         ExposedServiceKey.SESSIONS: (dispatcher, SESSION_DISPATCHER_URI),
         ExposedServiceKey.HISTORY: (history, HISTORY_SERVICE_URI),
+        ExposedServiceKey.DOCS: (docs_service.grpc_service(namespace), docs_service.URI),
         actions.HISTORY_WAIT_GROUP: (history, HISTORY_SERVICE_URI),
         ExposedServiceKey.THREADS: (threads.service(namespace), THREADS_URI),
         ExposedServiceKey.ACTIONS: (actions.service(namespace), ACTIONS_URI),
@@ -436,6 +438,8 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
         (actions.HISTORY_WAIT_GROUP, {history_service.NAME}),
         # Threads adds the Action Service's egress itself.
         (ExposedServiceKey.THREADS, set()),
+        # Docs adds the Action Service's egress itself.
+        (ExposedServiceKey.DOCS, set()),
         (ExposedServiceKey.ACTIONS, {actions.NAME}),
         # The Action Service reaches PolicyService for its own reads whatever the groups.
         (ExposedServiceKey.POLICY, set()),
