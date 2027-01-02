@@ -206,7 +206,7 @@ spec:
                   name: home-assistant-db-app
             - name: SETUP_PORT
               value: "8124"
-          image: ghcr.io/home-assistant/home-assistant:2026.12.0
+          image: ghcr.io/home-assistant/home-assistant:2026.12.4
           livenessProbe:
             httpGet:
               host: 127.0.0.1
