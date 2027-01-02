@@ -105,9 +105,15 @@ SELECT first_cursor, last_cursor FROM (
             ORDER BY first_cursor, last_cursor;
 
 -- name: FindSessions :many
-SELECT h.id, h.environment_uid FROM session_history h
-WHERE h.environment_uid = sqlc.arg(environment_uid)::text
-AND (sqlc.narg(after_id)::uuid IS NULL OR h.id > sqlc.narg(after_id)::uuid)
+SELECT h.id FROM (
+    SELECT id FROM session_history
+    WHERE environment_uid = sqlc.arg(environment_uid)::text
+    UNION
+    SELECT session_id FROM session_history_summary
+    WHERE executor_environment_uids @> ARRAY[sqlc.arg(environment_uid)::text]
+) matched
+JOIN session_history h ON h.id = matched.id
+WHERE (sqlc.narg(after_id)::uuid IS NULL OR matched.id > sqlc.narg(after_id)::uuid)
 AND (sqlc.arg(unrestricted)::boolean OR
     h.execution_identity_uid = ANY(sqlc.arg(uids)::text[])) ORDER BY h.id LIMIT sqlc.arg(page_size)::int;
 
