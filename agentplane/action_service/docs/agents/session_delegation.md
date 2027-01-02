@@ -127,24 +127,22 @@ returns to its declaration after an update and comes back after a delete. To cha
 
 For MCP, call `tools/list` on the current connection and use the offered tools' current input
 schemas. Direct names use `<group>__<action>`, such as `environments__ListEnvironments`; the server only lists
-direct tools allowed by the current policy. If using generic Action tools, discover identifiers with
-`list_actions`, then request `input_schema` from `get_action` using
-`include_fields:["input_schema"]`. Submit with `request_action` using that schema, and keep its
-Action idempotency key separate from the Session and command UUIDs. If it returns a pending request
-or you requested a receipt, follow that same request with `get_action_result`. Do not guess tool names
-or fields.
+Action-backed direct tools allowed by the current policy. For an explicit Action submission, discover
+identifiers with `actions__ListActionGroups` and read `action.input_schema` with `actions__GetAction`.
+Submit once with `actions__SubmitActionRequest` and keep the Action idempotency key separate from
+the Session and command UUIDs. Follow the returned `action_request.id` with `wait_for_action`.
 
-Use `get_action` to check the Action's `allowed_profiles` in this deployment. Omit the profile
+Use `actions__GetAction` to check the Action's `action.allowed_profile_ids` in this deployment. Omit the profile
 for an unprofiled Action. Call reflected RPCs directly as yourself using Code Mode, MCP Edge or
 `agentplane rpc`. For their Actions, select an offered profile explicitly. Inspect the options
-with `get_execution_profile`, then pass the chosen ID as `request.execution_profile_id` to
-`request_action` (CLI: `agentplane rpc actions SubmitActionRequest @submit.json` with the selected `executionProfileId`). For named approval, use a tool whose live schema accepts the named UID, or the
+with `actions__GetExecutionProfile`, then pass the chosen ID as `execution_profile_id` to
+`actions__SubmitActionRequest` (CLI: `agentplane rpc actions SubmitActionRequest @submit.json` with the selected `executionProfileId`). For named approval, use a tool whose live schema accepts the named UID, or the
 [Action submission RPC](/actions/action_lifecycle.md#submit-once). Under the caller profile
 without a named operator, History checks your Identity even after the Action is approved. Check the
 corresponding rule with MCP `actions__GetActionPolicy` or `agentplane rpc actions GetActionPolicy '{}'`.
 
 An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
-its description. To select another allowed profile, use generic `request_action` with the profile ID.
+its description. To select another allowed profile, use `actions__SubmitActionRequest` with the profile ID.
 
 For shell clients, run `agentplane rpc environments ListEnvironments '{"limit":50}'` or discover an Environment by name with
 `agentplane rpc environments GetEnvironmentByName '{"name":"NAME"}'`. Refresh the selected Environment with
@@ -473,7 +471,8 @@ artifacts before reporting success.
 
 Direct MCP tools normally return the Action's structured result after their bounded wait. If the
 structured response instead contains an Action `request_id` and `state`, that is a lifecycle receipt,
-not the Session result; continue with `get_action_result` for that same request. Generic Action calls
-and CLI workflows likewise need their Action result read after the receipt. For Action lifecycle
+not the Session result. Call `wait_for_action` for the same request and read
+`action_request.execution.result` once it succeeds. CLI workflows likewise need their Action result
+read after the receipt. For Action lifecycle
 details, read `/actions/action_lifecycle.md`; for lost responses and unknown outcomes, read
 `/actions/recovery.md`.

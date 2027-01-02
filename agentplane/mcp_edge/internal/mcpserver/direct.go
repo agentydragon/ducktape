@@ -244,11 +244,11 @@ func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {
 	}
 	description := action.GetDescription()
 	if profileID := action.GetDirectToolProfileId(); profileID != "" {
-		description += "\nThis direct tool uses execution profile " + profileID + ". To request a different allowed profile, use request_action."
+		description += "\nThis direct tool uses execution profile " + profileID + ". To request a different allowed profile, use actions__SubmitActionRequest."
 	}
 	if notEnforced {
 		description += "\n\nWarning: Agentplane does not validate arguments against this tool's input schema. " +
-			action.GetInputSchemaValidation().GetDetail() + " Read the original schema with get_action."
+			action.GetInputSchemaValidation().GetDetail() + " Read the original schema with actions__GetAction."
 	}
 	var annotations *mcp.ToolAnnotations
 	if hints := action.GetAnnotations(); hints != nil {
@@ -264,7 +264,7 @@ func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {
 		Title: group.GetTitle() + ": " + title,
 		Description: description + "\n\nRuns as an Agentplane Action under your policy: a call it does not " +
 			"approve automatically is refused without running, and one still running after " +
-			fmt.Sprintf("%gs answers with a request id to wait on with get_action_result.", t.directWaitSeconds),
+			fmt.Sprintf("%gs answers with a request id to follow with wait_for_action.", t.directWaitSeconds),
 		InputSchema: schema,
 		Annotations: annotations,
 	}
@@ -302,15 +302,16 @@ func (t *tools) callDirect(ctx context.Context, binding *pb.DirectToolBinding, a
 		case codes.InvalidArgument, codes.NotFound, codes.Unauthenticated:
 			return nil, submitError(err)
 		default:
-			return nil, toolError(fmt.Sprintf("Submission outcome unknown. Check get_action_request(idempotency_key=%q) to reconcile. Do not repeat the direct call.", submission.IdempotencyKey))
+			return nil, toolError(fmt.Sprintf("Submission outcome unknown. Check wait_for_action(idempotency_key=%q) to reconcile. Do not repeat the direct call.", submission.IdempotencyKey))
 		}
 	}
 	id := submitted.GetActionRequest().GetId()
 	request, err := t.read(ctx, id, waitOptions{WaitSeconds: t.directWaitSeconds, WaitUntil: "terminal"})
 	if err != nil {
-		return nil, toolError(fmt.Sprintf("Action submitted but wait failed. Call get_action_result(request_id=%q) to recover. Do not repeat the direct call.", id))
+		return nil, toolError(fmt.Sprintf("Action submitted but wait failed. Call wait_for_action(request_id=%q) to recover. Do not repeat the direct call.", id))
 	}
-	return actionresult.Result(request, binding.GetExecutorKind(), t.maxWaitSeconds)
+	hint := fmt.Sprintf(" Call wait_for_action(request_id=%q) to follow this request.", id)
+	return actionresult.Result(request, binding.GetExecutorKind(), hint)
 }
 
 // undecidedResult refuses a call no policy decides, with the core's reasons and how to ask the operator instead.
@@ -322,7 +323,7 @@ func undecidedResult(action actionIdentity, reasons string) (*mcp.CallToolResult
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{
 			Text: "Not run, and nothing was submitted: no policy of yours approves this call automatically (" + reasons +
-				"). To ask the operator instead, call request_action with action " + string(identity) +
+				"). To ask the operator instead, call actions__SubmitActionRequest with action " + string(identity) +
 				", these arguments, a title and a fresh idempotency_key.",
 		}},
 		IsError: true,

@@ -338,7 +338,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if err := r.recordActionReceipt(ctx, intent, receipt); err != nil {
 		return empty, empty, err
 	}
-	result, err := actionresult.Result(receipt, kind, 0)
+	result, err := actionresult.Result(receipt, kind, "")
 	if err != nil {
 		return empty, empty, err
 	}

@@ -77,9 +77,9 @@ func TestDirectCallReturnsRecoveryHandleAfterWrite(t *testing.T) {
 			if len(keys) != 1 {
 				t.Fatalf("got %d submissions, want one", len(keys))
 			}
-			want := fmt.Sprintf("get_action_result(request_id=%q)", testRequestID)
+			want := fmt.Sprintf("wait_for_action(request_id=%q)", testRequestID)
 			if lostReply {
-				want = fmt.Sprintf("get_action_request(idempotency_key=%q)", <-keys)
+				want = fmt.Sprintf("wait_for_action(idempotency_key=%q)", <-keys)
 			}
 			if got := text(t, result); !result.IsError || !strings.Contains(got, want) {
 				t.Errorf("got %q, want recovery with %q", got, want)
@@ -99,8 +99,8 @@ func TestADirectCallAnswersWhenItsActionFinishesOrItsWaitPasses(t *testing.T) {
 	}{
 		{"finished within the wait", []*pb.ActionRequest{running, answeredRequest(t)}, true, "test answer"},
 		{"still running after the wait", []*pb.ActionRequest{running}, false, "Action request " + testRequestID +
-			` was approved and has not finished (running). This is not its result: call get_action_result(request_id="` +
-			testRequestID + `", wait={"wait_seconds": 30}) to keep waiting.`},
+			` was approved and has not finished (running). Call wait_for_action(request_id="` +
+			testRequestID + `") to follow this request.`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex

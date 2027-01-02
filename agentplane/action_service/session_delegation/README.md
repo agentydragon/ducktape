@@ -77,8 +77,8 @@ caller-minted UUIDs. Creation accepts one offered runtime configuration and opti
 task separately with `sessions__SubmitInput`.
 
 Every listed Action supports both execution modes where the deployment offers the corresponding
-profile. Discover profile IDs and descriptions with `list_execution_profiles` and allowed IDs with
-`get_action`. In generic MCP `request_action`, supply `execution_profile_id` beside `action` and
+profile. Discover profile IDs and descriptions with `actions__ListExecutionProfiles` and allowed IDs with
+`actions__GetAction`. In MCP `actions__SubmitActionRequest`, supply `execution_profile_id` beside `action` and
 `arguments`. Auto-approval of a profiled Action requires a policy scoped to that exact profile ID.
 MCP Edge calls reflected methods directly using Connection delegation.
 

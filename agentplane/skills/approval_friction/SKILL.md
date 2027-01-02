@@ -144,7 +144,7 @@ reuse. Where the system's credential or protocol doesn't fit them, say what new 
 ## 4. Proposal fields
 
 - **Rule sketch** in the existing cdk8s style, checked against the Action's live schema
-  (`agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'` or MCP `get_action`, whichever you have), with the correct
+  (`agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'` or MCP `actions__GetAction`, whichever you have), with the correct
   profile selector.
 - **Backtest** over the window: human-path requests covered, approved ones missed. Any **denied** or
   cancelled request that would match blocks the proposal.

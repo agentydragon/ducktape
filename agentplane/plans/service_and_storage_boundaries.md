@@ -831,7 +831,7 @@ and authorization basis distinct. Global discovery grants no right to select a
 profile. Pin selection at admission, match the exact profile, Action and arguments,
 expose no credentials and never fall back after refusal. Keep unprofiled Actions
 working. Compare [direct MCP tools](../action_service/README.md#direct-tools)
-with generic `request_action` when no bound policy decides.
+with `actions__SubmitActionRequest` when no bound policy decides.
 [Backend checks](../action_service/SPEC.md#session-delegation-actions)
 
 ## Identity references and ownership

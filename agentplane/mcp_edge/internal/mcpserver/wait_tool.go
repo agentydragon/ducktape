@@ -111,7 +111,7 @@ func (t *tools) relayWaitMCPResult(ctx context.Context, request *pb.ActionReques
 	if group.GetExecutorKind() != pb.ExecutorKind_EXECUTOR_KIND_MCP {
 		return nil
 	}
-	result, err := actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
+	result, err := actionresult.Result(request, group.GetExecutorKind(), "")
 	if err != nil {
 		t.logger.WarnContext(ctx, "could not relay the Action's MCP result", "request_id", request.GetId(), "error", err)
 		return nil

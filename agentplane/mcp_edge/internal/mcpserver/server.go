@@ -94,9 +94,9 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 	)
 }
 
-const serverInstructions = "Call docs__GetGuide for workflow help. Discover Actions with list_actions, and request the schema with get_action when needed. " +
-	"Submit each operation once and keep its idempotency key. After a lost reply, use get_action_request(idempotency_key=...) with the original key. " +
-	"Use actions__GetActionPolicy for live policy, actions__ListActionRequestEvents for progress, and actions__CancelActionRequest to withdraw an undispatched request. Check the execution result before starting dependent work; a pending receipt is not execution success."
+const serverInstructions = "Call docs__GetGuide for workflow help. Discover Actions with actions__ListActionGroups and read an individual schema with actions__GetAction. " +
+	"Submit each operation once with actions__SubmitActionRequest and keep its idempotency key. Follow the action_request.id with wait_for_action; after a lost submission reply, pass the original idempotency_key instead. " +
+	"Use actions__GetActionPolicy for live policy, actions__ListActionRequestEvents for progress, and actions__CancelActionRequest to withdraw an undispatched request. Check the receipt's execution result before starting dependent work."
 
 func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog *pb.ListActionGroupsResponse) (*mcp.Server, error) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "Agentplane Actions"}, &mcp.ServerOptions{

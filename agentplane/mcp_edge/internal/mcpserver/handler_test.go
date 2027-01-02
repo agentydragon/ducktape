@@ -550,7 +550,7 @@ func TestGRPCResultIsReturnedAsStructuredContent(t *testing.T) {
 	}
 	request := testRequest(pb.ActionState_ACTION_STATE_SUCCEEDED)
 	request.Execution = &pb.Execution{Result: stored}
-	result, err := actionresult.Result(request, pb.ExecutorKind_EXECUTOR_KIND_GRPC, 0)
+	result, err := actionresult.Result(request, pb.ExecutorKind_EXECUTOR_KIND_GRPC, "")
 	if err != nil {
 		t.Fatal(err)
 	}

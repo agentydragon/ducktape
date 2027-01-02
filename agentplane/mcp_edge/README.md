@@ -6,11 +6,12 @@
 For backend calls the edge presents its SVID and delegates the Connection's effective Identity.
 The Action Service owns upstream MCP linkage and CIMD.
 
-For a failed Action or an unknown execution outcome, `get_action_result` and direct Action tools
-return `isError: true` and structured content containing `request_id`, `state`, and the retained
-execution `error` object when present. These are the same error details included in the text
-fallback and caller-authorized Action receipt; clients can inspect them without parsing text.
-An unknown outcome still requires inspecting effects before requesting another execution.
+Use `actions__SubmitActionRequest` to submit with a caller-chosen idempotency key, then use
+`wait_for_action` by request ID or key. The wait returns the caller-authorized `action_request`
+receipt, including its state and any retained execution error. When an upstream MCP tool
+produced a result, the wait preserves its content blocks and error flag. The stored result stays
+in `action_request.execution.result`. An unknown execution outcome still requires inspecting
+effects before requesting another execution.
 
 ## Identity claims
 
@@ -39,7 +40,7 @@ Never infer an identity UID from the current occupant of a historical name.
 `/actions/session_delegation.md` before launching child Sessions. The reflected tool calls
 DocsService as the connected Identity. It creates no Action request and returns `{path, markdown}`.
 
-The edge and CLI read the shared docs service. Use `list_actions`, `get_action` and
+The edge and CLI read the shared docs service. Use `actions__ListActionGroups`, `actions__GetAction` and
 `actions__GetActionPolicy` for current operations, schemas and permissions.
 
 ## Authority

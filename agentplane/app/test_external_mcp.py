@@ -447,21 +447,17 @@ async def test_external_mcp_connection_uses_its_consented_identity(
 
         action_marker = f"external-MCP-{connection.id}-" + "x" * 201
         submitted = await session.call_tool(
-            "request_action",
+            "actions__SubmitActionRequest",
             arguments={
-                "request": {
-                    "idempotency_key": f"system-test-{connection.id}",
-                    "action": {"group": _ACTION_GROUP, "name": _ACTION_NAME},
-                    "arguments": {"message": action_marker},
-                    "title": "Record an external MCP receipt",
-                },
-                "respond_with": "receipt",
-                "include_fields": ["id"],
+                "idempotency_key": f"system-test-{connection.id}",
+                "action": {"group": _ACTION_GROUP, "name": _ACTION_NAME},
+                "arguments": {"message": action_marker},
+                "title": "Record an external MCP receipt",
             },
         )
         assert not submitted.is_error
         assert isinstance(submitted.structured_content, dict)
-        request_id = submitted.structured_content.get("id")
+        request_id = submitted.structured_content["action_request"]["id"]
         assert isinstance(request_id, str)
 
         pending_response = await rpc_proto(
@@ -564,21 +560,17 @@ async def test_pending_shell_preview_in_browser(external_mcp: ExternalMcp, playw
         ca_bundle=external_mcp.issuer_ca,
     ) as session:
         result = await session.call_tool(
-            "request_action",
+            "actions__SubmitActionRequest",
             arguments={
-                "request": {
-                    "idempotency_key": str(uuid4()),
-                    "action": {"group": _ACTION_GROUP, "name": _PODS_EXEC},
-                    "arguments": arguments,
-                    "title": "Review the pod command",
-                },
-                "respond_with": "receipt",
-                "include_fields": ["id"],
+                "idempotency_key": str(uuid4()),
+                "action": {"group": _ACTION_GROUP, "name": _PODS_EXEC},
+                "arguments": arguments,
+                "title": "Review the pod command",
             },
         )
         assert not result.is_error
         assert isinstance(result.structured_content, dict)
-        request_id = result.structured_content["id"]
+        request_id = result.structured_content["action_request"]["id"]
         assert isinstance(request_id, str)
 
     async with await playwright.chromium.launch(

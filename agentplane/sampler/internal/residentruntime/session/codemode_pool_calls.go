@@ -177,7 +177,7 @@ func (r *CodeMode) recoverPoolTool(ctx context.Context, dispatch sessionstore.Co
 	if err != nil {
 		return err
 	}
-	result, err := actionresult.Result(receipt, kind, 0)
+	result, err := actionresult.Result(receipt, kind, "")
 	if err != nil {
 		return unknown()
 	}

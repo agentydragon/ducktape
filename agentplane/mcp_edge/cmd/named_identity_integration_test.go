@@ -58,18 +58,17 @@ func TestExternalNamedActionReachesActionAdmission(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
 	waitForAutoApproval(t, ctx, session, profile)
-	view := callToolJSON(t, session, "get_execution_profile", map[string]any{"profile_id": profile})
-	if view["allow_named_identity"] != true {
+	view := callToolJSON(t, session, "actions__GetExecutionProfile", map[string]any{"profile_id": profile})
+	executionProfile, _ := view["execution_profile"].(map[string]any)
+	if executionProfile["allow_named_identity"] != true {
 		t.Fatalf("named profile is not discoverable: %v", view)
 	}
-	receipt := callToolJSON(t, session, "request_action", map[string]any{
-		"request": map[string]any{
-			"idempotency_key": uuid.NewString(), "title": "Request named test approval", "execution_profile_id": profile,
-			"run_as_identity_uid": operatorUID, "action": map[string]string{"group": group, "name": method},
-			"arguments": map[string]int{"limit": 10},
-		},
-		"respond_with": "receipt",
+	submitted := callToolJSON(t, session, "actions__SubmitActionRequest", map[string]any{
+		"idempotency_key": uuid.NewString(), "title": "Request named test approval", "execution_profile_id": profile,
+		"run_as_identity_uid": operatorUID, "action": map[string]string{"group": group, "name": method},
+		"arguments": map[string]int{"limit": 10},
 	})
+	receipt, _ := submitted["action_request"].(map[string]any)
 	id, _ := receipt["id"].(string)
 	if id == "" {
 		t.Fatalf("no receipt: %v", receipt)
