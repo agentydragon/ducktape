@@ -129,9 +129,9 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract(staging_manifests:
     launches = preset_launch_sets(staging_manifests)
     expected_policies = {GITHUB_AGENTYDRAGON_AGENT_POLICY, BASELINE_POLICY, BUILDBUDDY_POLICY}
     for name in ("public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"):
-        preset = environment_preset_named(cfg, name)
         assert expected_policies <= set(launches[name]), name
-        session = cfg.session_presets[preset.session_preset]
+    for name in ("public-coder-ducktape", "public-coder-ducktape-ssd"):
+        session = cfg.session_presets[environment_preset_named(cfg, name).session_preset]
         assert "agent-fork" in session.setup_script, name
         assert "remote.pushDefault" in session.setup_script, name
         assert "buildbuddy.remote-bazel-remote-name" in session.setup_script, name
@@ -151,14 +151,15 @@ def test_staging_grants_no_organization_haiku_route(staging_manifests: list[dict
     assert not matching_sets
 
 
-def test_threads_adds_guidance_to_the_full_ducktape_workspace() -> None:
+def test_threads_can_launch_without_an_environment() -> None:
     assert staging.ENV.app is not None
     cfg = staging.ENV.app.config
-    ducktape = cfg.session_presets[environment_preset_named(cfg, "public-coder-ducktape").session_preset]
-    threads = cfg.session_presets[environment_preset_named(cfg, "public-coder-threads").session_preset]
-    assert threads.setup_script == ducktape.setup_script
-    assert threads.instructions.startswith(ducktape.instructions)
-    assert "threads__PostThreadMessage" in threads.instructions.removeprefix(ducktape.instructions)
+    environment_preset = environment_preset_named(cfg, "public-coder-threads")
+    threads = cfg.session_presets[environment_preset.session_preset]
+    assert not threads.HasField("cwd")
+    assert not threads.HasField("setup_script")
+    assert threads.WhichOneof("identity") == "existing_identity"
+    assert threads.existing_identity == environment_preset.existing_identity
 
 
 def test_postscanmail_is_granted_to_haku_accounts(staging_manifests: list[dict[str, Any]]) -> None:
