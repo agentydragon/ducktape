@@ -31,7 +31,7 @@ from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_U
 from agentplane.proto import database_pool_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.service_callers import service_caller_methods
-from agentplane.session_instructions.platform_instructions import SessionRuntime
+from agentplane.session_instructions.platform_instructions import SessionRuntime, render_platform_instructions
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
@@ -44,7 +44,6 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.platform_instructions import platform_instructions
 from cluster.cdk8s.agentplane.service_database import role_secret_name
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import json_config
@@ -100,7 +99,7 @@ class CentralSampler(Construct):
             connections=dict(props.connections),
             actions=props.actions,
             models=dict(props.models),
-            platform_instructions=platform_instructions(env, session_runtime=SessionRuntime.CENTRAL_SAMPLER).strip(),
+            platform_instructions=render_platform_instructions(session_runtime=SessionRuntime.CENTRAL_SAMPLER),
             service_caller_methods=service_caller_methods(props.admin_service_callers),
             # The Environment exec-server resolves this binary through its normal PATH.
             executor_inherit="all",

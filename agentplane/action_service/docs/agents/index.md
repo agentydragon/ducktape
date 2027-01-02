@@ -2,9 +2,9 @@
 
 > Discover and execute catalogued operations under your Identity's auto-approval policy or an operator's decision.
 
-Use this service's base URL from your platform instructions through the configured egress proxy.
-The egress sidecar authenticates your Sandbox to this service with its runner certificate. Your identity comes from authentication; a Session ID does
-not select an owner or grant access. The operator routes are not a workload API.
+Use the configured CLI or direct tools as your Identity. If a service is missing or refuses
+authentication, see `/platform/rpc_troubleshooting.md`. A Session ID does not select an owner or
+grant access. The operator routes are not a workload API.
 
 Find operations with `agentplane actions list GROUP | jq -c '{group,name,title}'`. Fetch the chosen Action's argument schema with
 `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`. Check `agentplane rpc actions GetActionPolicy '{}'` for your current

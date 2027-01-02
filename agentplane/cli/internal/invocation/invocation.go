@@ -76,9 +76,15 @@ func (a *Invocation) Execute(root *cobra.Command, args []string) int {
 
 // report writes the error envelope on stderr.
 func (a *Invocation) report(f *Failure) {
+	diagnostic := f.APIError
+	if diagnostic.Source == sourceGRPC && (diagnostic.Code == "UNAUTHENTICATED" || diagnostic.Code == "PERMISSION_DENIED") {
+		// Reaching a service requires a valid list; this only uses it for alias and credential lookup.
+		services, _ := a.rpcServices()
+		diagnostic.Message = a.routeDiagnostic(diagnostic.Message, services)
+	}
 	encoder := json.NewEncoder(a.stderr)
 	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(Envelope{Error: f.APIError})
+	_ = encoder.Encode(Envelope{Error: diagnostic})
 }
 
 // Deadline bounds one command by --timeout; 0 sets no deadline.

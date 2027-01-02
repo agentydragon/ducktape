@@ -22,13 +22,8 @@ func (a *app) rpcCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "rpc SERVICE [METHOD [JSON|@FILE|-]] [--type FULL_NAME]",
 		Short: "Discover and call unary RPCs",
-		Long: `SERVICE is a name in AGENTPLANE_RPC_SERVICES, such as sessions, history or policy.
-SERVICE alone prints a ServiceDescriptorProto in ProtoJSON. Add METHOD for its method
-(MethodDescriptorProto), input and output (DescriptorProto) schemas.
-To inspect a referenced message or enum, use the typeName from a field:
-  agentplane rpc sessions --type .agentplane.proto.SessionSpec
-See google/protobuf/descriptor.proto. Supply a ProtoJSON request ({} for empty)
-to invoke a unary method and print its full response.`,
+		Long: `Use a configured SERVICE name. Add METHOD to inspect its schema, or add a ProtoJSON
+request ({} for empty) to call it. See ` + invocation.RPCTroubleshootingGuide + ` for examples.`,
 		Args: cobra.RangeArgs(1, 3),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if typeName != "" && len(args) != 1 {

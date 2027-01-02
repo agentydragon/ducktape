@@ -224,7 +224,6 @@ class PodSetup(Construct):
             ),
             history_proxy_address=f"127.0.0.1:{workload_pod.SIDECAR_LISTEN_PORT}",
             model_config_target=PLATFORM_ROUTES_LISTEN_ADDRESS,
-            egress_host="127.0.0.1",
             harness_environment=command_environment,
             process_environment=command_environment,
             claude_binary="/bin/claude",

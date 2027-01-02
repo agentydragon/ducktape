@@ -84,7 +84,6 @@ def guest_config_data(
         ),
         history_proxy_address=guest_address(workload_pod.SIDECAR_LISTEN_PORT),
         model_config_target=guest_address(PLATFORM_ROUTES_PORT),
-        egress_host=gateway,
         environment_runtime_environment=config_pb2.EnvironmentVariables(values=network),
         harness_environment=command_environment,
         process_environment=command_environment,

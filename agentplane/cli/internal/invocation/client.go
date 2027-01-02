@@ -71,11 +71,42 @@ func (bearerCredential) RequireTransportSecurity() bool { return false }
 // RPCServicesVariable holds the services the CLI calls: an agentplane.cli.config.RpcServices in ProtoJSON.
 const RPCServicesVariable = "AGENTPLANE_RPC_SERVICES"
 
+// RPCTroubleshootingGuide is the published guide for RPC routing and authentication.
+const RPCTroubleshootingGuide = "/platform/rpc_troubleshooting.md"
+
+func (a *Invocation) bearerFor(name string) string {
+	return a.getenv("AGENTPLANE_" + strings.ToUpper(name) + "_CREDENTIAL")
+}
+
+func (a *Invocation) routeDiagnostic(message string, services map[string]*cliconfig.RpcService) string {
+	names := slices.Sorted(maps.Keys(services))
+	var credentials []string
+	for _, name := range names {
+		if credential := a.bearerFor(name); credential != "" {
+			credentials = append(credentials, credential)
+		}
+	}
+	// A service can echo a bearer in its refusal. Redact longer values first if they overlap.
+	slices.SortFunc(credentials, func(left, right string) int { return len(right) - len(left) })
+	if len(credentials) != 0 {
+		replacements := make([]string, 0, 2*len(credentials))
+		for _, credential := range credentials {
+			replacements = append(replacements, credential, "[redacted]")
+		}
+		message = strings.NewReplacer(replacements...).Replace(message)
+	}
+	configured := strings.Join(names, ", ")
+	if configured == "" {
+		configured = "(none)"
+	}
+	return fmt.Sprintf("%s; configured service names: %s. See %s.", message, configured, RPCTroubleshootingGuide)
+}
+
 // rpcServices reads the configured list. It ignores fields a newer deployment adds.
 func (a *Invocation) rpcServices() (map[string]*cliconfig.RpcService, error) {
 	raw := a.getenv(RPCServicesVariable)
 	if raw == "" {
-		return nil, UsageFailure("%s not set", RPCServicesVariable)
+		return nil, UsageFailure("%s", a.routeDiagnostic(RPCServicesVariable+" not set", nil))
 	}
 	var services cliconfig.RpcServices
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(raw), &services); err != nil {
@@ -98,7 +129,7 @@ func (a *Invocation) rpcServiceByAlias(name string) (*cliconfig.RpcService, prot
 	}
 	entry, ok := services[name]
 	if !ok {
-		return nil, "", UsageFailure("%s lists no %q; it lists %s", RPCServicesVariable, name, strings.Join(slices.Sorted(maps.Keys(services)), ", "))
+		return nil, "", UsageFailure("%s", a.routeDiagnostic(fmt.Sprintf("%s lists no %q", RPCServicesVariable, name), services))
 	}
 	service := protoreflect.FullName(entry.GetService())
 	if !service.IsValid() {
@@ -129,7 +160,7 @@ func (a *Invocation) rpcServiceByProtoName(service string) (string, *cliconfig.R
 	}
 	switch len(names) {
 	case 0:
-		return "", nil, UsageFailure("%s lists no %s", RPCServicesVariable, service)
+		return "", nil, UsageFailure("%s", a.routeDiagnostic(fmt.Sprintf("%s lists no %s", RPCServicesVariable, service), services))
 	case 1:
 		return names[0], services[names[0]], nil
 	default:
@@ -142,7 +173,7 @@ func (a *Invocation) rpcServiceByProtoName(service string) (string, *cliconfig.R
 // credential-holding sidecar. With HTTPS_PROXY, grpc-go can use CONNECT for an HTTP origin.
 func (a *Invocation) connect(name string, entry *cliconfig.RpcService) (*grpc.ClientConn, error) {
 	urlSetting := fmt.Sprintf("%s %q url", RPCServicesVariable, name)
-	credential := a.getenv("AGENTPLANE_" + strings.ToUpper(name) + "_CREDENTIAL")
+	credential := a.bearerFor(name)
 	parsed, err := parseServiceURL(entry.GetUrl(), urlSetting)
 	if err != nil {
 		return nil, err
