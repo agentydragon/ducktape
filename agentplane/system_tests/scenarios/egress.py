@@ -167,9 +167,9 @@ async def the_model_call_itself_goes_through_the_proxy(
         await model.reply(await model.request(), Text("ok"))
     turn = answered.result()
 
-    # The notifications CLI needs the harness Session ID. Check it on the same turn
+    # Listing inbox subscriptions needs the harness Session ID. Check it on the same turn
     # as the identity, leaving only the rules JSON on stdout.
-    command = "agentplane notifications subscriptions --limit 1 >/dev/null && agentplane egress rules"
+    command = 'agentplane rpc sessions ListSubscriptions \'{"sessionId":"\'"$AGENTPLANE_SESSION_ID"\'"}\' >/dev/null && agentplane egress rules'
     rules_turn = await model.run_shell(agent.run, command)
     identity = await environment_identity(cluster, view)
     assert rules_turn.shell_json(command).get("identity") == {"name": identity.name, "uid": identity.uid}, (

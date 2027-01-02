@@ -77,7 +77,8 @@ Pod replacement, and wake with deployed services.
   is seen on a fresh listing. Session rows remain after Environment deletion. This includes today's
   environment-bound central Sessions without defining environment-free
   central Sessions. The CLI exposes it as `agentplane rpc sessions ListSessions '{"limit":50}'`;
-  `agentplane session-dispatcher create` creates one. The `sessions/GetSession` Action reads this
+  `agentplane rpc sessions CreateSession @create.json` creates one. Supply
+  `{"sessionId":"SESSION_UUID","identityUid":"IDENTITY_UID","spec":{}}` with the intended placement and Session settings in `spec`. The `sessions/GetSession` Action reads this
   record alone; the Session's independent History summary answers through `history/GetSessionSummary`.
 - **Session options**: The operator can supply typed options on creation and read them on the Session record.
   The App and approved `sessions/UpdateSessionOptions` Actions acting as a Sessions admin operator

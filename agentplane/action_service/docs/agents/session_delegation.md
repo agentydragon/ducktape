@@ -17,9 +17,14 @@ From a workload Session, subscribe as soon as you create or take over a worker. 
 worker's Session ID so status changes arrive in your own inbox:
 
 ```bash
-agentplane notifications subscribe session WORKER_SESSION_ID \
-  --event SESSION_EVENT_NAME_TURN_ENDED --event SESSION_EVENT_NAME_CLOSED --event SESSION_EVENT_NAME_FAILED
-agentplane notifications subscription SUBSCRIPTION_ID
+agentplane rpc sessions CreateSubscription '{
+  "sessionId":"YOUR_SESSION_ID",
+  "idempotencyKey":"follow-WORKER_SESSION_ID",
+  "source":{"session":{"sessionId":"WORKER_SESSION_ID","events":[
+    "SESSION_EVENT_NAME_TURN_ENDED","SESSION_EVENT_NAME_CLOSED","SESSION_EVENT_NAME_FAILED"
+  ]}}
+}'
+agentplane rpc sessions GetSubscription '{"sessionId":"YOUR_SESSION_ID","subscriptionId":"SUBSCRIPTION_ID"}'
 ```
 
 Keep the returned subscription ID and confirm acceptance and the initial snapshot. Work on
@@ -28,8 +33,8 @@ stream makes activity unknown. Even an observed idle worker may have failed, and
 turns can pass between snapshots. Verify the task result from the worker's reply, History
 or the requested artifact.
 
-Manage the subscriptions you create. List them with `agentplane notifications subscriptions` and
-run `agentplane notifications cancel SUBSCRIPTION_ID` when you no longer need updates, such as when
+Manage the subscriptions you create. List them with `agentplane rpc sessions ListSubscriptions '{"sessionId":"YOUR_SESSION_ID"}'` and
+run `agentplane rpc sessions CancelSubscription '{"sessionId":"YOUR_SESSION_ID","subscriptionId":"SUBSCRIPTION_ID"}'` when you no longer need updates, such as when
 you stop managing a worker or a peer handoff ends. See `/notifications/subscriptions.md` for access,
 renewal and recovery. If you
 have no receiving Session or cannot subscribe, use the bounded History wait below.
@@ -37,10 +42,10 @@ have no receiving Session or cannot subscribe, use the bounded History wait belo
 ## Already have a worker Session?
 
 From a workload shell, prefer the inbox for follow-up tasks, corrections and results
-when you have permission to send. For example:
+when you have permission to send. Save the request with your own fresh key before sending; recover with the same request and key. For example:
 
 ```bash
-agentplane notifications send WORKER_SESSION_ID --body 'Please check the latest change and reply with the test result.'
+agentplane rpc sessions AppendMailboxMessage '{"sessionId":"WORKER_SESSION_ID","message":{"body":"Please check the latest change and reply with the test result.","idempotencyKey":"FRESH_MESSAGE_KEY","fromSession":"YOUR_SESSION_ID"}}'
 ```
 
 This uses inbox authorization directly. It needs no Action approval, even when
@@ -108,7 +113,7 @@ Use `get_action` to check the Action's `allowed_profiles` in this deployment. Om
 for an unprofiled Action. Call reflected RPCs directly as yourself using Code Mode, MCP Edge or
 `agentplane rpc`. For their Actions, select an offered profile explicitly. Inspect the options
 with `get_execution_profile`, then pass the chosen ID as `request.execution_profile_id` to
-`request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). For named approval, use a tool whose live schema accepts the named UID, or the
+`request_action` (CLI: `agentplane rpc actions SubmitActionRequest @submit.json` with the selected `executionProfileId`). For named approval, use a tool whose live schema accepts the named UID, or the
 [Action submission RPC](/actions/action_lifecycle.md#submit-once). Under the caller profile
 without a named operator, History checks your Identity even after the Action is approved. Check the
 corresponding rule with MCP `actions__GetActionPolicy` or `agentplane rpc actions GetActionPolicy '{}'`.
@@ -117,11 +122,10 @@ An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names it
 its description. To select another allowed profile, use generic `request_action` with the profile ID.
 
 For shell clients, run `agentplane rpc environments ListEnvironments '{"limit":50}'` or discover an Environment by name with
-`agentplane environments get NAME`. Refresh the selected Environment with
-`agentplane environments get --uid UID`. Inspect the Action with
+`agentplane rpc environments GetEnvironmentByName '{"name":"NAME"}'`. Refresh the selected Environment with
+`agentplane rpc environments GetEnvironment '{"environmentUid":"UID"}'`. Inspect the Action with
 `agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"ListEnvironments"}'`. Use
-`agentplane session-dispatcher --help` for direct Dispatcher commands when its credentials are
-configured. Read Sessions with `agentplane rpc sessions` and `agentplane rpc history`, as described below.
+`agentplane rpc sessions` for direct Dispatcher commands when its credentials are configured. Read Sessions with `agentplane rpc sessions` and `agentplane rpc history`, as described below.
 
 Start with `environments__ListEnvironments` (or `agentplane rpc environments ListEnvironments '{"limit":50}'`). Its MCP input is:
 
@@ -159,9 +163,9 @@ a pending receipt contains no turns. Request `history/ReadSessionEvents` under t
 for the turns you need. See the [Action lifecycle guide](/actions/action_lifecycle.md#submit-once).
 
 Pass a returned `uid` as `environment_uid` to refresh it with `environments__GetEnvironment`
-or run `agentplane environments get --uid UID`.
+or run `agentplane rpc environments GetEnvironment '{"environmentUid":"UID"}'`.
 Keep the UID. A replacement with the same name has a different UID and is a different target.
-The Action returns the descriptor under `environment`. The CLI prints the descriptor directly.
+The Action returns the descriptor under `environment`. The CLI also returns it under `environment`.
 Look under `configuration` for workspace and runtime choices, `observed_state` for readiness,
 and `actions` for resume eligibility and the token.
 Check the returned Identity, readiness, workspace, and
@@ -375,8 +379,7 @@ agentplane rpc sessions CreateSession @create-session.json
 Put the substituted `sessions__CreateSession` input in `create-session.json` first. Then call
 `sessions SubmitInput`, `sessions GetDispatch`, `sessions GetSession`, `history GetSessionSummary`,
 `history ListSessionTurns` and `history ReadSessionEvents` the same way, with their recipe inputs.
-Retain the Session and command IDs. For direct Dispatcher operations, see
-`agentplane session-dispatcher --help`.
+Retain the Session and command IDs. Use `agentplane rpc sessions` to list unary Dispatcher methods.
 
 ## Recover your own tool calls after compaction
 

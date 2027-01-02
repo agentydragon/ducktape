@@ -1,6 +1,6 @@
 # Submit an Action and establish its result
 
-The commands are `agentplane actions …`; each command's `--help` lists its flags and exit statuses.
+Use `agentplane rpc actions` for unary Action calls and `agentplane actions wait` to follow the server stream.
 For MCP clients, use tool discovery and `get_action` to read the live argument schema.
 
 For reflected RPCs that offer direct invocation, omit both `execution_profile_id` and
@@ -18,7 +18,7 @@ and events. Only the submitting Identity can cancel its request.
 
 ## Discover and check access
 
-1. Find the operation with `agentplane actions list GROUP | jq -c '{group,name,title}'`. Fetch its current argument schema and validation status with
+1. Find the operation with `agentplane rpc actions ListActionGroups '{}'`. Fetch its current argument schema and validation status with
    `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`; do not guess arguments. The show output also lists the Action's
    accepted execution profile IDs. Use `agentplane rpc actions ListExecutionProfiles '{}'` and `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'` to
    inspect their profile descriptions, which explain the authority and authorization basis.
@@ -57,14 +57,14 @@ Otherwise, to submit a reflected RPC for approval, select an allowed profile exp
 For a non-reflected Action, the Action Service resolves an omitted profile when exactly one is allowed.
 If several are allowed, select one explicitly. The service rejects disallowed choices.
 An unprofiled non-reflected Action takes its input directly without the wrapper. In the CLI, select a
-profile with `--profile ID`.
+profile with the top-level `executionProfileId` field in the submission request.
 
 If the Action offers a caller Identity profile with `allow_named_identity` enabled, look up the
 Identity to run as by name with `agentplane rpc policy GetIdentity '{"name":"IDENTITY_NAME"}'` and
 copy `identity.identity.uid` from the response. Set `execution_profile_id` to the caller profile and
 `run_as_identity_uid` to that UID. Both go outside the Action's `arguments`.
 For CLI submission use `agentplane rpc actions SubmitActionRequest @request.json` and leave
-`decided_only` unset. For MCP, put the two fields inside `request` in `request_action` when the live schema
+`decidedOnly` unset. For MCP, put the two fields inside `request` in `request_action` when the live schema
 offers them.
 
 A person signed in with the named Identity's login must approve. The receiver applies that
@@ -76,14 +76,25 @@ the caller profile can act as you when `run_as_identity_uid` is omitted.
 ## Submit once
 
 First choose an [approval profile](#approval-profiles) if the Action needs one.
-`agentplane actions submit GROUP/ACTION --title TEXT --arguments JSON` takes `arguments` matching
-the discovered schema (`@FILE` or `-` read them from a file or stdin). Agentplane validates it when the
-input-schema validation status is `enforced`; `not_enforced` means Agentplane does not validate against
-that schema, but the backend may still validate it. This status does not say whether approval policy
-checks the arguments. The operator sees the title and optional `--description`; explain the operation and necessary scope
-without putting credentials in either. It generates an idempotency key and writes it to stderr before
-sending (`--key` supplies your own), then prints the receipt; `--wait` follows with the wait below.
-Keep the key and the returned request ID with the task state.
+Write a fresh, task-specific `idempotencyKey` into `submit.json` and save the file before sending.
+Use the Action's discovered schema for `arguments` (or `{}` for no arguments). Include
+`executionProfileId` only when selecting an allowed profile.
+
+```json
+{
+  "action": { "group": "GROUP", "name": "ACTION" },
+  "title": "Describe the work for the approver",
+  "arguments": {},
+  "idempotencyKey": "FRESH_SUBMISSION_KEY"
+}
+```
+
+```bash
+agentplane rpc actions SubmitActionRequest @submit.json
+```
+
+Keep `.actionRequest.id` and the original key with your task state. The operator sees the title and
+optional `description`. Agentplane enforces schemas marked `enforced`; the backend can also validate.
 
 A repeated submission key is refused, rather than replaying the original response. If the response
 is lost, use `/actions/recovery.md`; do not resubmit or invent a replacement key.
@@ -91,15 +102,20 @@ is lost, use `/actions/recovery.md`; do not resubmit or invent a replacement key
 ## Wait and verify
 
 `decision_pending` means waiting for an operator. An allow decision is not execution success.
-`agentplane actions get ID` reads the current decision, execution, and result. Advance
-`agentplane actions events ID --after SEQUENCE` only after recording the returned events.
-`agentplane actions requests` lists yours, newest first. Filter with a full protobuf state name,
-for example `--state ACTION_STATE_SUCCEEDED`.
+Read the current decision, execution, and result, page through events, or list matching requests:
 
-`agentplane actions wait {ID | --key KEY} [--until decision|terminal]` holds until that condition
-within `--timeout` (30 seconds by default), and `agentplane actions result` waits for `terminal` and
-prints the stored result. A deadline prints the current receipt and exits `10`; it is not a failure
-and does not cancel anything.
+```bash
+agentplane rpc actions GetActionRequest '{"requestId":"REQUEST_ID"}'
+agentplane rpc actions ListActionRequestEvents '{"requestId":"REQUEST_ID","afterSequence":"0","limit":20}'
+agentplane rpc actions QueryActionRequests '{"states":["ACTION_STATE_SUCCEEDED"],"limit":20}'
+```
+
+Use the last recorded event's `sequence` as the next `afterSequence`. For queries, pass the returned
+`nextCursor` as `cursor` on the next page. Read a successful result at `.actionRequest.execution.result`.
+
+`agentplane actions wait {ID | --key KEY} [--until decision|terminal]` follows the server stream
+until the condition holds or `--timeout` expires (30 seconds by default). A deadline exits `10`
+and does not cancel anything. Fetch the complete snapshot with `GetActionRequest` if needed.
 
 Exit status is the platform's answer, never the Action's own output: `0` means the awaited condition
 holds and the Action succeeded; `10` the deadline passed first (the receipt is on stdout); `11`

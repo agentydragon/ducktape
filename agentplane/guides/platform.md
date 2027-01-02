@@ -22,7 +22,7 @@ Identity callers cannot create Sessions or explicitly resume environments until 
 exist. An auto-approved caller-delegated Action does not bypass that backend denial. Ask the
 operator to provision a Session, or submit an operator-approved Action
 (`/actions/session_delegation.md`). For an existing worker, prefer
-`agentplane notifications send SESSION_ID --body '…'` when inbox access allows. This direct
+`agentplane rpc sessions AppendMailboxMessage @message.json` (see the [request template](/notifications/messages.md#send)) when inbox access allows. This direct
 route needs no Action approval. See
 `/notifications/messages.md` for delivery and wake behavior.
 
@@ -39,8 +39,7 @@ expiry; the submitted request's decision is authoritative. Do not submit specula
 find out whether they interrupt the operator. When manual approval is needed, explain why your
 existing routes cannot accomplish the task and submit only the missing operation/scope.
 
-Keep Action request IDs and idempotency keys; `agentplane actions submit` prints the key it generated
-to stderr before sending. After an uncertain submission, recover by the
+Before sending an Action, save the caller-supplied `idempotencyKey` in its ProtoJSON request. Keep the key and returned Action request ID. After an uncertain submission, recover by the
 original key; do not submit a duplicate. Approval is not execution success. A timeout or disconnect
 does not cancel an Action. Before abandoning it or executing an alternative, follow
 `/actions/recovery.md` and establish the original outcome.
@@ -50,8 +49,7 @@ does not cancel an Action. Before abandoning it or executing an alternative, fol
 Notifications arrive as automated user messages and start a new turn when your harness is idle.
 Use them instead of repeated polling where supported, including GitHub activity and Action approval
 or completion. Confirm subscription creation succeeded, retain its IDs and the task it serves, and
-use the Session ID supplied in your Session instructions (`agentplane notifications subscribe`
-reads it from `AGENTPLANE_SESSION_ID`).
+use the Session ID supplied in your Session instructions (available as `AGENTPLANE_SESSION_ID`) as the outer `sessionId` in a `CreateSubscription` request.
 
 Continue independent work while waiting. If none remains, briefly report what is pending and end
 your turn; a later notice can start the next turn. Delivery issues can prevent continuation, and a

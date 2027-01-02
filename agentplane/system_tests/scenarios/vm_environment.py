@@ -102,7 +102,7 @@ async def vm_environment_turn(
     }, rules_turn.transcript
     platform_turn = await model.run_shell(
         session.run,
-        "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK && "
+        'agentplane rpc sessions ListSubscriptions \'{"sessionId":"\'"$AGENTPLANE_SESSION_ID"\'"}\' >/dev/null && echo NOTIFICATIONS_GRPC_OK && '
         "agentplane rpc sessions ListSessions '{\"limit\":1}' >/dev/null && echo SESSIONS_GRPC_OK && "
         "agentplane rpc environments ListEnvironments '{\"limit\":1}' >/dev/null && echo ENVIRONMENTS_GRPC_OK",
     )

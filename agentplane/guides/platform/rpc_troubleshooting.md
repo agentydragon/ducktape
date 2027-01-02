@@ -81,9 +81,8 @@ the forward proxy. Use the deployment's configured CA trust for TLS.
 mean your Identity lacks the requested access. `agentplane rpc actions GetActionPolicy '{}'` can
 show which Identity Actions sees. An origin behind an egress proxy may also fail at CONNECT; check
 the live rules and the refusal diagnostic before retrying. `AGENTPLANE_SESSION_ID` is a public inbox
-address used by subscription commands and the default sender label for `notifications send`. It
-does not authenticate you or choose your Identity. For subscription commands, an explicit
-`--session ID` overrides it; the Dispatcher resolves the Session's placement.
+address you can pass as `sessionId` for subscription requests and as `message.fromSession` for `AppendMailboxMessage`. It
+does not authenticate you or choose your Identity.
 
 ## Inspect and invoke an RPC
 
