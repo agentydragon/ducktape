@@ -6,7 +6,7 @@ metadata and the `attic` bucket on SeaweedFS's SSD tier for NAR chunk storage. M
 
 ## Architecture
 
-- **Server**: `attic-next`, pinned to the previous server's image digest
+- **Server**: `attic-next`, our build of nixpkgs' `attic-server` plus a patch ([`third_party/attic/`](../../third_party/attic/image.nix)), pinned by digest in `attic.py`
 - **Database**: database `attic_s3` in CNPG cluster `attic-db` (2 instances on OVH Piraeus SSD)
 - **Recovery**: the database is not backed up. Bootstrap recreates cache identities using
   stored signing keys, but rediscovery of existing chunks after database loss is unverified.
@@ -217,10 +217,18 @@ Attic uses serde defaults for env var fallback — values must be **absent** fro
 
 The PostgreSQL driver reads `PGUSER` and `PGPASSWORD` directly from the CNPG-generated `attic-db-app` Secret.
 
+## Upgrades
+
+Pin a new `attic-server` digest by hand. A newer Attic may run migrations with no `down`, and
+`attic-db` has no backups: older images then refuse to start ("this migration has been applied but
+its file is missing"). Rolling back means a newer image, or a fresh `attic_s3` plus a re-run of the
+bootstrap Job, which loses the cached chunks' index. Before an upgrade, list the new migrations
+under `server/src/database/migration/` and run the new image once against a database the current
+image filled.
+
 ## Known Issues
 
-The Attic image is busybox-based (no bash on PATH for runc startup, no
-default `/tmp`); the bootstrap Job runs the rotator image
+The Attic image has no shell and no default `/tmp`; the bootstrap Job runs the rotator image
 (`registry-gitlab.allegedly.works/agentydragon/ducktape/attic-jwt-rotation`) instead, kubectl-execing into
 the live attic pod to mint JWTs and curling the REST API for cache CRUD.
 
