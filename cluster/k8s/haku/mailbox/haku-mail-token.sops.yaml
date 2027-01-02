@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: haku-mail-token
+  namespace: flux-system
+  annotations:
+    description: Authentik JWT minted by authentik-jwt-rotation (rotated ~biweekly).
+type: Opaque
+stringData:
+  jwt: ENC[AES256_GCM,data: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,iv:91Nr1oFkiW1GBQQBSN+7CyCihlrEEvvbOd8qL/7z93M=,tag:XsyYp0dF7M5Lt60eY7rp2Q==,type:str]
+  token-exp: ENC[AES256_GCM,data:3d+63d83hnd8Sw==,iv:nG7YwE0Wxn912ug+3g+PJI/eO+0hwCuZ0nEk+nTvSSY=,tag:JW0DOF+C307yAWHp7NU6eQ==,type:str]
+sops:
+  age:
+    - enc: |
+        -----BEGIN AGE ENCRYPTED FILE-----
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB2MkkvVEhkV2doU3l0Zi9P
+        RVVpOFdVNEpxL0xvOVVvVHZTSzQxNkhxa2tVCnJZOFA2UURSVUpFUU83Ty95UG1F
+        bXY3QVFVbS8ySVV6SFFnT0R3UG4vV0UKLS0tIEd2bEFOdGVvOXBFNU02bXVybURK
+        NG92KzNqUFdrUW4rejZjYWVYOXBKZWMKX04WVwqlOwHjPI78mjlIkMxDDRHU/l/x
+        vgXFXIDwcYpYP4ufUFAnXMBtoGVpPYEy1kNcqlgamgPyo1YauTLFPA==
+        -----END AGE ENCRYPTED FILE-----
+      recipient: age1u858fg7wyakvv5tj7dh3e04jc4hvj7l8880m4nhh9djtx8g04gxs8xyjh0
+    - enc: |
+        -----BEGIN AGE ENCRYPTED FILE-----
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBxdjBYYVRxdFl4TDZUcy9u
+        LzMwTXdUYXlaZHkrVjlKY2JaalZWQTh5U2hFCnkvcUlTQUJmSUxMK2JURlFBVk9O
+        L2RyV1BnYzVFTTZtWHFUUlN5TW9Hc3cKLS0tIDBLd29TTFRRdkpBTHVNOWIya0tz
+        UWdkM0hnc01iWVZINlZmelhCM3BiYjQKL47wCz7PlQ6hd7HatRHlaM2n7gL/qZo5
+        KOzb3bPJIQaqQrAAXmvKbLFBqaz1MkhHHA96VVMkqvYTrbSVm70sfQ==
+        -----END AGE ENCRYPTED FILE-----
+      recipient: age1nywlwepsyfxvyhqwkjquzz02nmus65gf6qewfjju4alym8f7se5qnua8na
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-21T01:15:11Z"
+  mac: ENC[AES256_GCM,data:U0FGT12sEBO2utWAJ3tDOkBRKjFuN+X/HtJEyLwxo2Wj6XxqthqMkCLkVs75bwYB18QN39/YDyyQaFac9C54c9PGPfmaXefnTh73QjBOFA0XhISXqazicwCe6jSv7VF1UKYDJyLPBJdYJI9Cx8HYNH2idKbLVcZyv1BMTMNN6qU=,iv:qk3f8pbe1lPLqLpEBqNTlWiQmxniVjTk6TfkCkNPNUI=,tag:pgjAs+yPr9jxv1Iqoc3sUA==,type:str]
+  version: 3.13.3

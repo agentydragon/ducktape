@@ -1,0 +1,9 @@
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-litellm
+spec:
+  package: registry-gitlab.allegedly.works/agentydragon/ducktape/provider-litellm:v2.1.0-1.ducktape.5cc2f4308916.go1.26.11
+  packagePullSecrets:
+    - name: ducktape-images-gitlab
+  revisionActivationPolicy: Automatic
