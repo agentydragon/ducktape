@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
+	"github.com/agentydragon/ducktape/agentplane/docs/api/docspb"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,8 +40,7 @@ type toolDefinition struct {
 type Options struct {
 	Reflected   *directtools.Hosts
 	ToolContext func(context.Context) (context.Context, error)
-	DocsURL     string
-	DocsTimeout time.Duration
+	Docs        docspb.DocsServiceClient
 	// ToolListTimeout bounds tools/list's wait for the Action Service's group list.
 	ToolListTimeout time.Duration
 	// MaxWaitSeconds bounds wait.wait_seconds.
@@ -62,8 +62,7 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 	t := &tools{
 		core:              core,
 		logger:            options.Logger,
-		docsURL:           options.DocsURL,
-		docsTimeout:       options.DocsTimeout,
+		docs:              options.Docs,
 		maxWaitSeconds:    options.MaxWaitSeconds,
 		directWaitSeconds: options.DirectWaitSeconds,
 	}

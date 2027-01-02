@@ -46,10 +46,9 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  string docs_url = 5 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.min_len = 1
-  ];
+  // CLEANUP(added 2027-01-02): remove the manifest key and then this field once
+  // no staging MCP Edge replica runs an image that reads docs_url.
+  string docs_url = 5;
   google.protobuf.Duration docs_timeout = 17 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}

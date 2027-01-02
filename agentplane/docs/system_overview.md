@@ -129,12 +129,11 @@ flowchart LR
     app -->|mTLS plus operator authority: Action and MCP Linkage RPCs| actions
     app -->|mTLS peer plus operator OIDC: ConnectionService and health| edge
     app -->|PolicyService gRPC :8083: service SVID only| policy
-    edge -->|static guide HTTP| docsserver
+    edge -->|get_guide: edge SVID, gRPC| docsserver
     docsserver -->|Identity and workload checks| policy
     actions -->|Actions SVID: delegated guide reads| docsserver
     edge -->|ActionService gRPC: edge SVID + typed Connection delegation| actions
     edge -->|agent tools, reflection and annotated unary RPCs: edge SVID + typed Connection delegation| threads & policy & egressRules & hs
-    edge -->|direct guide tool: edge SVID + typed Connection delegation| docsserver
     edge -->|agent tools via controlplane:8080: edge SVID + typed Connection delegation| gw & environmentService
     edge -->|public MCP client metadata: gRPC| actions
     notif -->|GitHub watches and events: mTLS| gw

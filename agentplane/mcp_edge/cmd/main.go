@@ -19,8 +19,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/docs/api/docspb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
@@ -32,6 +34,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/mcpserver"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -193,22 +196,49 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 	if err != nil {
 		return nil, err
 	}
+	var docsPeer *peertlsconfig.ToolPeer
+	var reflectionPeers []*peertlsconfig.ToolPeer
+	for _, peer := range c.settings.GetToolPeers() {
+		if peer.GetService() != docspb.DocsService_ServiceDesc.ServiceName {
+			reflectionPeers = append(reflectionPeers, peer)
+			continue
+		}
+		if docsPeer != nil {
+			_ = connection.Close()
+			return nil, errors.New("multiple DocsService tool peers")
+		}
+		docsPeer = peer
+	}
+	if docsPeer == nil || docsPeer.GetServerUri() != peertls.DocsURI {
+		_ = connection.Close()
+		return nil, errors.New("MCP requires a DocsService tool peer with the Docs SVID")
+	}
+	docsTLS := peertls.ClientTLSFromConfig(c.settings.GetActionsTls())
+	docsTLS.ServerURI = peertls.DocsURI
+	docsConnection, err := svidclient.Dial(docsPeer.GetTarget(), c.docsTimeout(), docsTLS)
+	if err != nil {
+		_ = connection.Close()
+		return nil, fmt.Errorf("dial DocsService: %w", err)
+	}
+	context.AfterFunc(ctx, func() { _ = docsConnection.Close() })
 	var reflected *directtools.Hosts
-	if len(c.settings.GetToolPeers()) > 0 {
-		reflected, err = directtools.Open(ctx, c.settings.GetToolPeers(), func(uri string) (credentials.TransportCredentials, error) {
+	if len(reflectionPeers) > 0 {
+		reflected, err = directtools.Open(ctx, reflectionPeers, func(uri string) (credentials.TransportCredentials, error) {
 			tls := peertls.ClientTLSFromConfig(c.settings.GetActionsTls())
 			tls.ServerURI = uri
 			return tls.Credentials()
 		})
 		if err != nil {
 			_ = connection.Close()
+			_ = docsConnection.Close()
 			return nil, err
 		}
 		context.AfterFunc(ctx, reflected.Close)
 	}
 	mcp := mcpserver.NewHandler(action_servicepb.NewActionServiceClient(connection), authority.VerifyBearer, mcpserver.Options{
 		Reflected: reflected, ToolContext: client.ToolContext,
-		MaxWaitSeconds: c.maxWait().Seconds(), DirectWaitSeconds: c.directWait().Seconds(), DocsURL: c.settings.GetDocsUrl(), DocsTimeout: c.docsTimeout(),
+		MaxWaitSeconds: c.maxWait().Seconds(), DirectWaitSeconds: c.directWait().Seconds(),
+		Docs:                docspb.NewDocsServiceClient(docsConnection),
 		ToolListTimeout:     c.settings.GetToolListTimeout().AsDuration(),
 		ResourceMetadataURL: authority.ResourceMetadataURL(), Logger: slog.Default(),
 	})

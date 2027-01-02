@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/docs/api/docspb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -22,8 +23,7 @@ import (
 type tools struct {
 	core              pb.ActionServiceClient
 	logger            *slog.Logger
-	docsURL           string
-	docsTimeout       time.Duration
+	docs              docspb.DocsServiceClient
 	maxWaitSeconds    float64
 	directWaitSeconds float64
 }

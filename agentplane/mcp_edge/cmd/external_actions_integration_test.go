@@ -24,6 +24,7 @@ import (
 	"time"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/docs/api/docspb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig"
@@ -39,6 +40,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/go-jose/go-jose/v4"
@@ -553,6 +555,14 @@ func dialSVID(t *testing.T, address string, ca *transporttesting.CA, clientURI, 
 	return connection
 }
 
+type testDocs struct {
+	docspb.UnimplementedDocsServiceServer
+}
+
+func (testDocs) GetGuide(_ context.Context, request *docspb.GetGuideRequest) (*docspb.GetGuideResponse, error) {
+	return &docspb.GetGuideResponse{Path: request.GetPath(), Markdown: "# Credentials"}, nil
+}
+
 func startEdge(
 	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, actionAddress string,
 	upstream *oidcUpstream, peers ...*peertlsconfig.ToolPeer,
@@ -574,12 +584,22 @@ func startEdge(
 		t.Fatal(err)
 	}
 	edgeURL := "http://" + httpListener.Addr().String()
-	pages := http.NewServeMux()
-	pages.HandleFunc("GET /egress/credentials.md", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("# Credentials"))
+	docsTLS, err := ca.Issue(t, peertls.DocsURI).WorkloadServerTLSConfigWithServices(peertls.DocsURI, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docsCredentials, err := peertls.ServerCredentials(docsTLS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docsServer := grpc.NewServer(grpc.Creds(docsCredentials))
+	docspb.RegisterDocsServiceServer(docsServer, testDocs{})
+	peers = append(slices.Clone(peers), &peertlsconfig.ToolPeer{
+		Group: proto.String("test_docs"), Service: proto.String(docspb.DocsService_ServiceDesc.ServiceName),
+		Target: proto.String(grpcserver.Serve(t, docsServer)), ServerUri: proto.String(peertls.DocsURI),
+		RefreshInterval: durationpb.New(time.Minute), RefreshTimeout: durationpb.New(time.Second),
+		RequestTimeout: durationpb.New(callTimeout),
 	})
-	docs := httptest.NewServer(pages)
-	t.Cleanup(docs.Close)
 	c := config{
 		settings: &mcpedgeconfig.Settings{
 			ToolPeers:  peers,
@@ -589,7 +609,7 @@ func startEdge(
 				Tls:           &listenerconfig.TLS{CertFile: proto.String(serving.CertFile), KeyFile: proto.String(serving.KeyFile)},
 				Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(ca.RootFile)},
 			},
-			ActionsTarget: proto.String(actionAddress), DocsUrl: proto.String(docs.URL), DocsTimeout: durationpb.New(10 * time.Second),
+			ActionsTarget: proto.String(actionAddress), DocsTimeout: durationpb.New(10 * time.Second),
 			ToolListTimeout: durationpb.New(10 * time.Second),
 			PolicyService:   &peertlsconfig.PolicyServicePeer{Target: proto.String(policyPeer.Target), Tls: clientTLSSettings(&policyPeer.TLS)},
 			Host:            proto.String(host), HttpPort: proto.Int32(int32(port)),

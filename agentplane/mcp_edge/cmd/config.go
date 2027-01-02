@@ -114,10 +114,6 @@ func (c config) validate() error {
 	if strings.TrimSpace(c.databaseURL) == "" {
 		return errors.New("database_url is required")
 	}
-	guideURL, err := url.Parse(s.GetDocsUrl())
-	if err != nil || guideURL.Host == "" || guideURL.User != nil || guideURL.RawQuery != "" || guideURL.Fragment != "" || (guideURL.Scheme != "http" && guideURL.Scheme != "https") {
-		return errors.New("docs_url must be an HTTP origin without credentials, query, or fragment")
-	}
 	if err := c.policyService().Validate(peertls.MCPEdgeURI); err != nil {
 		return err
 	}

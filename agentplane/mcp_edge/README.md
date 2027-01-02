@@ -91,7 +91,7 @@ A named Action requires a login Identity, which cannot hold that binding.
 `AGENTPLANE_MCP_EDGE_CONFIG_FILE` names the complete YAML settings file. It is the only environment
 input for static settings; `AGENTPLANE_MCP_EDGE_DATABASE_URL` is read explicitly from the PostgreSQL
 Secret and is not part of the file model. `actions_target` is the internal Action Service gRPC
-endpoint; `docs_url` is the internal static docs service HTTP base URL, and `docs_timeout` bounds reads. `policy_service` is required: the PolicyService
+endpoint. The DocsService entry in `tool_peers` supplies the gRPC endpoint for `get_guide`, and `docs_timeout` bounds reads. `policy_service` is required: the PolicyService
 endpoint and mutual-TLS caller (the edge's SVID) that supply live Identities. `actions_tls` verifies the Action Service SVID and presents the edge's service SVID, which OAuth
 requires; there is no bearer fallback if the certificate is unavailable.
 `operator_oidc` requires the
