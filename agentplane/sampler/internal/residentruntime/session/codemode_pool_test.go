@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -399,9 +400,15 @@ func newFixturePoolTools(t *testing.T, tools *CodeMode) fixturePoolTools {
 	store, owner := tools.store, tools.owner
 	handle := uuid.NewString()
 	origin := uuid.NewString()
+	// Notifications resolve their originating model call through this request.
+	call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: uuid.NewString(), Input: `{"code":"fixture"}`}
+	request, err := proto.Marshal(&intentrecord.CellRequest{Call: call.Proto()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	postgres.Exec(t, store.DB(), `INSERT INTO sampler_intent
 		(id, conversation_id, generation, effect_kind, request_proto, result_proto)
-		VALUES ($1,$2,$3,'cell','','')`, origin, owner.ConversationID, owner.Generation)
+		VALUES ($1,$2,$3,'cell',$4,'')`, origin, owner.ConversationID, owner.Generation, request)
 	if err := store.ScheduleCodeModeCell(ctx, owner, handle, origin, &codemodepb.CellStart{
 		Source: "fixture", Limits: fixturePoolLimits(),
 	}, []byte("[]")); err != nil {
