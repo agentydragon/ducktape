@@ -104,7 +104,7 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 		Logger:       options.Logger,
 		SchemaCache:  schemaCache,
 	})
-	server.AddReceivingMiddleware(advertiseCompatibleSchemas)
+	server.AddReceivingMiddleware(t.advertiseCompatibleSchemas)
 	var definitions []toolDefinition
 	if err := json.Unmarshal(toolsJSON, &definitions); err != nil {
 		panic(fmt.Sprintf("mcpserver: tools.json: %v", err))
@@ -147,7 +147,7 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 
 // advertiseCompatibleSchemas removes the root composition keywords that Claude rejects in
 // tool definitions. The registered schemas and server-side argument validation are unchanged.
-func advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHandler {
+func (t *tools) advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 		result, err := next(ctx, method, request)
 		list, ok := result.(*mcp.ListToolsResult)
@@ -164,10 +164,15 @@ func advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHandler {
 				return nil, fmt.Errorf("read input schema of %q: %w", tool.Name, err)
 			}
 			count := len(fields)
-			delete(fields, "oneOf")
-			delete(fields, "anyOf")
-			delete(fields, "allOf")
+			hidesProperties := false
+			for _, keyword := range compositionKeywords {
+				hidesProperties = hidesProperties || branchesDeclareProperties(fields[keyword])
+				delete(fields, keyword)
+			}
 			if len(fields) != count {
+				if hidesProperties {
+					t.logger.WarnContext(ctx, "root schema composition hid properties from the advertised tool schema", "tool", tool.Name)
+				}
 				listed := *tool
 				listed.InputSchema = fields
 				list.Tools[i] = &listed
@@ -175,6 +180,32 @@ func advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		return result, nil
 	}
+}
+
+var compositionKeywords = [...]string{"oneOf", "anyOf", "allOf"}
+
+// Follow composition branches, not constraints such as required or not.
+func branchesDeclareProperties(raw json.RawMessage) bool {
+	var branches []json.RawMessage
+	if json.Unmarshal(raw, &branches) != nil {
+		return false
+	}
+	for _, raw := range branches {
+		var branch map[string]json.RawMessage
+		if json.Unmarshal(raw, &branch) != nil {
+			continue // JSON Schema also permits boolean branches.
+		}
+		var properties map[string]json.RawMessage
+		if json.Unmarshal(branch["properties"], &properties) == nil && len(properties) != 0 {
+			return true
+		}
+		for _, keyword := range compositionKeywords {
+			if branchesDeclareProperties(branch[keyword]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // addTool registers one tool. The tool runs on a context a disconnect does not cancel, so a call that changes state

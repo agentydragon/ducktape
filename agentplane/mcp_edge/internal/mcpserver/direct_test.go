@@ -492,18 +492,23 @@ func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
 		}, "second": map[string]any{"type": "string"}},
 		"oneOf": []any{map[string]any{"required": []any{"first"}}, map[string]any{"required": []any{"second"}}},
 		"anyOf": []any{map[string]any{"required": []any{"first"}}, map[string]any{"required": []any{"second"}}},
-		"allOf": []any{map[string]any{"type": "object"}},
+		"allOf": []any{map[string]any{"properties": map[string]any{
+			"branch_only": map[string]any{"type": "string"},
+		}}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	catalog.ActionGroups[0].Actions[0].InputSchema = schema
-	session := newReflectedActionHarness(t, (&recordingCore{}).core(map[string]proto.Message{
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	h := newReflectedActionHarness(t, (&recordingCore{}).core(map[string]proto.Message{
 		"ListActionGroups": catalog,
 		"GetActionPolicy": &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{
 			AutoApprovalCandidates: []*pb.AutoApprovalCandidate{{Group: "test-mcp", Name: "alpha"}},
 		}},
-	}, noWatch), Options{MaxWaitSeconds: 2.5}).connect(t, callerToken)
+	}, noWatch), Options{MaxWaitSeconds: 2.5, Logger: logger})
+	session := h.connect(t, callerToken)
 	var cursor string
 	seen := map[string]bool{}
 	for {
@@ -541,9 +546,31 @@ func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
 			break
 		}
 	}
-	for _, name := range []string{waitForActionName, "get_action_request", "test_actions__SubmitActionRequest", "test-mcp__alpha"} {
+	for _, name := range []string{waitForActionName, "get_action_request", "test_actions__QueryActionRequests", "test_actions__SubmitActionRequest", "test-mcp__alpha"} {
 		if !seen[name] {
 			t.Errorf("listing did not cover %s", name)
 		}
+	}
+	// Wait for HTTP handlers to finish before reading their shared log buffer.
+	h.server.Close()
+	decoder := json.NewDecoder(&logs)
+	var warnedTools []string
+	for {
+		var record struct {
+			Level string `json:"level"`
+			Tool  string `json:"tool"`
+		}
+		if err := decoder.Decode(&record); err != nil {
+			if err == io.EOF {
+				break
+			}
+			t.Fatal(err)
+		}
+		if record.Level == slog.LevelWarn.String() && record.Tool != "" {
+			warnedTools = append(warnedTools, record.Tool)
+		}
+	}
+	if !slices.Equal(warnedTools, []string{"test-mcp__alpha"}) {
+		t.Errorf("warned about %v, want only the schema with a branch declaring properties", warnedTools)
 	}
 }
