@@ -38,7 +38,7 @@ import {
 } from "../../../references/links";
 import { environmentOperatingMode, environmentPhase } from "../../../environments/environment_status";
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
-import { EnvironmentIcon, IconDatabase } from "../../../ui/icons";
+import { EnvironmentIcon, StoragePoolIcon } from "../../../ui/icons";
 import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
 
@@ -272,7 +272,7 @@ export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGro
     }),
     rpcRead(getStoragePoolRead, {
       label: "Inspect storage pool",
-      args: ({ args }) => <ReferenceSelector icon={IconDatabase} name={args.name} size="sm" />,
+      args: ({ args }) => <ReferenceSelector icon={StoragePoolIcon} name={args.name} size="sm" />,
       result: ({ result }) =>
         result.pool ? <StoragePoolEntry pool={result.pool} /> : <Text size="sm">No storage pool returned.</Text>,
     }),

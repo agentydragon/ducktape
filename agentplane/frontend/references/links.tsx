@@ -11,16 +11,17 @@ import { Link } from "react-router";
 import type { Volume } from "../../controlplane/environments/api/environment_service_pb";
 import { useStoragePoolInventory } from "../environments/storage_pool_inventory";
 import { volumeNoun } from "../environments/volume_purpose";
+import { useOperatorThreadStates } from "../threads/operator_thread_states";
 import { formatBytes } from "../ui/format_bytes";
 import {
   EnvironmentIcon,
   IdentityIcon,
-  IconDatabase,
   IconKey,
   IconLink,
   IconListCheck,
   IconMessages,
   SessionIcon,
+  StoragePoolIcon,
   VolumeIcon,
 } from "../ui/icons";
 import { referenceName } from "./names";
@@ -59,7 +60,7 @@ interface RecordedProps extends ReferenceProps, LinkOptions {
   recordedName?: string;
 }
 
-type KindIcon = (props: SVGProps<SVGSVGElement>) => JSX.Element;
+type KindIcon = (props: SVGProps<SVGSVGElement>) => ReactNode;
 
 function textProps(size: MantineSize | undefined): { size?: MantineSize; inherit: boolean; style: CSSProperties } {
   return { size, inherit: size === undefined, style: NOWRAP };
@@ -264,7 +265,9 @@ function DirectReference({
 }
 
 export function ThreadLink(props: RecordedProps): JSX.Element {
-  return <DirectReference {...props} icon={IconMessages} kind="Thread" path={threadPath} name={props.recordedName} />;
+  const { rows } = useOperatorThreadStates();
+  const name = rows?.get(props.uid)?.title || props.recordedName;
+  return <DirectReference {...props} icon={IconMessages} kind="Thread" path={threadPath} name={name} />;
 }
 
 export function ActionRequestLink(props: RecordedProps): JSX.Element {
@@ -298,7 +301,7 @@ export function StoragePoolLink(props: RecordedProps): JSX.Element {
   return (
     <DirectReference
       {...props}
-      icon={IconDatabase}
+      icon={StoragePoolIcon}
       kind="Storage pool"
       path={storagePoolPath}
       name={poolNames?.get(props.uid) || props.recordedName}

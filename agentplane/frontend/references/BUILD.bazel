@@ -57,6 +57,7 @@ ts_library(
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/environments:storage_pool_inventory",
         "//agentplane/frontend/environments:volume_purpose",
+        "//agentplane/frontend/threads:operator_thread_states",
         "//agentplane/frontend/ui:format_bytes",
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:placeholder",
