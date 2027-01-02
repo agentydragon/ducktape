@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -75,7 +74,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		return "", err
 	}
 	defer unsubscribe()
-	state, err := r.store.ReadAdvance(ctx, owner, session.ID, false)
+	state, err := r.store.ReadAdvance(ctx, owner, session.ID)
 	if err != nil {
 		var providerRead *sessionstore.ProviderAdvanceReadError
 		if errors.As(err, &providerRead) {
@@ -98,7 +97,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 	}
 	completed := make(chan advanceResult, 1)
 	go func() {
-		result, err := r.advance(advanceCtx, owner, nil, session, state)
+		result, err := r.advance(advanceCtx, owner, session, state)
 		completed <- advanceResult{result: result, err: err}
 	}()
 	joined := false
@@ -156,7 +155,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 	}
 }
 
-func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session, state *sessionstore.Advance) (sessionstore.TurnResult, error) {
+func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, state *sessionstore.Advance) (sessionstore.TurnResult, error) {
 	if state.Stopped && state.Pending == nil {
 		return sessionstore.TurnInterrupted, nil
 	}
@@ -165,7 +164,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		return "", err
 	}
 	if frontier != nil && frontier.Kind == sessionstore.PendingIntentCompaction {
-		if err := r.compact(ctx, owner, live, session.Model); err != nil {
+		if err := r.compact(ctx, owner, session.Model); err != nil {
 			return "", err
 		}
 		return sessionstore.TurnCompact, nil
@@ -179,7 +178,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	}
 
 	if state.Pending != nil {
-		if state.Pending.Kind == sessionstore.PendingIntentCell && r.poolRead != nil {
+		if state.Pending.Kind == sessionstore.PendingIntentCell {
 			resumed, err := r.resumePoolExec(ctx, owner, state.Pending.ID)
 			if err != nil || resumed {
 				return sessionstore.TurnCell, err
@@ -190,13 +189,8 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if state.Stopped {
 		return sessionstore.TurnInterrupted, nil
 	}
-	if err := state.CheckLiveCells(live != nil); err != nil {
+	if err := state.CheckNoLegacyLiveCells(); err != nil {
 		return "", err
-	}
-	if live != nil {
-		if err := live.code.Err(); err != nil {
-			return "", err
-		}
 	}
 	conversation := state.Conversation
 	if frontier != nil {
@@ -242,14 +236,18 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 			}
 			return sessionstore.TurnCell, nil
 		}
-		if live == nil && r.poolRead == nil {
-			return "", &protocol.KnownFailureError{Message: "The pending code cell has no live host.", Evidence: &intentrecord.Failure{Reason: "pending code cell has no live host", Call: call.Proto()}}
-		}
 		intentID, _, err := r.store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: call}, nil, nil)
 		if err != nil {
 			return "", err
 		}
-		return r.runSteps(ctx, owner, live, session, adapter, &sessionstore.CellDispatch{IntentID: intentID, Call: *call}, samplingStep{})
+		step, err := r.executeCell(ctx, owner, session, intentID, *call)
+		if err != nil {
+			return "", err
+		}
+		if step.snapshot == nil {
+			return sessionstore.TurnCell, nil
+		}
+		return r.sampleStep(ctx, owner, session, adapter, step)
 	}
 	if frontier == nil {
 		// TODO: Codex rust-v0.162.1 keeps notify() outputs and user input in one arrival-ordered pending
@@ -281,7 +279,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	}
 	if frontier == nil && config.AutoCompactTokens != nil && conversation.ContextTokens != nil &&
 		*conversation.ContextTokens >= int(config.GetAutoCompactTokens()) && adapter.CanAutoCompact(conversation.Context()) {
-		if err := r.compact(ctx, owner, live, session.Model); err != nil {
+		if err := r.compact(ctx, owner, session.Model); err != nil {
 			return "", err
 		}
 		return sessionstore.TurnCompact, nil
@@ -323,7 +321,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		return "", &deferredError{cause: err}
 	}
-	return r.runSteps(ctx, owner, live, session, adapter, nil, step)
+	return r.sampleStep(ctx, owner, session, adapter, step)
 }
 
 type samplingStep struct {
@@ -334,50 +332,20 @@ type samplingStep struct {
 	recovery     protocol.Context // Only retries without a prepared snapshot use the read transcript.
 }
 
-// Stay under controlledAdvance's interrupt subscription while successive
-// transactions commit a next intent. A declined handoff returns to the full
-// drain, host reconciliation and recovery checks before any further work.
-func (r *Driver) runSteps(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session,
-	adapter protocolAdapter, cell *sessionstore.CellDispatch, step samplingStep,
-) (sessionstore.TurnResult, error) {
-	var err error
-	for {
-		if cell != nil {
-			step, err = r.executeCell(ctx, owner, live, session, cell.IntentID, cell.Call)
-			if err != nil {
-				return "", err
-			}
-			if step.snapshot == nil {
-				return sessionstore.TurnCell, nil
-			}
-		}
-		cell, err = r.sampleStep(ctx, owner, live, session, adapter, step)
-		if err != nil {
-			return "", err
-		}
-		if cell == nil {
-			return sessionstore.TurnSample, nil
-		}
-	}
-}
-
-func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session,
+func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session,
 	adapter protocolAdapter, step samplingStep,
-) (*sessionstore.CellDispatch, error) {
+) (sessionstore.TurnResult, error) {
 	config := r.settings.GetModels()[session.Model]
 	intentID, wire, snapshot := step.id, step.wire, step.snapshot
 	requestCtx := samplermetrics.WithRequest(ctx, intentID)
 	response, err := r.sampleProvider(requestCtx, owner, session, intentID, adapter, wire, step.extraHeaders, false)
 	if errors.Is(err, errProviderSteered) {
-		return nil, nil
+		return sessionstore.TurnSample, nil
 	}
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	samplermetrics.ResultReady(requestCtx)
-	// A persistence retry should still save the model reply if creating the
-	// next intent failed. Leave dispatch to the regular advance path then.
-	allowHandoff := snapshot != nil
 	validate := func(transcript protocol.Context) (*sessionstore.CellHandoff, error) {
 		pending, err := transcript.PendingCalls()
 		if err != nil {
@@ -388,19 +356,13 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 				return nil, &protocol.KnownFailureError{Message: "A pending model tool call has an invalid tool encoding.", Evidence: &intentrecord.Failure{Reason: "invalid model tool encoding", Call: call.Proto()}}
 			}
 		}
-		if allowHandoff && len(pending) > 0 && pending[0].IsModelTool(samplersettings.ExecEncoding(config)) &&
-			live != nil && live.code.Err() == nil && ctx.Err() == nil && !r.isDraining() {
-			return &sessionstore.CellHandoff{HostInstance: live.instanceID(), Call: pending[0]}, nil
-		}
 		return nil, nil
 	}
-	var dispatch *sessionstore.CellDispatch
 
 	err = r.finishProvider(ctx, owner, intentID, func(writeCtx context.Context) error {
 		if snapshot != nil {
 			var finishErr error
-			dispatch, finishErr = r.store.FinishPreparedSampling(writeCtx, owner, intentID, snapshot, response.Audit, response.Records, response.ContextTokens, validate)
-			allowHandoff = false
+			_, finishErr = r.store.FinishPreparedSampling(writeCtx, owner, intentID, snapshot, response.Audit, response.Records, response.ContextTokens, validate)
 			return finishErr
 		}
 		// Recovery replays the durable request and has no prepared snapshot.
@@ -415,29 +377,21 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 	})
 	if errors.As(err, new(*sessionstore.InvalidSamplingContinuationError)) {
 		failure := &protocol.KnownFailureError{Message: "The model response is not a valid continuation of the conversation.", Evidence: &intentrecord.Failure{Reason: "invalid native conversation continuation", Result: response.Audit, Error: err.Error()}}
-		return nil, r.providerFailure(ctx, owner, session, intentID, failure)
+		return "", r.providerFailure(ctx, owner, session, intentID, failure)
 	}
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return dispatch, nil
+	return sessionstore.TurnSample, nil
 }
 
-func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session, intentID string, call protocol.ToolInvocation) (samplingStep, error) {
-	var legacy *CodeMode
-	if live != nil {
-		legacy = live.code
-	}
-	result, err := r.invokeCodeMode(samplermetrics.WithRequest(ctx, intentID), owner, legacy, intentID, call)
+func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, intentID string, call protocol.ToolInvocation) (samplingStep, error) {
+	result, err := r.invokeCodeMode(samplermetrics.WithRequest(ctx, intentID), owner, intentID, call)
 	if err != nil {
 		var preparation *execPreparationError
-		var hostError *codemode.ResponseError
 		switch {
 		case errors.As(err, &preparation):
 			result.Output = []protocol.ContentPart{{Type: "input_text", Text: preparation.Error()}}
-		case errors.As(err, &hostError) && hostError.Phase == codemode.OperationResponsePhase:
-			result.Output = []protocol.ContentPart{{Type: "input_text", Text: hostError.Message}}
-			result.HostError = hostError.Evidence()
 		default:
 			var known *protocol.KnownFailureError
 			if errors.As(err, &known) {
@@ -450,13 +404,13 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 		result.Success = new(false)
 	}
 	connection, connErr := r.settings.Connection(session.Model)
-	if connErr != nil || session.ActiveCommand == nil || legacy != nil && legacy.Err() != nil || ctx.Err() != nil || r.isDraining() {
+	if connErr != nil || session.ActiveCommand == nil || ctx.Err() != nil || r.isDraining() {
 		return samplingStep{}, r.store.FinishTool(ctx, owner, intentID, call, result)
 	}
 	config := r.settings.GetModels()[session.Model]
 	next := sessionstore.SamplingHandoff{
 		Drain:        r.slot.Drain(),
-		HostInstance: live.instanceID(), SessionID: session.ID, CommandID: *session.ActiveCommand,
+		HostInstance: sessionstore.RetiredCodeHostInstanceID, SessionID: session.ID, CommandID: *session.ActiveCommand,
 		Request:     sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config),
 		Preparation: requestPreparation(config, session, protocol.SessionAttribution{}, false, r.settings.Tools()),
 		Policy:      runtimeProviderAttemptPolicy(r.settings, config, nil),

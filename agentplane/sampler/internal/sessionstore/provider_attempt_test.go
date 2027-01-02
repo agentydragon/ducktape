@@ -201,7 +201,7 @@ func TestProviderAttemptLeaseAndOwnerFences(t *testing.T) {
 func TestReadAdvanceInterruptFencesDispatch(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitProviderCommand(t, store, owner, session.ID, "advance-interrupt", false)
-	step, err := store.ReadAdvance(t.Context(), owner, session.ID, true)
+	step, err := store.ReadAdvance(t.Context(), owner, session.ID)
 	if err != nil || len(step.Interrupts) != 0 || step.Conversation == nil || step.Conversation.Transcript.RecordCount() == 0 {
 		t.Fatalf("ordinary advance step=%+v err=%v", step, err)
 	}
@@ -215,7 +215,7 @@ func TestReadAdvanceInterruptFencesDispatch(t *testing.T) {
 	if !errors.As(err, new(InterruptPendingError)) {
 		t.Fatalf("dispatch after interrupt: %v", err)
 	}
-	step, err = store.ReadAdvance(t.Context(), owner, session.ID, true)
+	step, err = store.ReadAdvance(t.Context(), owner, session.ID)
 	if err != nil || len(step.Interrupts) != 1 || step.Interrupts[0] != id || step.Conversation != nil {
 		t.Fatalf("interrupted advance step=%+v err=%v", step, err)
 	}
@@ -228,7 +228,7 @@ func TestReadAdvanceDefersContextDuringRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	step, err := store.ReadAdvance(t.Context(), owner, session.ID, true)
+	step, err := store.ReadAdvance(t.Context(), owner, session.ID)
 	if err != nil || step.Current == nil || step.Current.IntentID != id || step.Conversation != nil {
 		t.Fatalf("unresolved provider advance step=%+v err=%v", step, err)
 	}
@@ -236,7 +236,7 @@ func TestReadAdvanceDefersContextDuringRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	step, err = store.ReadAdvance(t.Context(), owner, session.ID, true)
+	step, err = store.ReadAdvance(t.Context(), owner, session.ID)
 	if err != nil || len(step.Interrupts) != 1 || step.Interrupts[0] != interrupt || step.Pending == nil || step.Pending.ID != id || step.Current != nil || step.Conversation != nil {
 		t.Fatalf("interrupt must precede provider recovery with the pending intent: step=%+v err=%v", step, err)
 	}
@@ -254,18 +254,18 @@ func TestProviderAdvanceStateCombinesAttemptFrontierAndLiveCellChecks(t *testing
 		t.Fatal(err)
 	}
 	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
-	if err != nil || !state.LiveCellsPresent || state.CheckLiveCells(false) == nil {
+	if err != nil || !state.LiveCellsPresent || state.CheckNoLegacyLiveCells() == nil {
 		t.Fatalf("unavailable live cell state=%+v err=%v", state, err)
 	}
-	if err := state.CheckLiveCells(true); err != nil {
-		t.Fatalf("available same-generation cell state=%+v err=%v", state, err)
+	if state.LiveCellGenerationMismatch {
+		t.Fatalf("same-generation cell recorded as stale: %+v", state)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_cell SET generation=$3 WHERE id=$1 AND conversation_id=$2`,
 		"advance-live-cell", owner.ConversationID, owner.Generation+1); err != nil {
 		t.Fatal(err)
 	}
 	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
-	if err != nil || !state.LiveCellsPresent || !state.LiveCellGenerationMismatch || state.CheckLiveCells(true) == nil {
+	if err != nil || !state.LiveCellsPresent || !state.LiveCellGenerationMismatch || state.CheckNoLegacyLiveCells() == nil {
 		t.Fatalf("old-generation live cell state=%+v err=%v", state, err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `DELETE FROM sampler_cell WHERE id=$1 AND conversation_id=$2`, "advance-live-cell", owner.ConversationID); err != nil {
@@ -1519,7 +1519,7 @@ func TestReadAdvanceSamplingInputs(t *testing.T) {
 	ctx := t.Context()
 	check := func(turn string, notifications, commands bool) {
 		t.Helper()
-		step, err := store.ReadAdvance(ctx, owner, session.ID, true)
+		step, err := store.ReadAdvance(ctx, owner, session.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

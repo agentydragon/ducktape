@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *liveHost, model string) error {
+func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, model string) error {
 	session, err := r.store.GetSessionForConversation(ctx, owner)
 	if err != nil {
 		return err
@@ -29,7 +29,7 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 	if frontier != nil && frontier.Kind != sessionstore.PendingIntentCompaction {
 		return protocol.ErrPrecondition
 	}
-	if err := state.CheckLiveCells(live != nil && live.code.Err() == nil); err != nil {
+	if err := state.CheckNoLegacyLiveCells(); err != nil {
 		return err
 	}
 	conversation, err := r.store.Read(ctx, owner)

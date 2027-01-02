@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/pprof"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,12 +32,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestJSONExecPreparesNativeCodeWithoutChangingSource(t *testing.T) {
@@ -154,7 +154,7 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 			if resumed, err := runtime.resumePoolExec(ctx, owner, intent); err != nil || !resumed {
 				t.Fatalf("resume = %v, %v", resumed, err)
 			}
-			turnResult, err := advanceFixture(t, runtime, owner, nil, session)
+			turnResult, err := advanceFixture(t, runtime, owner, session)
 			if err != nil || turnResult != sessionstore.TurnSample || requests.Load() != 1 {
 				t.Fatalf("advance = %q, %v, requests=%d", turnResult, err, requests.Load())
 			}
@@ -511,41 +511,27 @@ func TestModelFacingCodeModeOutputUsesConfiguredBudgetUnlessOverridden(t *testin
 		name, input    string
 		wantTruncation bool
 	}{
-		{"configured default", `{"code":"text('fixture result')"}`, true},
-		{"explicit override", `{"code":"text('fixture result')","max_output_tokens":100}`, false},
+		{"configured default", `{"code":"text('fixture result')","yield_time_ms":20000}`, true},
+		{"explicit override", `{"code":"text('fixture result')","yield_time_ms":20000,"max_output_tokens":100}`, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "budget-test", Input: test.input}
-			store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
-			code.budgets.CodeModeDefaultOutputTokens = 5
+			store, session, owner, runtime, tools := newPoolAdvanceFixture(t, call)
+			runtime.settings.ToolBudgets.CodeModeDefaultOutputTokens = new(int32(5))
 			rawText := strings.Repeat("fixture output ", 15)
-			observation := wiretest.MustMarshalJSON(t, map[string]any{"Result": map[string]any{
-				"cell_id": "budget-cell", "content_items": []protocol.ContentPart{{Type: "input_text", Text: rawText}},
-			}})
-			result, err := advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
-				started := wiretest.MustMarshalJSON(t, codemode.HostResponse{Type: "execution/started", CellID: "budget-cell"})
-				if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
-					t.Fatal(err)
-				}
-				if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
-					t.Fatal(err)
-				}
+			result, err := advanceWithPoolWorker(t, runtime, owner, session, func() {
+				claimFixtureAdvanceCell(t, runtime, tools).finishWithText(t, rawText)
 			})
-			if err != nil || result != "cell" {
+			if err != nil || result != sessionstore.TurnCell {
 				t.Fatalf("advance=(%q, %v), want completed tool output", result, err)
 			}
-			conversation, err := store.Read(t.Context(), owner)
-			if err != nil {
-				t.Fatal(err)
-			}
-			items := testsupport.ResponsesItems(t, conversation.Transcript)
-			item := items[len(items)-1]
-			if item.CallID != call.CallID || len(item.Output) != 2 {
+			item := lastFixtureToolOutput(t, store, owner)
+			if !item.IsToolOutput() || item.CallID != call.CallID || len(item.Output) != 2 {
 				t.Fatalf("unexpected tool output: %+v", item)
 			}
 			if actual := item.Output[1].Text; test.wantTruncation {
 				if !strings.Contains(actual, "Warning: truncated output") || strings.Contains(actual, rawText) {
-					t.Fatalf("configured default did not truncate host output: %q", actual)
+					t.Fatalf("configured default did not truncate pool output: %q", actual)
 				}
 			} else if actual != rawText {
 				t.Fatalf("per-call override changed output: %q", actual)
@@ -554,229 +540,172 @@ func TestModelFacingCodeModeOutputUsesConfiguredBudgetUnlessOverridden(t *testin
 	}
 }
 
-func TestHostAdmissionRejectionPreservesLiveCodeModeSessionForNextExec(t *testing.T) {
+func TestRejectedPoolExecPreservesLiveWorkAndNextExec(t *testing.T) {
+	ctx := t.Context()
 	call := protocol.ToolInvocation{
-		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "rejected-call", Input: `{"code":"text(1)"}`,
+		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "rejected-call", Input: `{"code":""}`,
 	}
-	store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
-	originalHost := live.instanceID()
-	unrelatedCell := code.CellHandle("unrelated-cell")
-	if err := store.CellResult(t.Context(), owner, unrelatedCell, "live"); err != nil {
+	store, session, owner, runtime, tools := newPoolAdvanceFixture(t, call)
+	background := newFixturePoolTools(t, tools)
+	if err := background.worker.StoreValue(ctx, background.claim, "retained", []byte(`"retained"`)); err != nil {
 		t.Fatal(err)
 	}
+	assertRejectedPoolCall(t, runtime, owner, session, call.CallID, "Error:")
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell WHERE session_id=$1`, session.ID); count != 1 {
+		t.Fatalf("rejected exec scheduled a worker: %d cells, want only the background cell", count)
+	}
+	assertFixtureCellStillLive(t, store, owner, background.handle)
 
-	result, advanceErr := advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
-		if err := peer.Send(codemode.Frame{
-			Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "error", Message: "host admission rejected"},
-		}); err != nil {
+	next := protocol.ToolInvocation{
+		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "next-call",
+		Input: `{"code":"text(load('retained'))","yield_time_ms":20000}`,
+	}
+	storetest.AppendModelToolCall(t, store, owner, next)
+	result, err := advanceWithPoolWorker(t, runtime, owner, session, func() {
+		cell := claimFixtureAdvanceCell(t, runtime, tools)
+		value, err := cell.worker.LoadValue(ctx, cell.claim, "retained")
+		if err != nil || string(value) != `"retained"` {
+			t.Fatalf("next worker read saved value %s, %v", value, err)
+		}
+		text, err := strconv.Unquote(string(value))
+		if err != nil {
 			t.Fatal(err)
 		}
+		cell.finishWithText(t, text)
 	})
-	if advanceErr != nil || result != "cell" {
-		t.Fatalf("rejected exec advance=(%q, %v), want model-visible tool output", result, advanceErr)
+	if err != nil || result != sessionstore.TurnCell {
+		t.Fatalf("next exec advance=(%q, %v), want successful tool output", result, err)
 	}
+	if output := lastFixtureToolOutput(t, store, owner); output.CallID != next.CallID || len(output.Output) < 2 || output.Output[len(output.Output)-1].Text != "retained" {
+		t.Fatalf("next exec did not use the same Session's stored value: %+v", output)
+	}
+	assertToolResultSucceeded(t, store, owner, next.CallID, true)
+	assertFixtureCellStillLive(t, store, owner, background.handle)
+}
+
+func TestPoolWaitAndTerminateRejectUnknownCellWithoutChangingOtherWork(t *testing.T) {
+	for _, terminate := range []bool{false, true} {
+		t.Run(fmt.Sprintf("terminate=%t", terminate), func(t *testing.T) {
+			call := protocol.ToolInvocation{
+				Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "wait-call",
+				Input: fmt.Sprintf(`{"cell_id":"unknown-cell","terminate":%t}`, terminate),
+			}
+			store, session, owner, runtime, tools := newPoolAdvanceFixture(t, call)
+			background := newFixturePoolTools(t, tools)
+			assertRejectedPoolCall(t, runtime, owner, session, call.CallID, "cell_id is unknown or expired")
+			assertFixtureCellStillLive(t, store, owner, background.handle)
+			if err := background.worker.Renew(t.Context(), background.claim, time.Minute); err != nil {
+				t.Fatalf("unrelated cell lost its worker claim: %v", err)
+			}
+		})
+	}
+}
+
+func assertRejectedPoolCall(t *testing.T, runtime *Driver, owner sessionstore.Owner, session *sessionstore.Session, callID, message string) {
+	t.Helper()
+	result, err := advanceFixture(t, runtime, owner, session)
+	if err != nil || result != sessionstore.TurnCell {
+		t.Fatalf("rejected call advance=(%q, %v), want model-visible tool output", result, err)
+	}
+	output := lastFixtureToolOutput(t, runtime.store, owner)
+	if !output.IsToolOutput() || output.CallID != callID || len(output.Output) != 1 || !strings.Contains(output.Output[0].Text, message) {
+		t.Fatalf("rejected call output=%+v, want %q", output, message)
+	}
+	assertToolResultSucceeded(t, runtime.store, owner, callID, false)
+	var matches int
+	for _, intent := range storetest.CellIntents(t, runtime.store, owner.ConversationID) {
+		if intent.Request.GetCall().GetCallId() != callID {
+			continue
+		}
+		matches++
+		evidence := intent.Result.GetOutput()
+		if evidence == nil || evidence.Dispatched == nil || evidence.GetDispatched() || evidence.GetHostError() != nil {
+			t.Fatalf("rejected call made an unverified dispatch or host claim: %v", evidence)
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("rejected call %q has %d cell intents, want 1", callID, matches)
+	}
+}
+
+func lastFixtureToolOutput(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner) responses.Item {
+	t.Helper()
 	conversation, err := store.Read(t.Context(), owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	items := testsupport.ResponsesItems(t, conversation.Transcript)
 	if conversation.Pending != nil || len(items) < 2 {
-		t.Fatalf("rejected exec left pending work or no output: pending=%+v items=%+v", conversation.Pending, items)
+		t.Fatalf("advance left pending work or no output: pending=%+v items=%+v", conversation.Pending, items)
 	}
-	if output := items[len(items)-1]; !output.IsToolOutput() || output.CallID != call.CallID || len(output.Output) != 1 || output.Output[0].Text != "host admission rejected" {
-		t.Fatalf("rejected exec output=%+v", output)
-	}
-	state, err := store.ExecutionState(t.Context(), owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(state.Cells) != 1 || state.Cells[0].ID != unrelatedCell || state.Cells[0].Status != "live" {
-		t.Fatalf("unrelated live cell changed after rejection: %+v", state.Cells)
-	}
-	if code.Err() != nil || live.instanceID() != originalHost {
-		t.Fatalf("host binding changed after rejection: binding error=%v", code.Err())
-	}
-	assertToolResultSucceeded(t, store, owner, call.CallID, false)
-	hostError := storetest.CellResult(t, store, owner.ConversationID).GetOutput().GetHostError()
-	if hostError.GetMethod() != "session/execute" || hostError.GetPhase() != string(codemode.OperationResponsePhase) ||
-		hostError.ExecutionStarted == nil || *hostError.ExecutionStarted {
-		t.Fatalf("rejection evidence=%v", hostError)
-	}
-
-	nextCall := protocol.ToolInvocation{
-		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "next-call", Input: `{"code":"text(load('retained'))"}`,
-	}
-	storetest.AppendModelToolCall(t, store, owner, nextCall)
-	result, advanceErr = advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
-		started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "next-cell"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
-			t.Fatal(err)
-		}
-		observation := json.RawMessage(`{"Result":{"cell_id":"next-cell","content_items":[{"type":"input_text","text":"retained"}]}}`)
-		if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if advanceErr != nil || result != "cell" {
-		t.Fatalf("next exec advance=(%q, %v), want successful tool output", result, advanceErr)
-	}
-	conversation, err = store.Read(t.Context(), owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	items = testsupport.ResponsesItems(t, conversation.Transcript)
-	if output := items[len(items)-1]; output.CallID != nextCall.CallID || len(output.Output) < 2 || output.Output[len(output.Output)-1].Text != "retained" {
-		t.Fatalf("next exec did not run through the retained logical session: %+v", output)
-	}
-	assertToolResultSucceeded(t, store, owner, nextCall.CallID, true)
-	if code.Err() != nil || live.code.ID() != code.ID() {
-		t.Fatalf("next exec replaced or failed the logical Code Mode session: err=%v", code.Err())
-	}
+	return items[len(items)-1]
 }
 
-func TestHostWaitAndTerminateErrorsAreToolOutputsWithoutLifecycleClaims(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		input  string
-		method string
-	}{
-		{name: "wait", input: `{"cell_id":"cell"}`, method: "session/wait"},
-		{name: "terminate", input: `{"cell_id":"cell","terminate":true}`, method: "session/terminate"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "wait", CallID: "wait-call", Input: test.input}
-			store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
-			cell := code.CellHandle("cell")
-			if err := store.CellResult(t.Context(), owner, cell, "live"); err != nil {
-				t.Fatal(err)
-			}
-			result, advanceErr := advanceWithFakeOperation(t, runtime, live, code, peer, test.method, func(id int64) {
-				if err := peer.Send(codemode.Frame{
-					Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "error", Message: "host operation returned an error"},
-				}); err != nil {
-					t.Fatal(err)
-				}
-			})
-			if advanceErr != nil || result != "cell" {
-				t.Fatalf("%s error advance=(%q, %v), want model-visible tool output", test.name, result, advanceErr)
-			}
-			conversation, err := store.Read(t.Context(), owner)
-			if err != nil {
-				t.Fatal(err)
-			}
-			items := testsupport.ResponsesItems(t, conversation.Transcript)
-			output := items[len(items)-1]
-			if !output.IsToolOutput() || output.CallID != call.CallID || len(output.Output) != 1 || output.Output[0].Text != "host operation returned an error" {
-				t.Fatalf("%s error output=%+v", test.name, output)
-			}
-			assertToolResultSucceeded(t, store, owner, call.CallID, false)
-			state, err := store.ExecutionState(t.Context(), owner)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(state.Cells) != 1 || state.Cells[0].ID != cell || state.Cells[0].Status != "live" {
-				t.Fatalf("%s error changed cell lifecycle: %+v", test.name, state.Cells)
-			}
-			if code.Err() != nil {
-				t.Fatalf("%s error failed its JavaScript binding: %v", test.name, code.Err())
-			}
-			intentResult := storetest.CellResult(t, store, owner.ConversationID)
-			hostError := intentResult.GetOutput().GetHostError()
-			if hostError.GetMethod() != test.method || hostError.GetPhase() != string(codemode.OperationResponsePhase) {
-				t.Fatalf("%s response evidence=%v", test.name, intentResult)
-			}
-			if hostError.ExecutionStarted != nil {
-				t.Fatalf("%s error made an unverified lifecycle claim: %v", test.name, intentResult)
-			}
-		})
+func assertFixtureCellStillLive(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner, handle string) {
+	t.Helper()
+	state, err := store.ReadCodeModeCell(t.Context(), owner, handle, 1)
+	if err != nil || state.Finished || state.Expired || state.Collected || state.ReadSeq != 0 {
+		t.Fatalf("unrelated cell %q changed lifecycle or cursor: %+v, %v", handle, state, err)
 	}
 }
 
 func TestCodeModeOperationalFailuresDoNotBecomeToolOutputs(t *testing.T) {
-	for _, test := range []struct {
-		name    string
-		respond func(*testing.T, *runtimetesting.CodeModePeer, int64, sessionstore.Owner, *sessionstore.Store)
-	}{
-		{
-			name: "transport loss",
-			respond: func(t *testing.T, peer *runtimetesting.CodeModePeer, _ int64, _ sessionstore.Owner, _ *sessionstore.Store) {
-				peer.Crash()
-			},
-		},
-		{
-			name: "unknown response status",
-			respond: func(t *testing.T, peer *runtimetesting.CodeModePeer, id int64, _ sessionstore.Owner, _ *sessionstore.Store) {
-				if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "unexpected"}}); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
-			name: "empty host error message",
-			respond: func(t *testing.T, peer *runtimetesting.CodeModePeer, id int64, _ sessionstore.Owner, _ *sessionstore.Store) {
-				if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "error"}}); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
-			name: "initial response host error after execution started",
-			respond: func(t *testing.T, peer *runtimetesting.CodeModePeer, id int64, _ sessionstore.Owner, _ *sessionstore.Store) {
-				started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "started-cell"})
+	for _, name := range []string{"observation cancelled", "malformed durable event", "owner lost during observation"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(1)","yield_time_ms":20000}`}
+			store, session, owner, runtime, tools := newPoolAdvanceFixture(t, call)
+			var check func(error) bool
+			advanceCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			var result sessionstore.TurnResult
+			var advanceErr error
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				result, advanceErr = runtime.advanceWithoutInterrupts(advanceCtx, owner, session)
+			}()
+			cell := claimFixtureAdvanceCell(t, runtime, tools)
+			switch name {
+			case "observation cancelled":
+				check = func(err error) bool { return errors.Is(err, context.Canceled) }
+				cancel()
+			case "malformed durable event":
+				check = func(err error) bool { return err != nil && strings.Contains(err.Error(), "decode Code Mode event") }
+				cell.appendText(t, "fixture output")
+				tx, err := store.DB().BeginTx(ctx, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
+				defer tx.Rollback()
+				if _, err := tx.ExecContext(ctx, `UPDATE code_mode_cell_event SET event_proto=$3 WHERE session_id=$1 AND cell_id=$2`, session.ID, cell.handle, []byte{0xff}); err != nil {
 					t.Fatal(err)
 				}
-				if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(id), Result: &codemode.WireResult{Status: "error", Message: "initial observation failed"}}); err != nil {
+				if _, err := tx.ExecContext(ctx, `SELECT pg_notify('code_mode_cell_activity', $1)`, session.ID); err != nil {
 					t.Fatal(err)
 				}
-			},
-		},
-		{
-			name: "store journal failure",
-			respond: func(t *testing.T, peer *runtimetesting.CodeModePeer, id int64, owner sessionstore.Owner, store *sessionstore.Store) {
-				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET owner=$2 WHERE id=$1`, owner.ConversationID, "00000000-0000-4000-8000-000000000001"); err != nil {
+				if err := tx.Commit(); err != nil {
 					t.Fatal(err)
 				}
-				if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "error", Message: "host admission rejected"}}); err != nil {
+			case "owner lost during observation":
+				check = func(err error) bool { return errors.As(err, new(*sessionstore.LostOwnershipError)) }
+				if err := store.Release(ctx, owner); err != nil {
 					t.Fatal(err)
 				}
-			},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(1)"}`}
-			store, owner, runtime, live, _, peer := newCodeModeAdvanceFixture(t, call)
-			session, err := store.GetSessionForConversation(t.Context(), owner)
-			if err != nil {
-				t.Fatal(err)
+				cell.finishWithText(t, "still owned by the pool")
 			}
-			advanceDone := make(chan error, 1)
-			go func() {
-				_, err := advanceFixture(t, runtime, owner, live, session)
-				advanceDone <- err
-			}()
-			request := runtimetesting.ReceiveCodeOperationRequest(t, peer, live.code.ID(), "session/execute")
-			test.respond(t, peer, request.ID, owner, store)
 			select {
-			case err := <-advanceDone:
-				if err == nil {
-					t.Fatal("operational host or journal failure became a tool output")
+			case <-done:
+				if !check(advanceErr) || result != "" {
+					t.Fatalf("operational failure became a tool output: advance=(%q, %v)", result, advanceErr)
 				}
-			case <-time.After(3 * time.Second):
+			case <-time.After(10 * time.Second):
 				t.Fatal("advance did not return after the operational failure")
 			}
-			var pending bool
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT pending_intent_id IS NOT NULL FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&pending); err != nil {
-				t.Fatal(err)
-			}
-			if !pending {
-				t.Fatal("operational failure cleared the cell intent")
+			if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_conversation c
+				JOIN sampler_intent i ON i.id=c.pending_intent_id
+				WHERE c.id=$1 AND i.effect_kind='cell' AND i.result_proto IS NULL`, owner.ConversationID); count != 1 {
+				t.Fatal("operational failure cleared or settled the cell intent")
 			}
 		})
 	}
@@ -806,86 +735,6 @@ func assertToolResultSucceeded(t *testing.T, store *sessionstore.Store, owner se
 		return
 	}
 	t.Fatalf("no completed tool result for %q", callID)
-}
-
-func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*sessionstore.Store, sessionstore.Owner, *Driver, *liveHost, *CodeMode, *runtimetesting.CodeModePeer) {
-	t.Helper()
-	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
-	manager, peers := newFakeCodeModeManager(t)
-	manager.store = store
-	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, &executor.Executor{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if call.Name == "wait" {
-		var input struct {
-			CellID    string `json:"cell_id"`
-			Terminate bool   `json:"terminate"`
-		}
-		if err := json.Unmarshal([]byte(call.Input), &input); err != nil {
-			t.Fatal(err)
-		}
-		input.CellID = code.CellHandle("cell")
-		encoded, err := json.Marshal(input)
-		if err != nil {
-			t.Fatal(err)
-		}
-		call.Input = string(encoded)
-	}
-	storetest.AppendModelToolCall(t, store, owner, call)
-	execEncoding := protocol.ExecEncodingJSON
-	if call.Name == "wait" {
-		execEncoding = protocol.ExecEncodingFreeform
-	}
-	settings := samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{
-		Connections: map[string]*samplerconfig.Connection{
-			"provider": {BaseUrl: proto.String("https://provider.invalid"), Auth: testsupport.BearerAuth("fixture-credential")},
-		},
-		Models: map[string]*samplerconfig.Model{
-			"fixture-model": {
-				Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()},
-				ExecToolEncoding: testsupport.ExecToolEncoding(execEncoding), ReasoningEfforts: []string{""},
-			},
-		},
-		RpcTimeout: durationpb.New(2 * time.Second),
-	})}
-	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), slot: testSlot{}}
-	return store, owner, runtime, &liveHost{host: manager, code: code}, code, peers()[0]
-}
-
-func advanceWithFakeOperation(
-	t *testing.T,
-	runtime *Driver,
-	live *liveHost,
-	code *CodeMode,
-	peer *runtimetesting.CodeModePeer,
-	wantMethod string,
-	respond func(int64),
-) (sessionstore.TurnResult, error) {
-	t.Helper()
-	type outcome struct {
-		result sessionstore.TurnResult
-		err    error
-	}
-	done := make(chan outcome, 1)
-	session, err := runtime.store.GetSessionForConversation(t.Context(), code.owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() {
-		result, err := advanceFixture(t, runtime, code.owner, live, session)
-		done <- outcome{result: result, err: err}
-	}()
-	// advance has no deadline for issuing the operation; its durable writes before the request can
-	// take seconds on a loaded executor. Wait for the request or for advance itself. A wedge ends at the
-	// test timeout, whose goroutine dump shows where advance is blocked.
-	request, issued := runtimetesting.ReceiveCodeOperationRequestBefore(t, peer, code.ID(), wantMethod, done)
-	if !issued {
-		t.Fatalf("advance returned before issuing %s", wantMethod)
-	}
-	respond(request.ID)
-	finished := <-done
-	return finished.result, finished.err
 }
 
 // runtimetesting.ReceiveCodeOperationRequest returns the next request for method; an empty sessionID matches
@@ -1116,98 +965,66 @@ func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, maxYieldTi
 	return NewCodeModeHost(manager, nil, nil, true, storetest.Settings().Tools()), peers, directory
 }
 
-func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
+func TestPoolAdvanceSamplesExecutesAndResamples(t *testing.T) {
 	ctx := t.Context()
-	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	store, session, owner, runtime, tools := newPoolAdvanceFixture(t, protocol.ToolInvocation{})
 	admitProviderCommand(t, store, owner, session.ID, "turn", false)
-	manager, peers := newFakeCodeModeManager(t)
-	manager.store = store
-	code, err := manager.OpenSession(ctx, session.ConversationID, owner, &executor.Executor{})
+	runtime.settings.Models[session.Model].ExecToolEncoding = testsupport.ExecToolEncoding(protocol.ExecEncodingFreeform)
+	requests := serveToolContinuation(t, runtime, true)
+	if result, err := advanceFixture(t, runtime, owner, session); err != nil || result != sessionstore.TurnSample || requests.Load() != 1 {
+		t.Fatalf("first advance=%q err=%v requests=%d", result, err, requests.Load())
+	}
+	session, err := store.GetSessionForConversation(ctx, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer code.Detach(ctx)
-	if err := store.StampCodeHostInstance(ctx, owner, manager.InstanceID()); err != nil {
-		t.Fatal(err)
+	if result, err := advanceWithPoolWorker(t, runtime, owner, session, func() {
+		claimFixtureAdvanceCell(t, runtime, tools).finishWithText(t, "output-from-execution")
+	}); err != nil || result != sessionstore.TurnCell || requests.Load() != 1 {
+		t.Fatalf("cell advance=%q err=%v requests=%d", result, err, requests.Load())
 	}
-	settings := fixtureSettings()
-	settings.Models[session.Model] = settings.Models["test-model"]
-	runtime := &Driver{store: store, settings: settings, slot: testSlot{}}
-	requests := serveToolContinuation(t, runtime, true)
-	peer := peers()[0]
-	result, err := advanceWithFakeOperation(t, runtime, &liveHost{host: manager, code: code}, code, peer, "session/execute", func(id int64) {
-		completeFakeExecution(t, peer, id)
-	})
-	if err != nil || result != sessionstore.TurnSample || requests.Load() != 2 {
-		t.Fatalf("advance=%q err=%v requests=%d", result, err, requests.Load())
+	if result, err := advanceFixture(t, runtime, owner, session); err != nil || result != sessionstore.TurnSample || requests.Load() != 2 {
+		t.Fatalf("continuation advance=%q err=%v requests=%d", result, err, requests.Load())
 	}
 	conversation, err := store.Read(ctx, owner)
 	if err != nil || conversation.Pending != nil || !conversation.Transcript.TurnComplete() {
-		t.Fatalf("expected complete turn after one advance: %v", err)
+		t.Fatalf("expected complete turn after resampling: %v", err)
 	}
+	assertToolResultSucceeded(t, store, owner, "first", true)
 }
 
-func TestCodeModeFramesAreJournaledOnlyWhenEnabled(t *testing.T) {
-	for _, frames := range []bool{true, false} {
-		t.Run(fmt.Sprintf("frames=%t", frames), func(t *testing.T) {
-			ctx := t.Context()
-			store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
-			admitProviderCommand(t, store, owner, session.ID, "turn", false)
-			manager, peers := newFakeCodeModeManager(t)
-			manager.store, manager.journalFrames = store, frames
-			code, err := manager.OpenSession(ctx, session.ConversationID, owner, &executor.Executor{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer code.Detach(ctx)
-			if err := store.StampCodeHostInstance(ctx, owner, manager.InstanceID()); err != nil {
-				t.Fatal(err)
-			}
-			settings := fixtureSettings()
-			settings.Models[session.Model] = settings.Models["test-model"]
-			runtime := &Driver{store: store, settings: settings, slot: testSlot{}}
-			serveToolContinuation(t, runtime, true)
-			peer := peers()[0]
-			if _, err := advanceWithFakeOperation(t, runtime, &liveHost{host: manager, code: code}, code, peer, "session/execute", func(id int64) {
-				completeFakeExecution(t, peer, id)
-			}); err != nil {
-				t.Fatal(err)
-			}
-			boundaries := map[string]int{}
-			for after := uint64(0); ; {
-				entries, err := store.Events(ctx, session.ID, after, 256)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(entries) == 0 {
-					break
-				}
-				for _, entry := range entries {
-					if boundary := entry.GetEvent().GetBoundaryRecord(); boundary != nil {
-						boundaries[boundary.GetBoundary()]++
-					}
-					after = entry.GetCursor()
-				}
-			}
-			if (boundaries["javascript"] > 0) != frames || boundaries["cell"] == 0 {
-				t.Fatalf("frames=%t boundary records=%v", frames, boundaries)
-			}
-		})
+func TestPoolCellJournalsResultWithoutStdioFrames(t *testing.T) {
+	ctx := t.Context()
+	call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "journal-call", Input: `{"code":"text(1)","yield_time_ms":20000}`}
+	store, session, owner, runtime, tools := newPoolAdvanceFixture(t, call)
+	var handle string
+	if result, err := advanceWithPoolWorker(t, runtime, owner, session, func() {
+		cell := claimFixtureAdvanceCell(t, runtime, tools)
+		handle = cell.handle
+		cell.finishWithText(t, "durable output")
+	}); err != nil || result != sessionstore.TurnCell {
+		t.Fatalf("advance=(%q, %v), want completed tool output", result, err)
 	}
-}
-
-func completeFakeExecution(t *testing.T, peer *runtimetesting.CodeModePeer, id int64) {
-	t.Helper()
-	started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "first-cell"})
+	entries, err := store.Events(ctx, session.ID, 0, 1024)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
-		t.Fatal(err)
+	cellRecords := 0
+	for _, entry := range entries {
+		switch entry.GetEvent().GetBoundaryRecord().GetBoundary() {
+		case "javascript":
+			t.Fatal("pool cell wrote a stdio frame")
+		case "cell":
+			cellRecords++
+		}
 	}
-	observation := json.RawMessage(`{"Result":{"cell_id":"first-cell","content_items":[{"type":"input_text","text":"output-from-execution"}]}}`)
-	if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
-		t.Fatal(err)
+	if cellRecords == 0 {
+		t.Fatal("pool cell did not write a cell boundary")
+	}
+	assertToolResultSucceeded(t, store, owner, call.CallID, true)
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell
+		WHERE session_id=$1 AND cell_id=$2 AND read_event_seq=2`, session.ID, handle); count != 1 {
+		t.Fatal("tool result did not acknowledge both durable worker events")
 	}
 }
 
@@ -1226,23 +1043,21 @@ func TestDrainWhileToolSettlementWaitsForConversation(t *testing.T) {
 	for _, keepLive := range []bool{false, true} {
 		t.Run(fmt.Sprintf("live=%t", keepLive), func(t *testing.T) {
 			ctx := t.Context()
-			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(1)"}`}
-			store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
+			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(1)","yield_time_ms":20000}`}
+			store, session, owner, runtime, tools := newPoolAdvanceFixture(t, call)
+			const command = "drain-turn"
+			startTurnForStore(t, store, session, owner, command)
 			session, err := store.GetSessionForConversation(ctx, owner)
 			if err != nil {
 				t.Fatal(err)
 			}
-			const command = "drain-turn"
-			startTurnForStore(t, store, session, owner, command)
 			if keepLive {
-				if err := store.CellResult(ctx, owner, code.CellHandle("background"), executionstate.CellLive); err != nil {
-					t.Fatal(err)
-				}
+				newFixturePoolTools(t, tools)
 			}
 			requests := serveToolContinuation(t, runtime, false)
 
-			// Take the row lock when the driver checks the drain channel after the host
-			// operation, so the host's own journal writes can finish first.
+			// Take the row lock when the driver checks the drain channel after the pool
+			// observation, so the worker events can commit first.
 			gate, err := store.DB().BeginTx(ctx, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -1255,8 +1070,8 @@ func TestDrainWhileToolSettlementWaitsForConversation(t *testing.T) {
 					t.Error(err)
 				}
 			})}
-			result, err := advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
-				completeFakeExecution(t, peer, id)
+			result, err := advanceWithPoolWorker(t, runtime, owner, session, func() {
+				claimFixtureAdvanceCell(t, runtime, tools).finishWithText(t, "output-from-execution")
 				eventually.Within(t, 10*time.Second, func() (bool, string) {
 					var blocked bool
 					if err := store.DB().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sampler.finish' AND $1=ANY(pg_blocking_pids(pid)))`, blocker).Scan(&blocked); err != nil {
@@ -1293,7 +1108,7 @@ func serveToolContinuation(t *testing.T, runtime *Driver, issueCall bool) *atomi
 			t.Error(err)
 			return
 		}
-		item := `{"type":"custom_tool_call","id":"ctc_1","status":"completed","call_id":"first","name":"exec","input":"text(1)"}`
+		item := `{"type":"custom_tool_call","id":"ctc_1","status":"completed","call_id":"first","name":"exec","input":"// @exec: {\"yield_time_ms\":20000}\ntext(1)"}`
 		if !issueCall || n > 1 {
 			if issueCall && (n != 2 || strings.Count(string(body), "output-from-execution") != 1) {
 				t.Errorf("request %d should contain one result: %s", n, body)

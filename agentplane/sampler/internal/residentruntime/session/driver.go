@@ -31,7 +31,7 @@ type Driver struct {
 	releaseLease    func(context.Context, sessionstore.Owner) error
 	newExecutor     func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
 
-	poolRead  *CodeModePoolReader
+	poolRead  CodeModePoolReader
 	poolTools *CodeModeToolBinder
 	pool      *ownerPool // present only while this driver owns and serves the Session
 	slot      Slot
@@ -62,7 +62,7 @@ func New(deps Dependencies, slot Slot) *Driver {
 		store: deps.Store, settings: deps.Settings, providerClients: deps.ProviderClients, cutOnInput: deps.CutOnInput,
 		claimLease: deps.ClaimLease, releaseLease: deps.ReleaseLease,
 		newExecutor: deps.NewExecutor,
-		poolRead:    &deps.CodeModePoolReader, poolTools: deps.CodeModePoolTools, slot: slot,
+		poolRead:    deps.CodeModePoolReader, poolTools: deps.CodeModePoolTools, slot: slot,
 	}
 }
 
@@ -505,7 +505,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			} else if conversation.Stopped && conversation.Pending == nil {
 				result = sessionstore.TurnInterrupted
 			} else {
-				err = r.compact(turnCtx, owner, nil, session.Model)
+				err = r.compact(turnCtx, owner, session.Model)
 				result = sessionstore.TurnCompact
 			}
 		} else {

@@ -9,19 +9,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// liveHost is only supplied by direct advance fixtures for the retired stdio protocol.
-type liveHost struct {
-	host *CodeModeHost
-	code *CodeMode
-}
-
-func (h *liveHost) instanceID() string {
-	if h == nil {
-		return sessionstore.RetiredCodeHostInstanceID
-	}
-	return h.host.InstanceID()
-}
-
 // ownerPool keeps the callback tools and one durable Executor binding for the
 // Session owner.
 type ownerPool struct {

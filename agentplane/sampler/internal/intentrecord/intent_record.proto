@@ -198,21 +198,13 @@ message InterruptRequest {
 message InterruptResult {
   // A provider request was in flight; whether the provider completed it is unknown.
   bool provider_cancelled = 1;
-  // By cell ID.
-  map<string, CellStop> cells = 2;
+  reserved 2;
+  reserved "cells";
   // By process ID.
   map<string, ProcessStop> processes = 3;
   // False while a cell, process or delegate may still be running.
   bool cleanup_complete = 4;
   string cleanup_error = 5;
-}
-
-message CellStop {
-  oneof outcome {
-    // False when the cell yielded instead of stopping.
-    bool stopped = 1;
-    string error = 2;
-  }
 }
 
 message ProcessStop {

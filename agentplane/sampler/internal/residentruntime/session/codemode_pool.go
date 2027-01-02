@@ -20,13 +20,7 @@ type CodeModePoolReader struct {
 	MaxEventWindow int32
 }
 
-func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, tools *CodeMode, intentID string, call protocol.ToolInvocation) (sessionstore.ToolResult, error) {
-	if r.poolRead == nil {
-		// CLEANUP(added 2027-01-02): remove this test-only path when the
-		// remaining legacy stdio driver tests move to pool callbacks.
-		output, err := tools.Execute(ctx, call)
-		return sessionstore.ToolResult{Output: output}, err
-	}
+func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, intentID string, call protocol.ToolInvocation) (sessionstore.ToolResult, error) {
 	parsed, err := toolcontract.ParseModelCodeModeCall(call)
 	if err != nil {
 		return rejectCodeModeInput(err.Error()), nil
@@ -41,10 +35,7 @@ func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, t
 		}
 		return r.observePoolCell(ctx, owner, *parsed.Wait)
 	}
-	if r.pool != nil {
-		tools = r.pool.tools
-	}
-	return r.startPoolCell(ctx, owner, tools, intentID, *parsed.Source)
+	return r.startPoolCell(ctx, owner, r.pool.tools, intentID, *parsed.Source)
 }
 
 // The model intent is already durable. Derive one opaque handle per intent so
@@ -96,7 +87,7 @@ func (r *Driver) observePoolCell(ctx context.Context, owner sessionstore.Owner, 
 }
 
 func rejectCodeModeInput(message string) sessionstore.ToolResult {
-	return sessionstore.ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "Error: " + message}}}
+	return sessionstore.ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "Error: " + message}}, Success: new(false), Dispatched: new(false)}
 }
 
 func (r *Driver) resumePoolExec(ctx context.Context, owner sessionstore.Owner, intentID string) (bool, error) {

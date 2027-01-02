@@ -357,19 +357,6 @@ func (s *Store) LiveWork(ctx context.Context, owner Owner) (LiveWork, error) {
 	return work, err
 }
 
-func (s *Store) CheckLiveCells(ctx context.Context, owner Owner, runtimeAvailable bool) error {
-	state, err := s.ExecutionState(ctx, owner)
-	if err != nil {
-		return err
-	}
-	for _, cell := range state.Cells {
-		if !runtimeAvailable || cell.Generation != owner.Generation {
-			return &protocol.UnknownEffectError{Reason: "live JavaScript cell lost its host; automatic replay and V8 recovery are unsafe"}
-		}
-	}
-	return nil
-}
-
 func (s *Store) RequestInterrupt(ctx context.Context, conversationID string, generation int) (string, error) {
 	id := uuid.NewString()
 	err := s.transaction(ctx, "sampler.request_interrupt", func(ctx context.Context, tx *sql.Tx) error {

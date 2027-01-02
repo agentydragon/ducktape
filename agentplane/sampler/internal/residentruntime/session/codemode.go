@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -174,44 +173,4 @@ func (r *CodeMode) observe(ctx context.Context, observation tooloutput.Observati
 		return fmt.Errorf("unsupported cell observation %q", observation.Kind)
 	}
 	return r.store.CellResult(ctx, r.owner, r.CellHandle(observation.Cell.CellID), status)
-}
-
-// Interrupt stops this host's live cells and reports each by cell ID.
-func (r *CodeMode) Interrupt(ctx context.Context, timeout time.Duration) (map[string]*intentrecord.CellStop, error) {
-	state, err := r.store.ExecutionState(ctx, r.owner)
-	if err != nil {
-		return nil, err
-	}
-	outcomes := map[string]*intentrecord.CellStop{}
-	failed := func(err error) *intentrecord.CellStop {
-		return &intentrecord.CellStop{Outcome: &intentrecord.CellStop_Error{Error: err.Error()}}
-	}
-	for _, cell := range state.Cells {
-		if !strings.HasPrefix(cell.ID, r.ID()+":") || cell.Status != executionstate.CellLive {
-			continue
-		}
-		nativeID, err := r.NativeCell(cell.ID)
-		if err != nil {
-			outcomes[cell.ID] = failed(err)
-			continue
-		}
-		requestCtx, cancel := context.WithTimeout(ctx, timeout)
-		value, requestErr := r.Request(requestCtx, codemode.TerminateOperation{SessionOperation: codemode.SessionOperation{Method: "session/terminate", SessionID: r.ID()}, CellID: nativeID}, false)
-		cancel()
-		if requestErr != nil {
-			outcomes[cell.ID] = failed(requestErr)
-			continue
-		}
-		observation, err := tooloutput.DecodeWaitObservation(value)
-		if err != nil {
-			outcomes[cell.ID] = failed(err)
-			continue
-		}
-		if err := r.observe(ctx, observation); err != nil {
-			outcomes[cell.ID] = failed(err)
-		} else {
-			outcomes[cell.ID] = &intentrecord.CellStop{Outcome: &intentrecord.CellStop_Stopped{Stopped: observation.Kind != tooloutput.ObservationYielded}}
-		}
-	}
-	return outcomes, nil
 }

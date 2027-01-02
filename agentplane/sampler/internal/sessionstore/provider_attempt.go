@@ -304,8 +304,8 @@ func sameJSONValue(left, right []byte) bool {
 }
 
 // ProviderAdvanceState is the lightweight, owner-fenced state needed before a normal
-// Session advance can load its retained conversation. A live cell is unusable when
-// the runtime is unavailable or the cell belongs to another owner generation.
+// Session advance can load its retained conversation. Legacy cells require
+// host-loss reconciliation; pool cells use their durable state.
 type ProviderAdvanceState struct {
 	API                        protocol.APIStyle
 	Stopped                    bool
@@ -320,10 +320,9 @@ type ProviderAdvanceState struct {
 	CommandsQueued      bool
 }
 
-// CheckLiveCells preserves the host-availability and generation checks used by CheckLiveCells
-// without loading every execution handle into memory.
-func (state *ProviderAdvanceState) CheckLiveCells(runtimeAvailable bool) error {
-	if state.LiveCellsPresent && (!runtimeAvailable || state.LiveCellGenerationMismatch) {
+// CheckNoLegacyLiveCells prevents replay while an unreconciled stdio cell remains.
+func (state *ProviderAdvanceState) CheckNoLegacyLiveCells() error {
+	if state.LiveCellsPresent {
 		return &protocol.UnknownEffectError{Reason: "live JavaScript cell lost its host; automatic replay and V8 recovery are unsafe"}
 	}
 	return nil
@@ -362,7 +361,7 @@ type Advance struct {
 // ReadAdvance holds the conversation fence across the interrupt probe, recovery
 // checks and context read. Every eventual dispatch still checks interrupts and
 // pending work again under its own fence.
-func (s *Store) ReadAdvance(ctx context.Context, owner Owner, sessionID string, runtimeAvailable bool) (*Advance, error) {
+func (s *Store) ReadAdvance(ctx context.Context, owner Owner, sessionID string) (*Advance, error) {
 	var step Advance
 	err := s.transaction(ctx, "sampler.read_advance", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
@@ -379,7 +378,7 @@ func (s *Store) ReadAdvance(ctx context.Context, owner Owner, sessionID string, 
 		}
 		// A retry must first pass its own eligibility checks. Abandonment can
 		// change the persisted state before recovery reads its context.
-		if step.Pending != nil || step.Stopped || step.Frontier != nil || step.CheckLiveCells(runtimeAvailable) != nil {
+		if step.Pending != nil || step.Stopped || step.Frontier != nil || step.CheckNoLegacyLiveCells() != nil {
 			return nil
 		}
 		if err := loadConversationItems(ctx, tx, conversation); err != nil {
