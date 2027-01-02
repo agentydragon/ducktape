@@ -98,11 +98,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 return
             assert child_input in model_input
             if is_central:
-                item = CustomToolCall(
-                    "child-shell",
-                    "exec",
-                    'const result = await tools.exec_command({cmd: "printf CENTRAL_CHILD_OK"}); text(result.output);',
-                )
+                item = CustomToolCall("child-shell", "exec", 'text("CENTRAL_CHILD_OK");')
                 await exchange.send(*response_stream([item], model="test-model").events)
             else:
                 assert instructions in json.dumps(exchange.request.body)
@@ -199,9 +195,10 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             assert action in listed_actions, (action, output)
 
         def creation(session_id: str, harness: str) -> dict:
+            sampler = harness == "HARNESS_CENTRAL_SAMPLER"
             placement = (
-                {"central_sampler_v1": {"executor_environment_uid": environment.uid}}
-                if harness == "HARNESS_CENTRAL_SAMPLER"
+                {"central_sampler_v1": {}}
+                if sampler
                 else {"environment_hosted": {"environment_uid": environment.uid, "harness": harness}}
             )
             return {
@@ -210,7 +207,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 "spec": {
                     "placement": placement,
                     "model": "test-model",
-                    "cwd": str(tmp_path / session_id),
+                    **({} if sampler else {"cwd": str(tmp_path / session_id)}),
                     "instructions": instructions,
                 },
             }
@@ -256,7 +253,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         created = await rpc("sessions", "CreateSession", **creation(central, "HARNESS_CENTRAL_SAMPLER"))
         assert created["session"]["identity"] == MessageToDict(environment.execution_identity)
         retained = await stack.dispatcher.get_session(central)
-        assert retained.placement.central_sampler_v1.executor_environment_uid == environment.uid
+        assert not retained.placement.central_sampler_v1.HasField("executor_environment_uid")
 
         async def list_turns(child: str) -> history_service_pb2.ListSessionTurnsResponse:
             listed = await rpc("history", "ListSessionTurns", session_id=child, limit=10)

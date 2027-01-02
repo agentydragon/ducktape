@@ -16,7 +16,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
-from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted
 from agentplane.env.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.env.native.codex.testing.responses_sse import FunctionCall, Message, response_stream
 from agentplane.env.native.testing.model_endpoint import ModelExchange
@@ -30,6 +30,7 @@ from agentplane.sampler.gateway_stack import (
     assert_history_ready,
     capture_sampler_failure,
     cell_blocks,
+    seed_fixed_executor_session,
     send_cell,
     session_events,
     turn_completed,
@@ -199,7 +200,7 @@ async def _start_live_read(
     request = create_request(workspace)
     request.spec.placement.central_sampler_v1.executor_environment_uid = environment.uid
     session_id = request.session_id
-    await create_and_wait(stack.dispatcher, request.spec, environment.execution_identity, session_id=session_id)
+    await seed_fixed_executor_session(stack, environment, session_id, request.spec)
     await admitted(
         stack.dispatcher,
         await stack.dispatcher.submit_input(session_id, FIRST_TURN, "Run one process across a Runtime proxy outage."),

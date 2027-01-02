@@ -10,7 +10,7 @@ import pytest_bazel
 from sqlalchemy import text
 
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
-from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted
 from agentplane.env.native.codex.testing.responses_sse import FunctionCall, Message, response_stream
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
@@ -22,6 +22,7 @@ from agentplane.sampler.gateway_stack import (
     capture_sampler_failure,
     cell_blocks,
     history_entry,
+    seed_fixed_executor_session,
     send_cell,
     turn_completed,
 )
@@ -58,7 +59,7 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
     request = create_request(workspace)
     request.spec.placement.central_sampler_v1.executor_environment_uid = environment.uid
     session_id = request.session_id
-    await create_and_wait(stack.dispatcher, request.spec, environment.execution_identity, session_id=session_id)
+    await seed_fixed_executor_session(stack, environment, session_id, request.spec)
     await admitted(
         stack.dispatcher,
         await stack.dispatcher.submit_input(session_id, TURN, "Start an executor process and keep this turn active."),

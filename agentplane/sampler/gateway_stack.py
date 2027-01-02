@@ -26,8 +26,12 @@ from agentplane.controlplane.environments.testing.environment_service_process im
 )
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher import config_pb2
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
-from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    accepted_session,
+)
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
 from agentplane.env import config_pb2 as env_config_pb2  # `config_pb2` is the Session Dispatcher schema
 from agentplane.env.e2e.testing import launches
@@ -132,6 +136,38 @@ class GatewayStack:
     runner: RunningRunner
     remote: EnvironmentControlClient
     sampler_database: AsyncEngine
+
+
+async def seed_fixed_executor_session(
+    stack: GatewayStack,
+    environment: EnvironmentCluster,
+    session_id: str,
+    spec: session_pb2.SessionSpec,
+    setup_script: str | None = None,
+) -> None:
+    """Seed a retained opening for tests of the fixed-executor delivery path."""
+    assert spec.placement.central_sampler_v1.executor_environment_uid == environment.uid
+    async with postgres_async_engine(stack.environments.database_url) as db, db.begin() as tx:
+        await tx.execute(
+            text("""
+                INSERT INTO session_record
+                    (session_id, environment_uid, spec, setup_script, state_value, execution_identity_uid,
+                     service_spiffe_id, created_at, updated_at)
+                VALUES (:id, :environment_uid, :spec, :setup_script, :state, :identity_uid, :actor, now(), now())
+            """),
+            {
+                "id": session_id,
+                "environment_uid": UUID(environment.uid),
+                "spec": spec.SerializeToString(),
+                "setup_script": setup_script,
+                "state": session_dispatcher_pb2.SessionStatus.MATERIALIZATION_WAITING,
+                "identity_uid": UUID(environment.execution_identity.uid),
+                "actor": APP_URI,
+            },
+        )
+        await tx.execute(text("INSERT INTO session_mailbox (session_id) VALUES (:id)"), {"id": session_id})
+        await tx.execute(text("SELECT pg_notify('agentplane_dispatcher_dispatch', :id)"), {"id": session_id})
+    await accepted_session(stack.dispatcher, session_id)
 
 
 async def history_entry(
