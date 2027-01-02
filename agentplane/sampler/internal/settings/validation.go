@@ -147,10 +147,7 @@ func (s Settings) SetupScriptTimeout() time.Duration {
 }
 
 func (s Settings) SetupExecutorRetry() backoff.Backoff {
-	if retry := s.GetSetupExecutorRetry(); retry != nil {
-		return backoff.From(retry)
-	}
-	return backoff.Backoff{MaxAttempts: 0}
+	return backoff.From(s.GetSetupExecutorRetry())
 }
 
 func (s Settings) EffectJournalTimeout() time.Duration {

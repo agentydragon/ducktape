@@ -91,13 +91,13 @@ class CentralSamplerProps:
     rpc_timeout: duration_pb2.Duration
     database_operation_timeout: duration_pb2.Duration
     lease: duration_pb2.Duration
+    setup_executor_retry: backoff_pb2.ExponentialBackoff
     context_compatibility_route_groups: Mapping[str, list[str]] = field(default_factory=dict)
     admin_service_callers: tuple[str, ...] = ()
     # The settings carry each credential file path; this map names only the Secret key
     # projected there, keyed by connection name.
     connection_credentials: Mapping[str, SecretKey] = field(default_factory=dict)
     setup_script_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=3600))
-    setup_executor_retry: backoff_pb2.ExponentialBackoff | None = None
     code_mode_max_yield_time: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=300))
     code_mode_cell_limits: cell_pb2.CellLimits | None = None
     code_mode_pool_calls: sampler_config.CodeModePoolCallLimits | None = None

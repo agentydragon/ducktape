@@ -808,6 +808,7 @@ func TestDatabaseURLComesOnlyFromTheEnvironment(t *testing.T) {
 func TestRequiredDurations(t *testing.T) {
 	_, err := newSettings(func(c *samplerconfig.Settings) {
 		c.RpcTimeout, c.Lease, c.SetupScriptTimeout, c.EffectJournalTimeout, c.DatabaseOperationTimeout = nil, nil, nil, nil, nil
+		c.SetupExecutorRetry = nil
 		c.ExecutorCleanupTimeout, c.InterruptCleanupTimeout, c.HistoryExportTimeout, c.CodeModeMaxYieldTime = nil, nil, nil, nil
 		c.ExecutorInitializeTimeout, c.ExecutorReconnectTimeout, c.ProviderResponseHeaderTimeout = nil, nil, nil
 		c.ProviderIdleTimeout, c.ShutdownDrainTimeout, c.ShutdownBudget = nil, nil, nil
@@ -815,7 +816,7 @@ func TestRequiredDurations(t *testing.T) {
 	})
 	fields, _ := validationError(t, err)
 	want := []string{
-		"rpc_timeout", "lease", "setup_script_timeout", "effect_journal_timeout", "database_operation_timeout",
+		"rpc_timeout", "lease", "setup_script_timeout", "setup_executor_retry", "effect_journal_timeout", "database_operation_timeout",
 		"executor_cleanup_timeout", "interrupt_cleanup_timeout", "history_export_timeout", "code_mode_max_yield_time",
 		"executor_initialize_timeout", "executor_reconnect_timeout", "provider_response_header_timeout",
 		"provider_idle_timeout", "shutdown_drain_timeout", "shutdown_budget",

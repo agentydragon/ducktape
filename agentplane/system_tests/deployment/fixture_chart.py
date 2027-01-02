@@ -95,7 +95,7 @@ from agentplane.net.peertls.config import (
 from agentplane.policy import config_pb2
 
 # gazelle:include_dep @pypi//protobuf
-from agentplane.proto import session_pb2
+from agentplane.proto import backoff_pb2, session_pb2
 from agentplane.proto.database_pool_pb2 import DatabasePool
 
 # Aliased: the Policy Controller schema module is also `config_pb2`.
@@ -347,6 +347,9 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
         call_result_bytes=1 << 20,
     )
     return CentralSamplerProps(
+        setup_executor_retry=backoff_pb2.ExponentialBackoff(
+            initial=duration(seconds=1), max=duration(seconds=1), max_attempts=0
+        ),
         code_mode_cell_limits=cell,
         code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(recovery_batch=8, max_event_window=16),
         code_mode_pool_calls=sampler_config.CodeModePoolCallLimits(
