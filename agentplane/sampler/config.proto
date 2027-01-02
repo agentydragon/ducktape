@@ -336,6 +336,11 @@ message Settings {
   agentplane.code_mode.CellLimits code_mode_cell_limits = 98;
   // Settle callbacks for live cells.
   CodeModePoolCallLimits code_mode_pool_calls = 99;
+  // Retry OpenSession refusals that prove the Environment was not ready and the call was not dispatched.
+  // The setup_script_timeout bounds both these retries and the subsequent script.
+  // CLEANUP(added 2027-01-02): Require this setting once both staging Sampler Pods use it and the
+  // staging rollback image accepts it.
+  agentplane.proto.ExponentialBackoff setup_executor_retry = 102;
 }
 
 message CodeModePoolCallLimits {

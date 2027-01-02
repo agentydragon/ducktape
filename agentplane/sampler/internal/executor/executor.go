@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
@@ -28,8 +29,9 @@ import (
 )
 
 type Executor struct {
-	targets  *targets
-	targeted bool
+	setupExecutorRetry backoff.Backoff
+	targets            *targets
+	targeted           bool
 
 	perCommandEnvironment bool
 	budgets               samplersettings.ToolBudgets
@@ -80,6 +82,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
+		setupExecutorRetry:    settings.SetupExecutorRetry(),
 		perCommandEnvironment: request.GetPerCommandEnvironment(),
 		budgets:               settings.Tools(),
 		store:                 store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.GetExecutorCodex(),
@@ -113,9 +116,18 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 // prepareWorkspace acquires execution only for an operation that needs it. The JavaScript host
 // and model continuation do not depend on the executor being reachable.
 func (e *Executor) prepareWorkspace(ctx context.Context) error {
+	return e.prepareWorkspaceUsing(ctx, e.ensureSession)
+}
+
+func (e *Executor) ensureSession(ctx context.Context) error {
+	_, err := operationValue(e.transport.EnsureSession(ctx))
+	return err
+}
+
+func (e *Executor) prepareWorkspaceUsing(ctx context.Context, ensureSession func(context.Context) error) error {
 	e.prepareMu.Lock()
 	defer e.prepareMu.Unlock()
-	if _, err := operationValue(e.transport.EnsureSession(ctx)); err != nil {
+	if err := ensureSession(ctx); err != nil {
 		return err
 	}
 	if e.targeted || e.workspacePrepared.Load() {

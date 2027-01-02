@@ -17,9 +17,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/supervisor/supervisorconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -37,6 +41,8 @@ func configurePool(config *samplerconfig.Settings) {
 
 type poolSupervisor struct {
 	dsn, config string
+	healthAddr  string
+	healthFile  *os.File
 	cmd         *exec.Cmd
 	done        chan error
 }
@@ -60,11 +66,17 @@ func newPoolSupervisor(t *testing.T, dsn string, limits *codemodepb.CellLimits) 
 	}
 	roleURL := postgres.URLWithApplicationName(t, dsn, "fixture-supervisor")
 	roleURL.User = url.UserPassword(role, password)
+	listener := listenertest.Loopback(t)
+	healthFile, err := listener.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = healthFile.Close() })
 	settings := &supervisorconfig.Settings{
 		WorkerPath:     runfile(t, workerRlocation),
 		DatabasePool:   &databasepool.DatabasePool{MaxOpen: proto.Int32(6), MaxIdle: proto.Int32(2)},
 		StartupTimeout: durationpb.New(10 * time.Second),
-		HealthListen:   "127.0.0.1:0",
+		HealthListen:   "fd:3",
 		Limits: &codemodepb.SupervisorLimits{
 			MaxLiveCells: 4, MaxLiveCellsPerSession: 4, ClaimScanSessions: 4,
 			CellMaxHeapBytes: limits.HeapBytes, CellMaxExternalBytes: limits.ExternalBytes,
@@ -86,7 +98,7 @@ func newPoolSupervisor(t *testing.T, dsn string, limits *codemodepb.CellLimits) 
 	if err := os.WriteFile(config, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &poolSupervisor{dsn: roleURL.String(), config: config}
+	return &poolSupervisor{dsn: roleURL.String(), config: config, healthAddr: listener.Addr().String(), healthFile: healthFile}
 }
 
 func (s *poolSupervisor) start(t *testing.T) {
@@ -94,6 +106,7 @@ func (s *poolSupervisor) start(t *testing.T) {
 	cmd := exec.Command(runfile(t, supervisorRlocation), "--config", s.config)
 	cmd.Env = append(os.Environ(), "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL="+s.dsn)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.ExtraFiles = []*os.File{s.healthFile}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +118,18 @@ func (s *poolSupervisor) start(t *testing.T) {
 			s.stop(t, syscall.SIGTERM)
 		}
 	})
+	// Setup failures can reach cleanup before the supervisor installs its signal handler.
+	conn, err := grpc.NewClient(s.healthAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	response, err := healthpb.NewHealthClient(conn).Check(ctx, &healthpb.HealthCheckRequest{}, grpc.WaitForReady(true))
+	if err != nil || response.GetStatus() != healthpb.HealthCheckResponse_SERVING {
+		t.Fatalf("Code Mode supervisor readiness: status=%v, error=%v", response.GetStatus(), err)
+	}
 }
 
 func (s *poolSupervisor) stop(t *testing.T, signal syscall.Signal) {

@@ -1,20 +1,25 @@
 package acceptance
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	backoffpb "github.com/agentydragon/ducktape/agentplane/proto/backoff"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -149,6 +154,72 @@ printf done > complete
 	changed.SetupScript = proto.String(request.GetSetupScript() + "\nprintf changed\n")
 	if _, err := h.replica.host.CreateSession(h.caller, changed); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("open with a changed setup script: err=%v, want AlreadyExists", err)
+	}
+}
+
+func TestSetupWaitsForExecutorReadiness(t *testing.T) {
+	h := newHarness(t, func(config *samplerconfig.Settings) {
+		config.SetupExecutorRetry = &backoffpb.ExponentialBackoff{
+			Initial: durationpb.New(time.Millisecond), Max: durationpb.New(time.Millisecond),
+		}
+	})
+	notReady, err := status.New(codes.Unavailable, "test Environment is not ready").WithDetails(
+		&executorpb.ExecutionEnvironmentFailure{
+			State:   executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY,
+			Outcome: executorpb.ExecutionEnvironmentFailure_OUTCOME_NOT_DISPATCHED,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opens atomic.Int32
+	retry := make(chan string, 1)
+	ready := make(chan struct{})
+	h.executor.interceptOpen(func(ctx context.Context, request *executorpb.OpenSessionRequest) error {
+		switch opens.Add(1) {
+		case 1:
+			return notReady.Err()
+		case 2:
+			retry <- request.GetEnvironmentUid()
+			select {
+			case <-ready:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	})
+
+	cwd := t.TempDir()
+	request := sessionRequest(cwd)
+	request.SetupScript = proto.String("printf x >> attempts")
+	h.open(t, request)
+	h.submitInput(t, request.SessionId, "test-input-before-readiness", "Wait for the workspace.")
+	wantUID := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid()
+	if uid := channeltest.ReceiveWithin(t, 15*time.Second, retry, "retry of refused OpenSession"); uid != wantUID {
+		t.Fatalf("retried Environment UID = %q, want %q", uid, wantUID)
+	}
+	session, err := h.store.GetSession(t.Context(), request.SessionId, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.SetupState != sessionpb.SetupState_SETUP_STATE_RUNNING || h.provider.requests.Load() != 0 {
+		t.Fatalf("while Executor is unavailable: setup=%s, provider requests=%d", session.SetupState, h.provider.requests.Load())
+	}
+	assertMissing(t, filepath.Join(cwd, "attempts"))
+	close(ready)
+
+	exchange := h.provider.next(t)
+	if got := readFile(t, filepath.Join(cwd, "attempts")); got != "x" {
+		t.Fatalf("setup attempts before sampling = %q, want one", got)
+	}
+	exchange.respond(message(t, "The workspace is ready."))
+	h.assertTurnCompleted(t, request.SessionId, "test-input-before-readiness")
+	events := h.events(t, request.SessionId)
+	if count(events, setupStarted) != 1 || slices.ContainsFunc(events, func(event *eventpb.Event) bool {
+		return event.GetSetupInterrupted() != nil
+	}) {
+		t.Fatal("want a single setup start and no interruption")
 	}
 }
 

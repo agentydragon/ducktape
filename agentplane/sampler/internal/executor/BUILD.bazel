@@ -23,6 +23,7 @@ go_library(
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:event_go_proto",
         "//agentplane/proto:identity_go_proto",
+        "//agentplane/protosettings/backoff",
         "//agentplane/sampler/internal/executionstate",
         "//agentplane/sampler/internal/executor/transport",
         "//agentplane/sampler/internal/executorintent",
