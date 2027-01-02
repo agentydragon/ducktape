@@ -179,7 +179,7 @@ func startLossSupervisor(ctx context.Context, t *testing.T, dsn string) *exec.Cm
 			"cell_lease_duration": "3s", "cell_renew_interval": "0.1s", "rescan_interval": "0.1s",
 			"db_operation_timeout": "0.5s", "output_flush_interval": "0.01s", "cancel_budget": "1s",
 			"drain_grace": "1s", "worker_start_timeout": "1s", "max_output_batch_bytes": 1024,
-			"max_worker_message_bytes": 4096, "max_worker_pending_requests": 4,
+			"max_worker_message_bytes": 4096, "max_worker_pending_requests": 4, "max_timers": 8,
 			"worker_reap_timeout": "1s", "max_worker_log_bytes": 4096,
 		},
 	})

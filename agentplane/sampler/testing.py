@@ -255,6 +255,7 @@ async def go_supervisor(
                 max_output_batch_bytes=1 << 20,
                 max_worker_message_bytes=5 << 20,
                 max_worker_pending_requests=8,
+                max_timers=8,
                 max_worker_log_bytes=4 << 10,
                 cell_lease_duration=duration_pb2.Duration(seconds=15),
                 cell_renew_interval=duration_pb2.Duration(seconds=2),

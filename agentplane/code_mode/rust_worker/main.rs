@@ -20,13 +20,15 @@ struct Args {
     max_message_bytes: usize,
     #[arg(long)]
     max_pending: usize,
+    #[arg(long)]
+    max_timers: usize,
 }
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     anyhow::ensure!(args.socket_fd >= 3, "worker needs an inherited socket");
     anyhow::ensure!(
-        args.max_message_bytes > 0 && args.max_pending > 0,
+        args.max_message_bytes > 0 && args.max_pending > 0 && args.max_timers > 0,
         "worker limits are required"
     );
     // The current-thread reactor creates its private signal wakeup pair at
@@ -59,13 +61,19 @@ fn main() -> anyhow::Result<()> {
     }
     // SAFETY: the launcher inherits this descriptor exclusively for the worker.
     let socket = unsafe { UnixStream::from_raw_fd(args.socket_fd) };
-    runtime.block_on(run(socket, args.max_message_bytes, args.max_pending))
+    runtime.block_on(run(
+        socket,
+        args.max_message_bytes,
+        args.max_pending,
+        args.max_timers,
+    ))
 }
 
 async fn run(
     socket: UnixStream,
     max_message_bytes: usize,
     max_pending: usize,
+    max_timers: usize,
 ) -> anyhow::Result<()> {
     let mut client = transport::connect(socket, max_message_bytes).await?;
     let (start, mut commands) = transport::start(&mut client).await?;
@@ -80,6 +88,7 @@ async fn run(
         heap_bytes: start.heap_bytes.try_into()?,
         external_bytes: start.external_bytes.try_into()?,
         max_pending,
+        max_timers,
     };
     let mut isolate =
         tokio::task::spawn_blocking(move || runtime::run(input, mark_started, outbound, inbound));

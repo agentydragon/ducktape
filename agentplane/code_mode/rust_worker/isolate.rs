@@ -138,6 +138,7 @@ struct State {
     queued: BTreeMap<u64, v8::Global<v8::String>>,
     required_failure: Option<String>,
     max_pending: usize,
+    max_timers: usize,
     next: u64,
     exited: bool,
 }
@@ -236,7 +237,11 @@ fn dispatch(
         let id = state.next;
         let resolver = v8::Global::new(scope, resolver);
         let result = if matches!(op, Operation::Timer { .. }) {
-            let result = send_request(&state, id, op);
+            let result = if state.timers.len() >= state.max_timers {
+                Err(anyhow::anyhow!("Code Mode pending timer limit exceeded"))
+            } else {
+                send_request(&state, id, op)
+            };
             if result.is_ok() {
                 state.timers.insert(id, resolver);
             }
@@ -357,6 +362,7 @@ pub struct Input {
     pub heap_bytes: usize,
     pub external_bytes: usize,
     pub max_pending: usize,
+    pub max_timers: usize,
 }
 
 unsafe extern "C" {
@@ -420,6 +426,7 @@ pub fn run(
         queued: BTreeMap::new(),
         required_failure: None,
         max_pending: input.max_pending,
+        max_timers: input.max_timers,
         next: 0,
         exited: false,
     }));

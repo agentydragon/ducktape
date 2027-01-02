@@ -378,6 +378,7 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
                 worker_reap_timeout=duration(seconds=2),
                 max_worker_message_bytes=5 << 20,
                 max_worker_pending_requests=8,
+                max_timers=8,
                 max_worker_log_bytes=4 << 10,
             ),
         ),
