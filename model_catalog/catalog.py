@@ -246,7 +246,6 @@ GPT_6_LUNA = Model(id="gpt-6-luna", display_name="GPT-6 Luna", limits=_CHATGPT_L
 # CLIProxyAPI Codex registry, checked 2026-11-21:
 # https://github.com/router-for-me/models/blob/40d4d41e5ac3d6adb789be16bd0b380294e8805e/models.json
 # Gateway declarations, not measured serving capacity or Codex client budgets.
-# CLIProxyAPI entry proposed in https://github.com/router-for-me/models/pull/113.
 GPT_6_3_ASTRA = Model(
     id="gpt-6.3-astra",
     display_name="GPT-6.3 Astra",

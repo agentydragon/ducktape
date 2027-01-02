@@ -56,14 +56,7 @@ _CONFIG = (_FILES / "config.yaml").read_text()
 
 
 def _models() -> str:
-    # Temporary addition from router-for-me/models#113, until upstream includes it.
-    catalog = json.loads((_FILES / "upstream-models.json").read_text())
-    astra = json.loads((_FILES / "astra-6.3.json").read_text())
-    for plan in ("codex-team", "codex-plus", "codex-pro"):
-        if any(model["id"] == astra["id"] for model in catalog[plan]):
-            raise ValueError(f"{astra['id']} already exists in upstream {plan}; remove the overlay")
-        catalog[plan].insert(0, astra)
-    return json.dumps(catalog, separators=(",", ":"))
+    return json.dumps(json.loads((_FILES / "upstream-models.json").read_text()), separators=(",", ":"))
 
 
 def _namespace(scope: Construct) -> None:
