@@ -129,6 +129,31 @@ mod tests {
     }
 
     #[test]
+    fn exit_drains_required_output_without_starting_queued_tools() {
+        let mut cell = Cell::start(
+            r#"
+                void tools.fixture_echo({ i: 0 });
+                void tools.fixture_echo({ i: 1 });
+                text("required output");
+                exit();
+            "#,
+            br#"[{"name":"fixture_echo","tool_name":{"name":"fixture_echo","namespace":null}}]"#,
+            1,
+        );
+        let Some(FromIsolate::Request {
+            id,
+            request: Request::Callback(Callback::Tool { arguments_json, .. }),
+        }) = cell.requests.blocking_recv()
+        else {
+            panic!("missing first tool callback");
+        };
+        assert_eq!(arguments_json, br#"{"i":0}"#);
+        cell.acknowledge(id, Some(arguments_json));
+        cell.expect_text("required output");
+        cell.finish();
+    }
+
+    #[test]
     fn abandoned_timer_frees_a_slot_and_cleared_queued_timer_is_not_sent() {
         let mut cell = Cell::start(
             r#"

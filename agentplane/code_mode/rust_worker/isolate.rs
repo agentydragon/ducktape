@@ -160,14 +160,21 @@ fn send_request(state: &State, id: u64, op: Operation) -> anyhow::Result<()> {
 // Called after a sent request settles or is abandoned, before JS can dispatch
 // another request ahead of the queue.
 fn refill(scope: &mut v8::PinScope<'_, '_>) -> anyhow::Result<()> {
-    let queued = scope
-        .get_slot::<RefCell<State>>()
-        .expect("Code Mode isolate state")
-        .borrow_mut()
-        .queued
-        .pop_first();
-    let Some((id, encoded)) = queued else {
-        return Ok(());
+    let (id, encoded) = {
+        let mut state = scope
+            .get_slot::<RefCell<State>>()
+            .expect("Code Mode isolate state")
+            .borrow_mut();
+        let draining = state.exited || scope.is_execution_terminating();
+        loop {
+            let Some((id, encoded)) = state.queued.pop_first() else {
+                return Ok(());
+            };
+            if !draining || state.pending[&id].required {
+                break (id, encoded);
+            }
+            state.pending.remove(&id);
+        }
     };
     let scope = std::pin::pin!(v8::HandleScope::new(scope));
     let scope = &mut scope.init();
