@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
@@ -27,7 +30,18 @@ func receiptAt(id string, state action_servicepb.ActionState) *action_servicepb.
 	return request
 }
 
-func TestWaitAndResultExitByOutcome(t *testing.T) {
+func assertResponse(t *testing.T, stdout string, want proto.Message) {
+	t.Helper()
+	got := want.ProtoReflect().New().Interface()
+	if err := protojson.Unmarshal([]byte(stdout), got); err != nil {
+		t.Fatalf("invalid ProtoJSON response %q: %v", stdout, err)
+	}
+	if !proto.Equal(got, want) {
+		t.Errorf("response %s; want %s", got, want)
+	}
+}
+
+func TestWaitExitsByOutcome(t *testing.T) {
 	cases := []struct {
 		state    action_servicepb.ActionState
 		wantExit int
@@ -43,16 +57,11 @@ func TestWaitAndResultExitByOutcome(t *testing.T) {
 		fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
 			return &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(waitedID, tc.state)}, nil
 		}
-		for _, command := range []string{"wait", "result"} {
-			code, stdout, _ := invoke(actionsEnv(endpoint), "actions", command, waitedID)
-			var wantReceipt bool
-			if command == "wait" || tc.state != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
-				wantReceipt = true
-			}
-			if got := jsonLines(t, stdout); code != tc.wantExit || wantReceipt && (len(got) != 1 || got[0]["state"] != tc.state.String()) {
-				t.Errorf("%s of state %s: exit %d, stdout %q; want exit %d and the receipt", command, tc.state, code, stdout, tc.wantExit)
-			}
+		code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "wait", waitedID)
+		if code != tc.wantExit {
+			t.Errorf("state %s: exit %d, stdout %q; want exit %d", tc.state, code, stdout, tc.wantExit)
 		}
+		assertResponse(t, stdout, &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(waitedID, tc.state)})
 	}
 }
 
@@ -67,7 +76,7 @@ func TestWaitUntilDecisionStopsAtTheDecision(t *testing.T) {
 		}
 		return stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_ALLOWED)})
 	}
-	if code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--until", "decision"); code != 0 || decodeObject(t, stdout)["state"] != "ACTION_STATE_ALLOWED" {
+	if code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--until", "decision"); code != 0 || decodeObject(t, stdout)["actionRequest"].(map[string]any)["state"] != "ACTION_STATE_ALLOWED" {
 		t.Errorf("exit %d, stdout %q; want the allowed receipt and exit 0", code, stdout)
 	}
 }
@@ -99,7 +108,7 @@ func TestWaitExits10AtTheDeadlineWithTheCurrentReceipt(t *testing.T) {
 	}()
 	<-started
 	got := <-done
-	if receipt := decodeObject(t, got.stdout); got.code != invocation.ExitDeadline || receipt["state"] != "ACTION_STATE_RUNNING" {
+	if receipt := decodeObject(t, got.stdout); got.code != invocation.ExitDeadline || receipt["actionRequest"].(map[string]any)["state"] != "ACTION_STATE_RUNNING" {
 		t.Errorf("exit %d, stdout %q; want exit 10 and the current receipt", got.code, got.stdout)
 	}
 }
@@ -110,12 +119,12 @@ func TestWaitWithTimeoutZeroReadsOnce(t *testing.T) {
 		return &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_RUNNING)}, nil
 	}
 	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--timeout", "0")
-	if got := decodeObject(t, stdout); code != invocation.ExitDeadline || got["state"] != "ACTION_STATE_RUNNING" || fake.count("GetActionRequest") != 1 || fake.count("WatchActionRequest") != 0 {
+	if got := decodeObject(t, stdout); code != invocation.ExitDeadline || got["actionRequest"].(map[string]any)["state"] != "ACTION_STATE_RUNNING" || fake.count("GetActionRequest") != 1 || fake.count("WatchActionRequest") != 0 {
 		t.Errorf("exit %d, stdout %q, calls %+v; want one GetActionRequest and no watch", code, stdout, fake.callLog())
 	}
 }
 
-func TestWaitByKeyResolvesTheIDBeforeSessionAWatch(t *testing.T) {
+func TestWaitByKeyResolvesTheIDBeforeReadingAndWatching(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	fake.queryRequests = func(_ context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
 		if request.GetIdempotencyKey() != "test-key" {
@@ -124,6 +133,9 @@ func TestWaitByKeyResolvesTheIDBeforeSessionAWatch(t *testing.T) {
 		return &action_servicepb.QueryActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{
 			receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_RUNNING),
 		}}, nil
+	}
+	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
+		return &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_RUNNING)}, nil
 	}
 	fake.watchRequest = func(request *action_servicepb.WatchActionRequestRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchActionRequestResponse]) error {
 		if request.GetRequestId() != waitedID || request.GetUntil() != action_servicepb.WatchUntil_WATCH_UNTIL_TERMINAL {
@@ -135,8 +147,41 @@ func TestWaitByKeyResolvesTheIDBeforeSessionAWatch(t *testing.T) {
 		t.Errorf("exit %d, want 0", code)
 	}
 	calls := fake.callLog()
-	if len(calls) != 2 || calls[0].method != "QueryActionRequests" || calls[1].method != "WatchActionRequest" {
-		t.Errorf("calls = %+v; want key lookup then one watch", calls)
+	if len(calls) != 3 || calls[0].method != "QueryActionRequests" || calls[1].method != "GetActionRequest" || calls[2].method != "WatchActionRequest" {
+		t.Errorf("calls = %+v; want key lookup, initial read, then one watch", calls)
+	}
+}
+
+func TestWaitByKeyPrintsAnActionRequestEnvelopeWithoutAWatch(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		timeout string
+		state   action_servicepb.ActionState
+		exit    int
+	}{
+		{"already terminal", "5", action_servicepb.ActionState_ACTION_STATE_SUCCEEDED, 0},
+		{"read once", "0", action_servicepb.ActionState_ACTION_STATE_RUNNING, invocation.ExitDeadline},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake, endpoint := newActionFake(t)
+			request := receiptAt(waitedID, tc.state)
+			request.Title = "Query snapshot"
+			response := &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(waitedID, tc.state)}
+			fake.queryRequests = func(context.Context, *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
+				return &action_servicepb.QueryActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{request}}, nil
+			}
+			fake.getRequest = func(_ context.Context, req *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
+				if req.GetRequestId() != waitedID {
+					t.Errorf("read request ID %q; want %q", req.GetRequestId(), waitedID)
+				}
+				return response, nil
+			}
+			code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", "--key", "test-key", "--timeout", tc.timeout)
+			if code != tc.exit || fake.count("GetActionRequest") != 1 || fake.count("WatchActionRequest") != 0 {
+				t.Fatalf("exit %d, calls %+v, stderr %q; want one read and no watch", code, fake.callLog(), stderr)
+			}
+			assertResponse(t, stdout, response)
+		})
 	}
 }
 
@@ -192,7 +237,7 @@ func TestWaitThatLosesTheServiceExits3WithTheLastReceipt(t *testing.T) {
 		return st.Err()
 	}
 	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--timeout", "0.2")
-	if got := decodeObject(t, stdout); code != invocation.ExitTransient || got["state"] != "ACTION_STATE_RUNNING" || errorOf(t, stderr).Code != "UNAVAILABLE" {
+	if got := decodeObject(t, stdout); code != invocation.ExitTransient || got["actionRequest"].(map[string]any)["state"] != "ACTION_STATE_RUNNING" || errorOf(t, stderr).Code != "UNAVAILABLE" {
 		t.Errorf("exit %d, stdout %q, stderr %q; want exit 3 with the running receipt", code, stdout, stderr)
 	}
 }

@@ -109,13 +109,6 @@ func actionsEnv(baseURL string) map[string]string {
 	return listService(map[string]string{"AGENTPLANE_ACTIONS_CREDENTIAL": testCredential}, "actions", baseURL)
 }
 
-func notificationsEnv(baseURL string) map[string]string {
-	return listService(map[string]string{
-		"AGENTPLANE_SESSIONS_CREDENTIAL": testCredential,
-		"AGENTPLANE_SESSION_ID":          "test-session",
-	}, "sessions", baseURL)
-}
-
 func egressEnv(baseURL string) map[string]string {
 	return listService(map[string]string{"AGENTPLANE_EGRESS_RULES_CREDENTIAL": testCredential}, "egress_rules", baseURL)
 }

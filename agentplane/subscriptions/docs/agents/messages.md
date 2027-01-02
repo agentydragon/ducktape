@@ -1,7 +1,7 @@
 # Message another Session
 
 A Sampler Session uses the direct Dispatcher tools in Code Mode. An Environment-hosted Session can use
-`agentplane rpc sessions AppendMailboxMessage` and `agentplane message` from its shell.
+`agentplane rpc sessions AppendMailboxMessage` from its shell.
 
 ## Send
 

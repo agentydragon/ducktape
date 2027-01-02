@@ -596,7 +596,7 @@ a direct thing would probably go away, since it is a bit too direct a control fo
 for for agent to agent messaging", then "Not by default at least". So `SubmitInput` stays, and by default agents
 reach another Session through its
 [mailbox](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
-(`agentplane notifications send`). Settle first: what steers agents to the mailbox, how
+(`agentplane rpc sessions AppendMailboxMessage`). Settle first: what steers agents to the mailbox, how
 [session delegation](../action_service/session_delegation/README.md) gives a worker its first task, and what a
 send does for an idle or suspended target
 ([`WAKE_ON_DELIVERY_DESIGN`](#wake_on_delivery_design--whether-delivering-session-work-wakes-its-environment)).

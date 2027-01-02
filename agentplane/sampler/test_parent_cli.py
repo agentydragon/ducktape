@@ -157,29 +157,26 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             assert isinstance(output, str)
             return output
 
+        def one_json_line(output: str) -> str:
+            responses = [line for line in output.splitlines() if line.startswith("{")]
+            assert len(responses) == 1, output
+            return responses[0]
+
         async def wait_for_turn(**arguments: object) -> dict:
             output = await run_cli(
-                *submission(
-                    "history_wait",
-                    "wait_for_turn",
-                    arguments,
-                    profile=CALLER_PROFILE,
-                    title="Wait for child",
-                    wait=True,
-                )
+                *submission("history_wait", "wait_for_turn", arguments, profile=CALLER_PROFILE, title="Wait for child")
             )
-            receipts = [line for line in output.splitlines() if line.startswith("{") and '"id"' in line]
-            assert len(receipts) == 1, output
-            receipt = Parse(receipts[0], action_service_pb2.ActionRequest())
+            sent = Parse(one_json_line(output), action_service_pb2.SubmitActionRequestResponse())
+            assert sent.action_request.id, output
+            waited = await run_cli("actions", "wait", sent.action_request.id)
+            receipt = Parse(one_json_line(waited), action_service_pb2.GetActionRequestResponse()).action_request
             assert receipt.caller_identity == environment.execution_identity
             assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, receipt
             return MessageToDict(receipt.execution.result)
 
         async def rpc(group: str, name: str, *, error: str | None = None, **arguments: object) -> dict:
             output = await run_cli("rpc", group, name, json.dumps(arguments))
-            responses = [line for line in output.splitlines() if line.startswith("{")]
-            assert len(responses) == 1, output
-            result = json.loads(responses[0])
+            result = json.loads(one_json_line(output))
             assert isinstance(result, dict), output
             if error:
                 assert result["error"]["code"] == error, output
@@ -187,18 +184,19 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 assert "error" not in result, output
             return result
 
-        for group, expected_action in (
+        # Parse stdout before the model-facing tool result can truncate the catalog.
+        stdout = tmp_path / "action-catalog.json"
+        tool_output = await run_cli("rpc", "actions", "ListActionGroups", "{}", stdout=stdout)
+        assert stdout.is_file(), tool_output
+        output = stdout.read_text()
+        catalog = Parse(output, action_service_pb2.ListActionGroupsResponse())
+        listed_actions = {(action.group, action.name) for group in catalog.action_groups for action in group.actions}
+        for action in (
             ("sessions", "SubmitInput"),
             ("history_wait", "wait_for_turn"),
             ("environments", "ListEnvironments"),
         ):
-            # Parse stdout before the model-facing tool result can truncate the listing.
-            stdout = tmp_path / f"actions-{group}.jsonl"
-            tool_output = await run_cli("actions", "list", group, stdout=stdout)
-            assert stdout.is_file(), tool_output
-            output = stdout.read_text()
-            listed_actions = [Parse(line, action_service_pb2.Action()) for line in output.splitlines()]
-            assert any(action.group == group and action.name == expected_action for action in listed_actions), output
+            assert action in listed_actions, (action, output)
 
         def creation(session_id: str, harness: str) -> dict:
             placement = (

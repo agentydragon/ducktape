@@ -2,85 +2,19 @@ package actions
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
-const actionsHelp = `Live commands call the ActionService entry in AGENTPLANE_RPC_SERVICES.
-
-Read agentplane guide /actions/index.md for Action workflows.
-
-Discover with actions list, rpc actions ListActionGroups '{}' and rpc actions GetActionPolicy '{}'.
-Inspect a schema with agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'.
-Submit an Action and follow it with submit --wait, wait,
-result, get and events; withdraw it with cancel. Approval is not success: wait and result exit 0 only
-for a succeeded Action, 11 denied, 12 failed, 13 cancelled, 14 execution_unknown, 10 when --timeout
-ran out first. Whatever a succeeded Action's result says, the exit status is 0.`
-
 func (a *commands) actionsCommand() *cobra.Command {
-	return invocation.Group("actions", "Discover, submit, follow and cancel Actions", actionsHelp,
-		a.listCommand(),
-		a.submitCommand(), a.getCommand(), a.resultCommand(),
-		a.waitCommand(), a.requestsCommand(), a.eventsCommand(), a.cancelCommand())
+	return invocation.Group("actions", "Wait for or cancel an Action", "Read agentplane guide /actions/index.md for catalog, submission, and receipt RPCs.", a.waitCommand(), a.cancelCommand())
 }
 
 func (a *commands) actionCommand(run func(context.Context, action_servicepb.ActionServiceClient, []string) error) func(*cobra.Command, []string) error {
 	return invocation.GRPCCommand(a.Invocation, action_servicepb.ActionService_ServiceDesc.ServiceName, action_servicepb.NewActionServiceClient, run)
-}
-
-func catalog(ctx context.Context, client action_servicepb.ActionServiceClient) ([]*action_servicepb.ActionGroup, error) {
-	response, err := client.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{})
-	if err != nil {
-		return nil, invocation.GRPCFailure(ctx, err)
-	}
-	return response.GetActionGroups(), nil
-}
-
-func (a *commands) listCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "list [GROUP]",
-		Short: "List Actions, one per line",
-		Long:  "Calls ActionService.ListActionGroups, flattened to one Action per line, of GROUP if given. An unavailable GROUP exits 3; an unknown GROUP exits 5.",
-		Args:  cobra.MaximumNArgs(1),
-		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
-			groups, err := catalog(ctx, client)
-			if err != nil {
-				return err
-			}
-			var actions []*action_servicepb.Action
-			found := len(args) == 0
-			for _, group := range groups {
-				if len(args) == 0 || group.GetKey() == args[0] {
-					if len(args) != 0 && !group.GetAvailable() {
-						return invocation.ClientFailure(invocation.ExitTransient, "UNAVAILABLE", "ActionGroup %q is unavailable", args[0])
-					}
-					actions = append(actions, group.GetActions()...)
-					found = true
-				}
-			}
-			if !found {
-				return invocation.ClientFailure(invocation.ExitNotFound, "NOT_FOUND", "no ActionGroup %q", args[0])
-			}
-			return invocation.ShowProto(a.Invocation, actions, protojson.MarshalOptions{})
-		}),
-	}
-}
-
-// splitAction parses GROUP/ACTION.
-func splitAction(spec string) (group, name string, err error) {
-	group, name, found := strings.Cut(spec, "/")
-	if !found || group == "" || name == "" || strings.Contains(name, "/") {
-		return "", "", invocation.UsageFailure("want GROUP/ACTION, got %q", spec)
-	}
-	return group, name, nil
 }
 
 type target struct{ id, key string }
@@ -95,53 +29,18 @@ func newTarget(args []string, key string) (target, error) {
 	return target{key: key}, nil
 }
 
-func (t target) read(ctx context.Context, client action_servicepb.ActionServiceClient) (*action_servicepb.ActionRequest, error) {
-	if t.id != "" {
-		return readReceipt(ctx, client, t.id)
-	}
-	return lookupByKey(ctx, client, t.key)
-}
-
-func (a *commands) printReceipt(r *action_servicepb.ActionRequest) error {
-	return invocation.ShowProto(a.Invocation, []*action_servicepb.ActionRequest{r}, protojson.MarshalOptions{})
-}
-
-func (a *commands) getCommand() *cobra.Command {
-	var key string
-	command := &cobra.Command{
-		Use:   "get {ID | --key KEY}",
-		Short: "Read an Action request",
-		Long: `Calls ActionService.GetActionRequest, or QueryActionRequests by idempotency key. Prints the receipt and
-exits 0 whatever its state; use wait or result to follow it. Exit 5 if there is no such request.`,
-		Args: cobra.MaximumNArgs(1),
-		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
-			t, err := newTarget(args, key)
-			if err != nil {
-				return err
-			}
-			r, err := t.read(ctx, client)
-			if err != nil {
-				return err
-			}
-			return a.printReceipt(r)
-		}),
-	}
-	command.Flags().StringVar(&key, "key", "", "the idempotency key the request was submitted under")
-	return command
-}
-
 func (a *commands) waitCommand() *cobra.Command {
 	var key, until string
 	command := &cobra.Command{
 		Use:   "wait {ID | --key KEY} [--until decision|terminal]",
 		Short: "Wait for an Action request to be decided or to finish",
-		Long: `Follows ActionService.WatchActionRequest within --timeout (default 30s; 0 reads once). Prints the receipt.
+		Long: `Follows ActionService.WatchActionRequest within --timeout (default 30s; 0 reads once). Prints the full ProtoJSON response it stopped on.
 --until terminal (the default) waits for succeeded, failed, denied, cancelled or execution_unknown; decision
 waits for the state to leave decision_pending.
 
 Exit 0 only if the condition holds and the Action did not fail: 11 denied, 12 failed, 13 cancelled,
 14 execution_unknown, 10 if --timeout ran out first. If the service is unreachable when it does, exit 3
-with the last receipt read on stdout. Ending the watch never cancels the Action.`,
+with the last response on stdout. Ending the watch never cancels the Action.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
 			t, err := newTarget(args, key)
@@ -161,233 +60,6 @@ with the last receipt read on stdout. Ending the watch never cancels the Action.
 	}
 	command.Flags().StringVar(&key, "key", "", "the idempotency key the request was submitted under")
 	command.Flags().StringVar(&until, "until", "terminal", "decision or terminal")
-	return command
-}
-
-func (a *commands) resultCommand() *cobra.Command {
-	var key string
-	command := &cobra.Command{
-		Use:   "result {ID | --key KEY}",
-		Short: "Wait for an Action to finish and print its result",
-		Long: `Follows ActionService.WatchActionRequest within --timeout, then, for a succeeded Action, prints its
-execution.result: the MCP tool's CallToolResult, or the service executor's JSON. Text mode prints the
-result's text blocks, or indented JSON when there are none. For any other state it prints the receipt,
-so the reason (a Decision note, execution.error) is visible.
-
-Exit codes are wait's. A succeeded Action exits 0 whatever its result says: read the result to
-learn a script's own exit code or an MCP isError.`,
-		Args: cobra.MaximumNArgs(1),
-		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
-			t, err := newTarget(args, key)
-			if err != nil {
-				return err
-			}
-			last, err := t.await(ctx, client, untilTerminal)
-			if err != nil {
-				return a.afterWait(last, err)
-			}
-			if last.GetState() == action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
-				return a.printResult(last)
-			}
-			return a.finish(last, untilTerminal)
-		}),
-	}
-	command.Flags().StringVar(&key, "key", "", "the idempotency key the request was submitted under")
-	return command
-}
-
-func (a *commands) printResult(r *action_servicepb.ActionRequest) error {
-	result := r.GetExecution().GetResult()
-	if result == nil {
-		result = structpb.NewNullValue()
-	}
-	return invocation.ShowProto(a.Invocation, []*structpb.Value{result}, protojson.MarshalOptions{})
-}
-
-func (a *commands) submitCommand() *cobra.Command {
-	var key, title, description, arguments, until, profileID string
-	var wait bool
-	var command *cobra.Command
-	command = &cobra.Command{
-		Use:   "submit GROUP/ACTION --title TEXT [--profile ID] [--arguments JSON|@FILE|-] [--wait [--until decision|terminal]]",
-		Short: "Submit an Action request",
-		Long: `Calls ActionService.SubmitActionRequest. --arguments is sent as an object and validated by the service against
-the Action's current schema. Read it first with:
-  agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'
---title is one line for the operator (60 characters);
---description adds detail. For a profiled Action, --profile selects an allowed profile ID separately from
---arguments; a sole allowed profile may be selected implicitly by the service.
-
-Without --key a random idempotency key is generated and written to stderr before submission. A repeated
-key is refused (exit 4), so the key is the handle on a request whose response is lost. Recover
-with "get --key KEY" before considering another submission. The CLI sends one
-submission per key. If the response is lost, check the key with "get --key KEY" before deciding
-what to do; an absent request may still be in flight.
-
-Without --wait it prints the receipt and exits 0 once the request is recorded, whatever its state.
---wait then follows WatchActionRequest, with its options and exit codes.`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
-			group, name, err := splitAction(args[0])
-			if err != nil {
-				return err
-			}
-			condition, err := parseUntil(until)
-			if err != nil {
-				return err
-			}
-			if !wait && until != "terminal" {
-				return invocation.UsageFailure("--until needs --wait")
-			}
-			parsedArguments, err := a.readArguments(arguments)
-			if err != nil {
-				return err
-			}
-			if key == "" {
-				key = uuid.NewString()
-				a.AnnounceKey(key)
-			}
-			request := &action_servicepb.SubmitActionRequestRequest{
-				IdempotencyKey: key, Action: &action_servicepb.ActionIdentity{Group: group, Name: name},
-				Arguments: parsedArguments, Title: title,
-			}
-			if command.Flags().Changed("profile") {
-				request.ExecutionProfileId = &profileID
-			}
-			if description != "" {
-				request.Description = &description
-			}
-			created, err := a.post(ctx, client, request)
-			if err != nil {
-				return err
-			}
-			if !wait {
-				return a.printReceipt(created)
-			}
-			last, err := watchReceipt(ctx, client, condition, created)
-			if err != nil {
-				return a.afterWait(last, err)
-			}
-			return a.finish(last, condition)
-		}),
-	}
-	command.Flags().StringVar(&key, "key", "", "idempotency key; generated and printed on stderr if absent")
-	command.Flags().StringVar(&title, "title", "", "one line saying what the request does, for the operator (required)")
-	command.Flags().StringVar(&description, "description", "", "optional detail the title leaves out")
-	command.Flags().StringVar(&profileID, "profile", "", "execution profile ID allowed by the Action")
-	command.Flags().StringVar(&arguments, "arguments", "", "the Action's arguments: JSON object, @FILE or - for stdin")
-	command.Flags().BoolVar(&wait, "wait", false, "then wait for the outcome, as the wait command")
-	command.Flags().StringVar(&until, "until", "terminal", "with --wait: decision or terminal")
-	_ = command.MarkFlagRequired("title")
-	return command
-}
-
-func (a *commands) readArguments(spec string) (*structpb.Struct, error) {
-	if spec == "" {
-		return structpb.NewStruct(map[string]any{})
-	}
-	data, err := a.ReadValue("--arguments", spec)
-	if err != nil {
-		return nil, err
-	}
-	var object map[string]any
-	if err := json.Unmarshal(data, &object); err != nil || object == nil {
-		return nil, invocation.UsageFailure("--arguments must be a JSON object")
-	}
-	return structpb.NewStruct(object)
-}
-
-// post makes one submission and returns the RPC failure without inferring its outcome.
-func (a *commands) post(ctx context.Context, client action_servicepb.ActionServiceClient, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.ActionRequest, error) {
-	response, err := client.SubmitActionRequest(ctx, request)
-	if err != nil {
-		return nil, invocation.GRPCFailure(ctx, err)
-	}
-	created, err := checkedReceipt(response.GetActionRequest())
-	if err != nil {
-		return nil, invocation.ClientFailure(invocation.ExitRefused, "INTERNAL", "%v", err)
-	}
-	return created, nil
-}
-
-func actionState(value string) (action_servicepb.ActionState, error) {
-	number, ok := action_servicepb.ActionState_value[value]
-	state := action_servicepb.ActionState(number)
-	if !ok || !actionstate.Valid(state) {
-		return 0, invocation.UsageFailure("--state wants a full ActionState such as ACTION_STATE_SUCCEEDED, got %q", value)
-	}
-	return state, nil
-}
-
-func (a *commands) requestsCommand() *cobra.Command {
-	var states []string
-	var limit int
-	var after string
-	command := &cobra.Command{
-		Use:   "requests [--state STATE]...",
-		Short: "List this account's Action requests, newest first",
-		Long: `Calls ActionService.QueryActionRequests, following pages (128 at most) until --limit items (default 50; 0 is
-unlimited). To continue, pass the last item's id as --after.`,
-		Args: cobra.NoArgs,
-		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, _ []string) error {
-			parsedStates := make([]action_servicepb.ActionState, 0, len(states))
-			for _, text := range states {
-				state, err := actionState(text)
-				if err != nil {
-					return err
-				}
-				parsedStates = append(parsedStates, state)
-			}
-			fetch := func(after string, size int) ([]*action_servicepb.ActionRequest, error) {
-				request := &action_servicepb.QueryActionRequestsRequest{States: parsedStates}
-				limit := int32(size)
-				request.Limit = &limit
-				if after != "" {
-					request.Page = &action_servicepb.QueryActionRequestsRequest_AfterId{AfterId: after}
-				}
-				response, err := client.QueryActionRequests(ctx, request)
-				if err != nil {
-					return nil, invocation.GRPCFailure(ctx, err)
-				}
-				return response.GetActionRequests(), nil
-			}
-			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, (*action_servicepb.ActionRequest).GetId, protojson.MarshalOptions{})
-		}),
-	}
-	command.Flags().StringArrayVar(&states, "state", nil, "full ActionState such as ACTION_STATE_SUCCEEDED; repeatable")
-	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
-	command.Flags().StringVar(&after, "after", "", "continue after this request id")
-	return command
-}
-
-func (a *commands) eventsCommand() *cobra.Command {
-	var limit int
-	var after int64
-	command := &cobra.Command{
-		Use:   "events ID [--after SEQUENCE]",
-		Short: "List the state events of an Action request",
-		Long: `Calls ActionService.ListActionRequestEvents, following pages (128 at most) until --limit items (default
-50; 0 is unlimited). To continue, pass the last item's sequence as --after.`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
-			if after < 0 {
-				return invocation.UsageFailure("--after must not be negative")
-			}
-			fetch := func(after int64, size int) ([]*action_servicepb.ActionEvent, error) {
-				request := &action_servicepb.ListActionRequestEventsRequest{RequestId: args[0], AfterSequence: after}
-				limit := int32(size)
-				request.Limit = &limit
-				response, err := client.ListActionRequestEvents(ctx, request)
-				if err != nil {
-					return nil, invocation.GRPCFailure(ctx, err)
-				}
-				return response.GetEvents(), nil
-			}
-			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, (*action_servicepb.ActionEvent).GetSequence, protojson.MarshalOptions{})
-		}),
-	}
-	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
-	command.Flags().Int64Var(&after, "after", 0, "continue after this event sequence")
 	return command
 }
 

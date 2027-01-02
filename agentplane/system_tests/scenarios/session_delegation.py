@@ -66,14 +66,14 @@ async def an_identity_drives_a_session_it_was_granted(
         await cluster.exec(
             delegator_view.kubernetes_diagnostics.pod.name,
             CLI,
+            "rpc",
             "environments",
-            "get",
-            "--uid",
-            worker_view.uid,
+            "GetEnvironment",
+            json.dumps({"environmentUid": worker_view.uid}),
             container=ENVIRONMENT_RUNTIME_CONTAINER,
         )
     )
-    execution_uid = descriptor["identity_uid"]
+    execution_uid = descriptor["environment"]["identityUid"]
     assert execution_uid == worker.uid
 
     await assert_retired_submission(cluster, delegator_view, "policy", "ListPolicySetNames", {})
@@ -144,7 +144,6 @@ async def an_identity_drives_a_session_it_was_granted(
         {**session, "after_cursor": "0", "wait_seconds": 5},
         profile=CALLER_PROFILE,
         title="Wait for test turn",
-        wait=True,
     )
     assert waited.state == action_service_pb2.ACTION_STATE_SUCCEEDED, waited
     await _verify_action_replay(cluster, delegator_view.kubernetes_diagnostics.pod.name, delegator, str(waited.id))
@@ -174,10 +173,9 @@ async def _verify_action_replay(cluster: Cluster, pod: str, agent: ScriptedAgent
         ENVIRONMENT_RUNTIME_CONTAINER,
         "--",
         CLI,
-        "notifications",
-        "subscribe",
-        "create",
-        "--request-file",
+        "rpc",
+        "sessions",
+        "CreateSubscription",
         "-",
         body={
             "sessionId": session,
@@ -185,7 +183,7 @@ async def _verify_action_replay(cluster: Cluster, pod: str, agent: ScriptedAgent
             "source": {"actions": {"requestId": request_id}},
         },
     )
-    subscription = json_format.Parse(raw, session_dispatcher_pb2.MailboxSubscription())
+    subscription = json_format.Parse(raw, session_dispatcher_pb2.CreateSubscriptionResponse()).subscription
 
     async def mailbox(method: str, arguments: dict[str, object]) -> str:
         return await cluster.exec(

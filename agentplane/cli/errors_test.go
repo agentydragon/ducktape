@@ -46,7 +46,7 @@ func TestGRPCFailuresMapToExitCodes(t *testing.T) {
 			fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
 				return nil, status.Error(tc.code, "test service refusal")
 			}
-			code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
+			code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", missingID, "--timeout", "0")
 			if code != tc.wantExit || stdout != "" || fake.count("GetActionRequest") != 1 {
 				t.Fatalf("exit %d, stdout %q, calls %+v; want exit %d after one RPC", code, stdout, fake.callLog(), tc.wantExit)
 			}
@@ -70,7 +70,7 @@ func TestGRPCRetryInfoBecomesRetryAfterSeconds(t *testing.T) {
 		}
 		return nil, st.Err()
 	}
-	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
+	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "wait", missingID, "--timeout", "0")
 	got := errorOf(t, stderr)
 	if code != invocation.ExitTransient || got.Code != "RESOURCE_EXHAUSTED" || got.RetryAfterSeconds == nil || *got.RetryAfterSeconds != 7 {
 		t.Errorf("exit %d, envelope %+v; want transient with a 7-second retry delay", code, got)
@@ -79,7 +79,7 @@ func TestGRPCRetryInfoBecomesRetryAfterSeconds(t *testing.T) {
 
 func TestUnreachableServiceExitsTransient(t *testing.T) {
 	endpoint := "http://" + listenertest.RefusingAddress(t)
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", missingID, "--timeout", "0")
 	got := errorOf(t, stderr)
 	if code != invocation.ExitTransient || stdout != "" || got.Code != "UNAVAILABLE" || got.Source != "grpc" {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 3 with UNAVAILABLE from gRPC", code, stdout, got)
@@ -92,7 +92,7 @@ func TestDeadlineExitsTransient(t *testing.T) {
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID, "--timeout", "0.2")
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", missingID, "--timeout", "0.2")
 	got := errorOf(t, stderr)
 	if code != invocation.ExitTransient || stdout != "" || got.Code != "DEADLINE_EXCEEDED" || fake.count("GetActionRequest") != 1 {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want deadline exceeded after one RPC", code, stdout, got)
@@ -140,14 +140,17 @@ func runProxyChildWithProxies(t *testing.T, testName, endpoint, httpProxyURL, ht
 
 func TestGRPCClientUsesHTTPSProxyCONNECTForH2C(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list")
-		if code != 0 || stdout != "" || stderr != "" {
+		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "wait", missingID, "--timeout", "0")
+		if code != 0 || decodeObject(t, stdout)["actionRequest"] == nil || stderr != "" {
 			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
 		return
 	}
 
 	fake, directEndpoint := newActionFake(t)
+	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
+		return &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(missingID, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)}, nil
+	}
 	destination := strings.TrimPrefix(directEndpoint, "http://")
 	_, port, err := net.SplitHostPort(destination)
 	if err != nil {
@@ -199,8 +202,8 @@ func TestGRPCClientUsesHTTPSProxyCONNECTForH2C(t *testing.T) {
 	default:
 		t.Fatal("grpc-go did not open the configured HTTP CONNECT proxy")
 	}
-	if fake.count("ListActionGroups") != 1 {
-		t.Fatalf("gRPC server calls %+v; want ListActionGroups over CONNECT+h2c", fake.callLog())
+	if fake.count("GetActionRequest") != 1 {
+		t.Fatalf("gRPC server calls %+v; want GetActionRequest over CONNECT+h2c", fake.callLog())
 	}
 	for _, call := range fake.callLog() {
 		if len(call.authorization) != 1 || call.authorization[0] != "Bearer "+testCredential {
@@ -211,7 +214,7 @@ func TestGRPCClientUsesHTTPSProxyCONNECTForH2C(t *testing.T) {
 
 func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list")
+		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "wait", missingID, "--timeout", "0")
 		got := errorOf(t, stderr)
 		if code != invocation.ExitTransient || stdout != "" || got.Source != "grpc" || !strings.Contains(got.Message, "no-rule") {
 			t.Fatalf("exit %d, stdout %q, error %+v; want the egress CONNECT refusal", code, stdout, got)
@@ -240,7 +243,7 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 
 func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list")
+		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "wait", missingID, "--timeout", "0")
 		got := errorOf(t, stderr)
 		if code != invocation.ExitTransient || got.Source != "grpc" || (!strings.Contains(got.Message, diagnostics.DestinationConnect) || !strings.Contains(got.Message, diagnostics.ConnectionRefused)) {
 			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
@@ -261,7 +264,7 @@ func TestCredentialIsSentAsBearerAndNeverPrinted(t *testing.T) {
 		return nil, status.Error(codes.Unauthenticated, "test refusal for Bearer "+testCredential)
 	}
 	env := listService(actionsEnv(endpoint), "history", "http://history.test.invalid")
-	code, stdout, stderr := invoke(env, "actions", "get", missingID)
+	code, stdout, stderr := invoke(env, "actions", "wait", missingID, "--timeout", "0")
 	got := errorOf(t, stderr)
 	if code != invocation.ExitRefused || got.Code != "UNAUTHENTICATED" || got.Source != "grpc" || stdout != "" ||
 		strings.Contains(stderr, testCredential) || strings.Contains(stderr, "history.test.invalid") ||
@@ -280,7 +283,7 @@ func TestPolicyRefusalDoesNotSuggestRoutingTroubleshooting(t *testing.T) {
 	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
 		return nil, status.Error(codes.PermissionDenied, "test policy refusal for Bearer "+testCredential)
 	}
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", missingID, "--timeout", "0")
 	got := errorOf(t, stderr)
 	if code != invocation.ExitRefused || got.Code != "PERMISSION_DENIED" || stdout != "" ||
 		got.Message != "test policy refusal for Bearer [redacted]" {
@@ -293,10 +296,9 @@ func TestEachGroupNeedsItsOwnConfiguration(t *testing.T) {
 		args    []string
 		missing string
 	}{
-		{[]string{"actions", "list"}, "lists no " + testServices["actions"]},
+		{[]string{"actions", "wait", missingID}, "lists no " + testServices["actions"]},
 		{[]string{"rpc", "sessions"}, `lists no "sessions"`},
 		{[]string{"rpc", "history"}, `lists no "history"`},
-		{[]string{"notifications", "subscriptions"}, "lists no " + testServices["sessions"]},
 		{[]string{"egress", "rules"}, "lists no " + testServices["egress_rules"]},
 	}
 	// Only the Environment Service is listed.
@@ -348,22 +350,13 @@ func TestServiceListIsReadBeforeAnyRPC(t *testing.T) {
 func TestUsageErrorsExitBeforeAnyActionRPC(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	cases := [][]string{
-		{"actions", "get"},
-		{"actions", "get", missingID, "--key", "k"},
-		{"actions", "show", "no-slash"},
-		{"actions", "submit", "g/a"},
-		{"actions", "submit", "g/a", "--title", "t", "--arguments", "{not json"},
-		{"actions", "submit", "g/a", "--title", "t", "--until", "decision"},
+		{"actions", "wait"},
+		{"actions", "wait", missingID, "--key", "k"},
 		{"actions", "wait", missingID, "--until", "never"},
-		{"actions", "requests", "--limit", "-1"},
-		{"actions", "events", missingID, "--after=-1"},
-		{"actions", "requests", "--state", "not_a_state"},
 	}
 	for _, args := range cases {
 		code, stdout, stderr := invoke(actionsEnv(endpoint), args...)
-		if code != invocation.ExitUsage || stdout != "" || fake.count("ListActionGroups")+fake.count("GetAction") +
-			+fake.count("GetActionPolicy") + fake.count("SubmitActionRequest") + fake.count("GetActionRequest") +
-			+fake.count("WatchActionRequest") + fake.count("QueryActionRequests") + fake.count("ListActionRequestEvents") != 0 {
+		if code != invocation.ExitUsage || stdout != "" || len(fake.callLog()) != 0 {
 			t.Errorf("%v: exit %d, stdout %q, calls %+v, stderr %q; want exit 2 before any action RPC", args, code, stdout, fake.callLog(), stderr)
 		}
 	}
