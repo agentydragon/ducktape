@@ -45,6 +45,7 @@ type Session struct {
 	EnvironmentDeletedAt *time.Time
 	RetainDetachedInput  bool
 	creationSpec         []byte
+	creationOptions      []byte
 	// ClosedAt is when the Session was closed; nil while its admission is open.
 	ClosedAt   *time.Time
 	ArchivedAt *time.Time
@@ -60,7 +61,8 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		EnvironmentDeletedAt: optionalTime(r.EnvironmentDeletedAt), Version: r.Version, Activity: r.Activity,
 		ActivityLive: row.ActivityLive, ClosedAt: optionalTime(r.ClosedAt), ArchivedAt: optionalTime(r.ArchivedAt),
-		RetainDetachedInput: r.RetainDetachedInput, creationSpec: r.CreationSpec, PlacementGeneration: row.PlacementGeneration,
+		RetainDetachedInput: r.RetainDetachedInput, creationSpec: r.CreationSpec, creationOptions: r.CreationOptions,
+		PlacementGeneration: row.PlacementGeneration,
 	}
 	if r.NativeContinuation != nil {
 		o.Continuation = &harnesshostpb.NativeContinuation{}
@@ -213,7 +215,7 @@ func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
 	return spec, nil
 }
 
-func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID string, spec *sessionpb.SessionSpec, setupScript *string) error {
+func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID string, spec *sessionpb.SessionSpec, setupScript *string, options *dispatcherpb.SessionOptions) error {
 	if spec == nil || identityUID == "" || o.ExecutionIdentity.GetUid() != identityUID || o.Placement != placement || !ptr.Equal(o.SetupScript, setupScript) {
 		return ErrSessionConflict
 	}
@@ -231,6 +233,16 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID
 		return ErrSessionConflict
 	}
 	if !proto.Equal(original, spec) {
+		return ErrSessionConflict
+	}
+	originalOptions := o.Options
+	if o.creationOptions != nil {
+		originalOptions = new(dispatcherpb.SessionOptions)
+		if err := proto.Unmarshal(o.creationOptions, originalOptions); err != nil {
+			return err
+		}
+	}
+	if !proto.Equal(normalizedOptions(originalOptions), normalizedOptions(options)) {
 		return ErrSessionConflict
 	}
 	return nil
@@ -284,7 +296,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 			if err := existing.AuthorizeCreateRetry(caller); err != nil {
 				return err
 			}
-			if err := existing.MatchRequest(sessionPlacement, execution.Identity.GetUid(), spec, setupScript); err != nil {
+			if err := existing.MatchRequest(sessionPlacement, execution.Identity.GetUid(), spec, setupScript, options); err != nil {
 				return err
 			}
 			result = existing
@@ -356,7 +368,7 @@ func (s *Store) ReadSessionOptions(ctx context.Context, id string) (*dispatcherp
 }
 
 func (s *Store) SetSessionOptions(ctx context.Context, id string, caller Caller,
-	options *dispatcherpb.SessionOptions, check func(*Session) error,
+	options *dispatcherpb.SessionOptions,
 ) (*Session, error) {
 	data, err := Wire(options)
 	if err != nil {
@@ -369,9 +381,6 @@ func (s *Store) SetSessionOptions(ctx context.Context, id string, caller Caller,
 			return ErrNotFound
 		}
 		if err != nil {
-			return err
-		}
-		if err := check(locked); err != nil {
 			return err
 		}
 		changed, err := q.SetSessionOptions(ctx, data, id)

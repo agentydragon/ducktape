@@ -42,6 +42,11 @@ func TestSessionOptionsAreOnTheDurableSessionAndWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireOptions(replayed.GetSession())
+	changedRetry := proto.CloneOf(retry)
+	changedRetry.Options = nil
+	if _, err := service.CreateSession(ctx, changedRetry); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("CreateSession replay without the original CUT option: %v", err)
+	}
 	read, err := service.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: id})
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +95,12 @@ func TestSessionOptionsAreOnTheDurableSessionAndWatch(t *testing.T) {
 	if err != nil || refused.Version != after.Version || !proto.Equal(refused.Options, after.Options) {
 		t.Fatalf("host refusal changed the Session: %v, %v", refused, err)
 	}
-	service.CheckSamplerMidRequestInput = func(context.Context) error { return nil }
+	service.CheckSamplerMidRequestInput = func(ctx context.Context) error {
+		// The capability RPC can wait on the host without preventing writers from
+		// taking the Session lock. NOWAIT makes a regression fail immediately.
+		var sessionID string
+		return queueStore.DB.QueryRowContext(ctx, "SELECT session_id FROM session_record WHERE session_id = $1 FOR UPDATE NOWAIT", id).Scan(&sessionID)
+	}
 	result, err = service.UpdateSessionOptions(ctx, update)
 	if err != nil || !proto.Equal(result.GetSession().GetOptions(), update.Options) {
 		t.Fatalf("UpdateSessionOptions did not store WAIT: %v, %v", result, err)
@@ -102,6 +112,10 @@ func TestSessionOptionsAreOnTheDurableSessionAndWatch(t *testing.T) {
 	if err != nil || !proto.Equal(replayed.GetSession().GetOptions(), update.Options) {
 		t.Fatalf("CreateSession replay did not retain the current options: %v, %v", replayed, err)
 	}
+	changedRetry.Options = update.Options
+	if _, err := service.CreateSession(ctx, changedRetry); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("CreateSession replay with the current rather than original options: %v", err)
+	}
 	update.Options = &dispatcherpb.SessionOptions{MidRequestInput: 99}
 	if _, err := service.UpdateSessionOptions(ctx, update); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("UpdateSessionOptions accepted an unknown mode: %v", err)
@@ -110,6 +124,9 @@ func TestSessionOptionsAreOnTheDurableSessionAndWatch(t *testing.T) {
 	result, err = service.UpdateSessionOptions(ctx, update)
 	if err != nil || !proto.Equal(result.GetSession().GetOptions(), update.Options) {
 		t.Fatalf("UpdateSessionOptions did not reset the mode: %v, %v", result, err)
+	}
+	if replayed, err := service.CreateSession(ctx, retry); err != nil || !proto.Equal(replayed.GetSession().GetOptions(), update.Options) {
+		t.Fatalf("CreateSession replay lost the original request after a second update: %v, %v", replayed, err)
 	}
 	update.SessionId, update.UpdateMask = uuid.NewString(), &fieldmaskpb.FieldMask{}
 	if _, err := service.UpdateSessionOptions(ctx, update); status.Code(err) != codes.NotFound {
@@ -130,6 +147,7 @@ func TestWorkloadCannotSetOptionsOnItsOwnSession(t *testing.T) {
 	if _, err := peers.component.CreateSession(ctx, request); err != nil {
 		t.Fatal(err)
 	}
+	original := proto.CloneOf(request)
 	if _, err := peers.sameNamedIdentity.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: id}); err != nil {
 		t.Fatalf("fixture Identity cannot read its own Session: %v", err)
 	}
@@ -153,6 +171,12 @@ func TestWorkloadCannotSetOptionsOnItsOwnSession(t *testing.T) {
 	actual, err = peers.sampler.ReadSessionOptions(ctx, read)
 	if err != nil || actual.GetOptions().GetMidRequestInput() != dispatcherpb.SessionOptions_MID_REQUEST_INPUT_CUT {
 		t.Fatalf("Sampler did not see the operator's update: %v, %v", actual, err)
+	}
+	if _, err := peers.component.CreateSession(ctx, original); err != nil {
+		t.Fatalf("CreateSession replay with originally unset options: %v", err)
+	}
+	if _, err := peers.component.CreateSession(ctx, request); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("CreateSession replay with the current CUT option: %v", err)
 	}
 	if _, err := peers.sameNamedIdentity.CreateSession(ctx, request); status.Code(err) != codes.PermissionDenied {
 		t.Errorf("workload CreateSession with options = %v, want PermissionDenied", err)

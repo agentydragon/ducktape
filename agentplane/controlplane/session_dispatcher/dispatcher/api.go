@@ -641,7 +641,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if err != nil {
 			return nil, apiError(store.ErrSessionConflict)
 		}
-		if err := row.MatchRequest(sessionPlacement, identityUID, request.GetSpec(), request.SetupScript); err != nil {
+		if err := row.MatchRequest(sessionPlacement, identityUID, request.GetSpec(), request.SetupScript, request.GetOptions()); err != nil {
 			return nil, apiError(err)
 		}
 		session, err := s.describeSession(ctx, row)
