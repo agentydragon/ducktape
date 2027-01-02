@@ -123,7 +123,7 @@ func (c *systemdScopeController) Reconcile(ctx context.Context, _ *zap.Logger, r
 	if entry == nil {
 		return errors.New("systemd scope has no registered configuration")
 	}
-	if scopeReady(entry.ready) {
+	if signalClosed(entry.ready) {
 		return writeResource(ctx, r, c.host.namespace, ptr.ID(), SystemdScopeStatus{Ready: true})
 	}
 	if err := entry.reconcile(ctx, desired); err != nil {
@@ -134,15 +134,6 @@ func (c *systemdScopeController) Reconcile(ctx context.Context, _ *zap.Logger, r
 	}
 	close(entry.ready)
 	return writeResource(ctx, r, c.host.namespace, ptr.ID(), SystemdScopeStatus{Ready: true})
-}
-
-func scopeReady(ready <-chan struct{}) bool {
-	select {
-	case <-ready:
-		return true
-	default:
-		return false
-	}
 }
 
 func reconcileSystemdScope(ctx context.Context, desired SystemdScopeDesired) error {
