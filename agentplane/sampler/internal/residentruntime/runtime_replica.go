@@ -72,7 +72,6 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	// A service shutdown stops new work immediately, but an already dispatched effect must
 	// retain its context long enough to reach a durable result or the drain deadline.
 	r.runCtx, r.cancel = context.WithCancel(context.WithoutCancel(ctx))
-	codeHost := r.codeHost
 	r.mu.Unlock()
 
 	recoveryDone := make(chan struct{})
@@ -92,9 +91,6 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	close(r.draining)
 	activeDrivers := len(r.tasks)
 	r.mu.Unlock()
-	if codeHost != nil {
-		codeHost.StopAccepting()
-	}
 	slog.Info("central sampler drain started", "deadline", r.settings.ShutdownDrainTimeout(), "active_drivers", activeDrivers, "pod_name", os.Getenv("HOSTNAME"))
 	stopRecovery()
 	// A forced stop retains any unresolved intent and its raw evidence. Drivers join
@@ -119,13 +115,6 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	r.cancel()
 	// Drivers deliberately use independent bounded contexts for Claim and Release. Waiting here
 	// closes the committed-but-not-returned Claim and blocked Release shutdown races.
-	if codeHost != nil {
-		closeCtx, closeCancel := context.WithDeadline(context.Background(), cleanupDeadline)
-		if err := codeHost.Close(closeCtx); err != nil {
-			slog.Error("central sampler code-mode host close failed", "error", err)
-		}
-		closeCancel()
-	}
 	return nil
 }
 
@@ -155,7 +144,9 @@ func (r *Runtime) recover(ctx context.Context, work <-chan struct{}) {
 		capacity := int(r.settings.GetMaxLiveSessions()) - r.busyLocked()
 		r.mu.Unlock()
 		if capacity > 0 {
-			sessions, err := r.store.RecoverableSessions(ctx, excluded, capacity, r.codeHost.InstanceID())
+			// All serving runtimes use the pool. Retire any durable marker left by
+			// a previous legacy stdio host instead of treating a pod-local host as live.
+			sessions, err := r.store.RecoverableSessions(ctx, excluded, capacity, sessionstore.RetiredCodeHostInstanceID)
 			if err != nil && ctx.Err() == nil {
 				slog.Error("central sampler recovery scan failed", "error", err)
 			} else {

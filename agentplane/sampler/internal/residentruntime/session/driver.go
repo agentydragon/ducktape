@@ -734,15 +734,9 @@ func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.O
 			return false, err
 		}
 	}
-	instance := sessionstore.RetiredCodeHostInstanceID
-	// CLEANUP(added 2027-01-02): Remove the stdio fallback after #30532 and
-	// after migrating the fake-stdio newDrainFixture in runtime_lifecycle_test.go
-	// to the pool. Verify that every Driver.Drive caller, including drivers
-	// started by the resident runtime, supplies a pool reader.
-	if r.poolRead == nil {
-		instance = r.codeHost.InstanceID()
-	}
-	changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, instance, encoding)
+	// Serving drivers use the pool. A durable marker from an older stdio host
+	// must therefore be reconciled as retired, never as a pod-local live host.
+	changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, sessionstore.RetiredCodeHostInstanceID, encoding)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return false, &deferredError{cause: err}
 	}
