@@ -9,6 +9,7 @@ name, so the failure belongs at the boundary rather than deep in an engine.
 from __future__ import annotations
 
 import numpy as np
+import polars as pl
 import pytest
 import pytest_bazel
 
@@ -61,6 +62,20 @@ def test_an_undefined_event_kind_code_is_refused() -> None:
             regime_code=_codes(int(PrivateEquityRegimeCode.PRIVATE_OPERATING)),
             event_kind_code=_codes(int(PrivateEquityEventKindCode.NONE), bad_month=5),
         )
+
+
+def test_issuer_matrix_rejects_duplicate_rollout_month_coordinates() -> None:
+    bundle = _bundle(
+        regime_code=_codes(int(PrivateEquityRegimeCode.PRIVATE_OPERATING)),
+        event_kind_code=_codes(int(PrivateEquityEventKindCode.NONE)),
+    )
+    malformed = bundle.frame.with_columns(
+        pl.when(pl.col("month_index") == 1).then(0).otherwise(pl.col("month_index")).alias("month_index")
+    )
+    bundle = PrivateEquityBundle(frame=malformed)
+
+    with pytest.raises(ValueError, match="does not cover every rollout/month exactly once"):
+        bundle.issuer_float_matrix("acme", "mark_usd_per_unit", rollout_count=1, horizon_months=HORIZON_MONTHS)
 
 
 if __name__ == "__main__":

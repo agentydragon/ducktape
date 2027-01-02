@@ -21,6 +21,7 @@ py_library(
     name = "exogenous",
     srcs = ["exogenous.py"],
     deps = [
+        ":long_matrix",
         ":private_equity_bundle",
         ":series",
         "//finance/augur:frames",
@@ -188,9 +189,19 @@ py_library(
     name = "private_equity_bundle",
     srcs = ["private_equity_bundle.py"],
     deps = [
+        ":long_matrix",
         ":series",
         "//finance/augur:frames",
         "@pypi//more_itertools",
+        "@pypi//numpy",
+        "@pypi//polars",
+    ],
+)
+
+py_library(
+    name = "long_matrix",
+    srcs = ["long_matrix.py"],
+    deps = [
         "@pypi//numpy",
         "@pypi//polars",
     ],
@@ -232,6 +243,7 @@ py_test(
         "//:conftest",
         "//finance/augur:conftest",
         "@pypi//numpy",
+        "@pypi//polars",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
