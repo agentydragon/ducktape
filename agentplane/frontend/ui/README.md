@@ -69,6 +69,5 @@ Custom marks live in [custom_mark_icons.tsx](custom_mark_icons.tsx): StatusDot
 
 | Icon                                                                                     | Meaning                                                                                                      |
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| SessionBox **ours**                                                                      | Session admission: open box = closed admission, closed box = open admission. Distinct from the archive tray. |
 | BoldQuestionMark **ours**                                                                | Unknown / unanswered state                                                                                   |
 | GmailIcon, GoogleCalendarIcon, GrafanaIcon, HeadlampIcon, LangfuseIcon (brand_icons.tsx) | The linked service itself, where a generic glyph would be ambiguous                                          |

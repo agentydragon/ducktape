@@ -62,35 +62,6 @@ export function BoldQuestionMark(): JSX.Element {
   return <IconQuestionMark stroke={3.5} aria-hidden="true" />;
 }
 
-// Matching closed and open boxes for Session admission, distinct from the archive tray.
-export function SessionBox({ open = false, ...props }: SVGProps<SVGSVGElement> & { open?: boolean }): JSX.Element {
-  return (
-    <svg
-      className="agentplane-icon"
-      width={24}
-      height={24}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      {open ? (
-        <>
-          <path d="M4 10v8l8 4 8-4v-8M4 10l8 4 8-4M12 14v8" />
-          <path d="M4 10 1 7l7-4 4 3 4-3 7 4-3 3M12 6v8" />
-        </>
-      ) : (
-        <>
-          <path d="M4 7 12 3l8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10" />
-        </>
-      )}
-    </svg>
-  );
-}
-
 // A drive enclosure with a front panel and activity lights.
 export function IconHardDrive(props: SVGProps<SVGSVGElement>): JSX.Element {
   return (
