@@ -18,6 +18,6 @@
   },
   "litellm-claude": {
     "haikuModel": "anthropic-max20/ant-messages/claude-haiku-5-5",
-    "model": "anthropic-max20/ant-messages/claude-sonnet-5-5"
+    "model": "anthropic-max20/ant-messages/claude-sonnet-5-6"
   }
 }
