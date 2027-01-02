@@ -16,6 +16,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
@@ -201,19 +202,22 @@ def check_domain(domain: str, cache: DomainCache) -> tuple[str, Status, bool]:
     return domain, status, False
 
 
-def parse_domains_file(filepath: Path) -> list[str]:
-    """Parse domain file, skipping comments and empty lines."""
+def parse_domains(lines: Iterable[str]) -> list[str]:
+    """Parse domain candidates from lines, skipping comments and extra columns."""
     domains = []
-    for raw_line in filepath.read_text().splitlines():
+    for raw_line in lines:
         stripped = raw_line.strip()
-        # Skip comments and empty lines
         if not stripped or stripped.startswith("#"):
             continue
-        # Handle inline comments and extra info
         domain = stripped.split()[0].split("#")[0].strip()
         if domain and "." in domain:
             domains.append(domain)
     return domains
+
+
+def parse_domains_file(filepath: Path) -> list[str]:
+    """Parse domain candidates from a file."""
+    return parse_domains(filepath.read_text().splitlines())
 
 
 def main():
@@ -237,12 +241,7 @@ def main():
     if args.file:
         domains.extend(parse_domains_file(args.file))
     if not sys.stdin.isatty():
-        for raw_line in sys.stdin:
-            stripped = raw_line.strip()
-            if stripped and not stripped.startswith("#"):
-                domain = stripped.split()[0].split("#")[0].strip()
-                if domain and "." in domain:
-                    domains.append(domain)
+        domains.extend(parse_domains(sys.stdin))
 
     # Deduplicate while preserving order
     domains = list(dict.fromkeys(normalized for domain in domains if (normalized := domain.lower().strip())))

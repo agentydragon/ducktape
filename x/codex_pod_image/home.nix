@@ -108,8 +108,7 @@ in
     SetEnv PATH=/bin SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt XDG_CACHE_HOME=/workspace/.cache
   '';
 
-  # nix.conf so flakes work in ssh sessions too (the image's NIX_CONFIG env is not
-  # forwarded by sshd; nix reads this file regardless of env).
+  # nix.conf so flakes work in both kubectl exec and SSH sessions.
   home.file.".config/nix/nix.conf".text = ''
     experimental-features = nix-command flakes
     accept-flake-config = true

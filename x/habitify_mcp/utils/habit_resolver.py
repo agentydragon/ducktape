@@ -1,7 +1,23 @@
 """Utility to resolve a habit by name or ID."""
 
 from x.habitify_mcp.habitify_client import HabitifyClient, HabitifyError
-from x.habitify_mcp.types import ResolvedHabit
+from x.habitify_mcp.types import Habit, ResolvedHabit
+
+
+def resolve_named_habit(habits: list[Habit], name: str) -> tuple[Habit, str]:
+    """Select one exact or partial name match from a fetched habit list."""
+    normalized_name = name.lower().strip()
+    matches = [habit for habit in habits if normalized_name in habit.name.lower()]
+    if not matches:
+        raise HabitifyError(f'No habit found with name containing "{name}"')
+
+    exact = next((habit for habit in matches if habit.name.lower() == normalized_name), None)
+    if exact is not None:
+        return exact, "exact"
+    if len(matches) > 1:
+        choices = ", ".join(f"{habit.name} ({habit.id})" for habit in matches[:5])
+        raise HabitifyError(f'Multiple habits found matching "{name}": {choices}')
+    return matches[0], "partial"
 
 
 async def resolve_habit(client: HabitifyClient, id: str | None = None, name: str | None = None) -> ResolvedHabit:
@@ -17,23 +33,5 @@ async def resolve_habit(client: HabitifyClient, id: str | None = None, name: str
     if not name:
         raise HabitifyError("Either id or name must be provided.")
 
-    habits = await client.get_habits()
-    habit_name = name.lower().strip()
-    matching_habits = [h for h in habits if habit_name in h.name.lower()]
-
-    if not matching_habits:
-        raise HabitifyError(f'No habit found with name containing "{name}"')
-
-    if len(matching_habits) > 1:
-        exact_match = next((h for h in matching_habits if h.name.lower() == habit_name), None)
-        if exact_match:
-            return ResolvedHabit(habit_id=exact_match.id, habit_name=exact_match.name, match_type="exact")
-
-        matches = ", ".join(f"{h.name} ({h.id})" for h in matching_habits[:5])
-        raise HabitifyError(f'Multiple habits found matching "{name}": {matches}')
-
-    return ResolvedHabit(
-        habit_id=matching_habits[0].id,
-        habit_name=matching_habits[0].name,
-        match_type=("exact" if matching_habits[0].name.lower() == habit_name else "partial"),
-    )
+    habit, match_type = resolve_named_habit(await client.get_habits(), name)
+    return ResolvedHabit(habit_id=habit.id, habit_name=habit.name, match_type=match_type)

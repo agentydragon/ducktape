@@ -1,19 +1,33 @@
+import type { Inbound } from "@haku/console-bridge/protocol";
 import { describe, expect, it } from "vitest";
 
 import { parseGeolocationOptions, parseInbound, vetOpenLink } from "./bridge";
 
+const validInbound = {
+  openLink: { type: "openLink", url: "https://example.test" },
+  requestLaunch: { type: "requestLaunch", id: "l1", prompt: "do the thing" },
+  requestGeolocation: {
+    type: "requestGeolocation",
+    id: "g1",
+    options: { enableHighAccuracy: true, timeout: 5000 },
+  },
+  startGeolocationWatch: {
+    type: "startGeolocationWatch",
+    id: "w1",
+    options: { maximumAge: 30_000 },
+  },
+  stopGeolocationWatch: { type: "stopGeolocationWatch", id: "w1" },
+  routeChanged: { type: "routeChanged", path: "/garden/notes%2Ffoo.md" },
+  titleChanged: { type: "titleChanged", title: "Garden · Haku" },
+  requestScreenshot: { type: "requestScreenshot", id: "s1" },
+} satisfies { [Message in Inbound as Message["type"]]: Message };
+
 describe("parseInbound", () => {
-  it("accepts a well-formed openLink", () => {
-    expect(parseInbound({ type: "openLink", url: "https://x" })).toEqual({ type: "openLink", url: "https://x" });
+  it.each(Object.values(validInbound))("accepts inbound variant $type", (message) => {
+    expect(parseInbound(message)).toEqual(message);
   });
 
-  it("accepts a well-formed requestLaunch", () => {
-    expect(parseInbound({ type: "requestLaunch", id: "abc", prompt: "do the thing" })).toEqual({
-      type: "requestLaunch",
-      id: "abc",
-      prompt: "do the thing",
-    });
-    // an empty prompt is valid (run the default routine)
+  it("accepts an empty launch prompt to run the default routine", () => {
     expect(parseInbound({ type: "requestLaunch", id: "abc", prompt: "" })).toEqual({
       type: "requestLaunch",
       id: "abc",
@@ -21,21 +35,14 @@ describe("parseInbound", () => {
     });
   });
 
-  it("accepts a well-formed routeChanged", () => {
-    expect(parseInbound({ type: "routeChanged", path: "/" })).toEqual({ type: "routeChanged", path: "/" });
-    expect(parseInbound({ type: "routeChanged", path: "/garden/notes%2Ffoo.md" })).toEqual({
-      type: "routeChanged",
-      path: "/garden/notes%2Ffoo.md",
-    });
-  });
-
-  it("accepts a bounded titleChanged and rejects malformed titles", () => {
-    expect(parseInbound({ type: "titleChanged", title: "Garden · Haku" })).toEqual({
-      type: "titleChanged",
-      title: "Garden · Haku",
-    });
+  it("rejects malformed titles", () => {
     expect(parseInbound({ type: "titleChanged", title: 42 })).toBeNull();
     expect(parseInbound({ type: "titleChanged", title: "x".repeat(513) })).toBeNull();
+  });
+
+  it("accepts the root route", () => {
+    const root = { type: "routeChanged", path: "/" };
+    expect(parseInbound(root)).toEqual(root);
   });
 
   it("rejects routeChanged payloads that aren't validated route paths", () => {
@@ -74,13 +81,6 @@ describe("parseInbound", () => {
   it("rejects requestGeolocation without a string id", () => {
     expect(parseInbound({ type: "requestGeolocation" })).toBeNull();
     expect(parseInbound({ type: "requestGeolocation", id: 7 })).toBeNull();
-  });
-
-  it("accepts a well-formed requestScreenshot", () => {
-    expect(parseInbound({ type: "requestScreenshot", id: "s1" })).toEqual({
-      type: "requestScreenshot",
-      id: "s1",
-    });
   });
 
   it("rejects requestScreenshot without a string id", () => {

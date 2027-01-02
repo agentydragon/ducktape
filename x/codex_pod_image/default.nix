@@ -138,7 +138,6 @@ pkgs.dockerTools.buildLayeredImage {
       "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
       "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
       "GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt"
-      "NIX_CONFIG=experimental-features = nix-command flakes\naccept-flake-config = true"
     ];
     # Source-code provenance (OCI image.source) — the image lives in our Forgejo registry.
     Labels."org.opencontainers.image.source" = "https://git.allegedly.works/agentydragon/ducktape";
