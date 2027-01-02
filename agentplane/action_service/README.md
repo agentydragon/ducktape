@@ -74,49 +74,22 @@ Notes are not a secret channel: do not put credentials in them.
 
 ## Consent transactions
 
-The Go authorization server creates an enrollment with each OAuth authorization and sends the
-browser to the integration app with an opaque handle; PostgreSQL stores its hash.
-`ConnectionService` pins the enrollment to the operator who first previews it. Preview returns the
-client presentation, redirect URI, expiry, and decision version, not the upstream URL or PKCE
-challenge.
-
-A decision is one-shot and version-checked. Allow selects an eligible live Identity and a
-new Connection name or an explicitly confirmed reconnect target at its reviewed version; deny
-grants no authority. Consent alone does not create a grant. At successful OAuth code exchange, the
-authorization server rechecks the enrollment, selected caller, and reconnect version, then creates
-an active grant; reconnect also revokes the Connection's previous grants. Grant changes and token
-issuance share the code-exchange transaction. See the
-[enrollment store](../mcp_edge/internal/connections/enrollments.go),
+The authorization server gives the app an opaque enrollment handle and stores only its hash. The first
+preview pins it to that operator and returns the client presentation, redirect URI, expiry, and
+decision version, not the upstream URL or PKCE challenge. The
+[External OAuth consent contract](SPEC.md#external-oauth-consent) covers approval, activation, and
+reconnect. Implementation: [enrollment store](../mcp_edge/internal/connections/enrollments.go),
 [authorization store](../mcp_edge/internal/connections/authorizations.go),
 [consent API](../mcp_edge/api/connection_service.proto), and
 [OAuth code exchange](../mcp_edge/internal/authserver/tokens.go).
 
 ## Caller UID provenance
 
-Current workload and delegated admission retain the effective Identity's exact UID. Historical
-ServiceAccount requests keep their recorded `caller_uid`; never reconstruct it from a current
-ServiceAccount lookup. Caller-delegating executors refuse requests whose required stored incarnation
-proof is absent.
-
-The Environment, Session Dispatcher and History executors share caller delegation. Their approved
-schemas, direct MCP name mapping, typed result shapes and unknown-outcome behavior are documented
-in [Service Actions](session_delegation/README.md). The shared backend trust contract
-is [delegated authorization](../docs/delegated_authorization.md).
-
-Ownership reads, PolicySet matching, and request idempotency continue using caller namespace and name.
-A ServiceAccount recreated under the same name can still read the older request and receives the
-existing idempotency conflict when reusing its key, but the receipt keeps the original UID and does
-not rebind the request to the replacement. Request-linked Decisions do not duplicate caller data.
-
-## Decision providers
-
-All configured synchronous providers run to completion; any deny dominates, otherwise any allow
-wins, otherwise the request remains on the human-review path. Timeouts and exceptions contribute
-`no_opinion` with bounded reason codes. Provider explanations are bounded audit evidence, not
-unrestricted reasoning. Providers run before the request is persisted and a decisive vote commits
-with the insert, so no human decision or cancellation can race it and no reader sees the request
-as pending (<docs/action_policies.md> § Evaluate once). Mandatory authorization bounds for future configurable policies are distinct
-from these optional votes.
+The [caller admission contract](SPEC.md#caller-admission-and-connection-authority) covers current
+and retained caller incarnations. Never reconstruct a retained `caller_uid` from a current
+ServiceAccount lookup. Delegated schemas and unknown-outcome behavior are in
+[Service Actions](session_delegation/README.md); shared backend trust is in
+[delegated authorization](../docs/delegated_authorization.md).
 
 ## Execution profiles
 
@@ -176,47 +149,18 @@ grant. Withdraw those rules before rolling back to a version that ignores the se
 
 ## Cancellation
 
-`CancelActionRequest` takes a request ID and returns a `CancelActionRequestResponse`: an `outcome`
-and the current caller-safe `request` receipt. Only the
-authenticated owning principal may cancel; operator-all read/decision authority grants no override.
-The submitting Identity owns the request across Sessions. Call the tool directly with that
-Identity. Unknown and non-owned requests both fail `NOT_FOUND`.
-
-| Request state                                 | Outcome             | Effect                                                         |
-| --------------------------------------------- | ------------------- | -------------------------------------------------------------- |
-| `decision_pending`                            | `cancelled`         | Cancel without creating a Decision or Execution.               |
-| `allowed`, Execution `pending_dispatch`       | `cancelled`         | Preserve the Decision; mark the unstarted Execution cancelled. |
-| `dispatching`, `running`, `execution_unknown` | `too_late`          | Leave unchanged; execution may already have started.           |
-| `cancelled`                                   | `already_cancelled` | Idempotent success, no new event.                              |
-| `denied`, `succeeded`, `failed`               | `already_finished`  | Return the unchanged receipt.                                  |
-
-The request row lock serializes cancellation with Decision commits and the dispatch claim. A
-successful cancellation guarantees no executor will run for that request, including after restart,
-a queued dispatch task, or a late approval. Claiming is the cutoff even before
-the executor is invoked. Cancellation does not signal executors or kill processes; disconnecting
-or cancelling an HTTP/MCP wait does not cancel the underlying ActionRequest.
-
-A successful cancellation appends one canonical `cancelled` event with the authenticated `actor`
-and timestamp; every other event leaves `actor` null. An unclaimed Execution retains null
-`started_at`, result and error, with `completed_at` set to the cancellation time. The cancelled
-request stays readable by its submission idempotency key; an intentional new attempt needs a new
-key.
+Only the authenticated owning caller can cancel; operator review authority does not transfer
+ownership. The dispatch claim is the cutoff, and cancellation never interrupts an in-progress
+executor. See the full [cancellation contract](SPEC.md#cancellation). Cancelling or disconnecting a
+receipt wait does not cancel the Action.
 
 ## Delivery: durable events and bounded waits
 
-The durable Action event sequence (`action_event`, exposed at `.../events`) is the
-result-delivery surface. `after_sequence` is the last sequence number the caller already holds;
-polling with it is a cheap, idempotent no-op once no new events exist, so a caller can safely poll
-from submission to a terminal state without missing or duplicating a transition.
+The durable event, receipt-read, and wait contracts are in [Receipt reads and waits](SPEC.md#receipt-reads-and-waits).
+For CLI event paging, see [Wait and verify](docs/agents/action_lifecycle.md#wait-and-verify).
 
-Actions publishes this sequence to the `subscription_dispatcher` peer for
+Actions publishes the event sequence to the `subscription_dispatcher` peer for
 [Action subscriptions](../subscriptions/docs/api.md), whichever Action groups are configured.
-
-`ActionService.GetActionRequest` reads a receipt once; `WatchActionRequest` sends its current
-receipt and follows committed changes until the requested Decision or terminal state, or the client
-deadline. The app forwards these RPCs over Connect. MCP tools expose bounded waits through the Go MCP frontend. The Go watch subscribes to
-store notifications before reading, so a commit racing setup is observed; a reconnected listener
-wakes the watch to reread durable state. See [receipt reads and waits](SPEC.md#receipt-reads-and-waits).
 
 The dispatch coordinator re-reads every pending dispatch at startup and whenever the API's broker
 wakes it: inserting an Execution in `pending_dispatch` notifies a payload-free channel in the same
@@ -229,19 +173,17 @@ case holds five dispatch rows until two workers are waiting, then verifies each 
 
 ### Trusted read-only services
 
-`service_readers` grants exact service SPIFFE IDs read-only access to the request and catalog
-methods. Ordinary callers remain owner-scoped. Service readers receive the same request view as
-its owner and no submission, cancellation, operator, or delegation grant. The Actions subscription
-provider verifies source ownership before exposing Action events to a subscriber.
+The [`service_readers` receiver setting](#service-certificate-admission) grants exact service
+SPIFFE IDs request/catalog reads, not submission, cancellation, operator, or delegation access. The
+Actions subscription provider verifies source ownership before exposing events to a subscriber.
 
 ## External MCP frontend
 
-The standalone [MCP edge](../mcp_edge/README.md) serves `/mcp` and OAuth protocol routes. It
-authenticates external bearers, resolves each Connection to its current live Identity, and delegates with the MCP edge service
-SVID and typed Connection provenance. The Action Service does not
-serve `/mcp`, ConnectionService, or the external OAuth protocol. See the edge's
-[MCP handler](../mcp_edge/internal/mcpserver/server.go) and [bearer verifier](../mcp_edge/internal/authserver/tokens.go).
-The staging `baseline` PolicySet includes Environment egress grants; it does not grant MCP edge authority.
+The standalone [MCP edge](../mcp_edge/README.md) owns `/mcp`, OAuth, and ConnectionService. Action
+Service does not serve them. See the [MCP edge request path](SPEC.md#mcp-edge-request-path) for
+the boundary. Implementation: [MCP handler](../mcp_edge/internal/mcpserver/server.go) and
+[bearer verifier](../mcp_edge/internal/authserver/tokens.go).
+Staging's `baseline` PolicySet does not grant MCP Edge authority.
 
 ### External OAuth
 
