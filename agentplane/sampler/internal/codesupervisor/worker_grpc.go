@@ -287,20 +287,26 @@ func (r *workerRPC) CallTool(ctx context.Context, request *codemodepb.CallToolRe
 	result, err := r.host.WaitCall(ctx, seq)
 	if call.GetInvokeTool() != nil {
 		outcome := valueOutcome(err)
+		var limit codemodepb.LimitReason
 		switch result.GetResult().(type) {
 		case *codemodepb.CallResult_Error:
-			outcome = "tool_error"
+			outcome = codemetrics.CallbackToolError
+			limit = result.GetLimitReason()
 		case *codemodepb.CallResult_OutcomeUnknown:
-			outcome = "outcome_unknown"
+			outcome = codemetrics.CallbackOutcomeUnknown
 		case nil:
 			if err == nil {
-				outcome = "missing"
+				outcome = codemetrics.CallbackMissing
 			}
 		}
 		if err == nil && uint64(proto.Size(result)) > r.host.cell.Start.GetLimits().GetCallResultBytes() {
-			outcome = "limit"
+			limit = codemodepb.LimitReason_LIMIT_REASON_CALL_RESULT_BYTES
 		}
-		codemetrics.ObserveCallback(ctx, codemetrics.ToolCall, outcome, started, 0)
+		if limit == codemodepb.LimitReason_LIMIT_REASON_CALL_RESULT_BYTES {
+			codemetrics.ObserveCallbackLimit(ctx, codemetrics.ToolCall, limit, started)
+		} else {
+			codemetrics.ObserveCallback(ctx, codemetrics.ToolCall, outcome, started, 0)
+		}
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -378,6 +384,9 @@ func (r *workerRPC) Complete(ctx context.Context, request *codemodepb.CompleteRe
 		r.outcome = &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}
 	} else {
 		r.outcome = failed(request.GetError())
+		if reason := request.GetLimitReason(); reason == codemodepb.LimitReason_LIMIT_REASON_MEMORY {
+			r.outcome.LimitReason = reason
+		}
 	}
 	close(r.completed)
 	return &codemodepb.CompleteResponse{}, nil

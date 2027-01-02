@@ -105,4 +105,6 @@ message Finished {
   // Set only for STATUS_INTERRUPTED. Earlier output remains readable as
   // partial output; committed writes and external effects are not rolled back.
   InterruptionReason interruption_reason = 3;
+  // Set when a configured limit ended a failed cell.
+  LimitReason limit_reason = 4 [(buf.validate.field).enum.defined_only = true];
 }

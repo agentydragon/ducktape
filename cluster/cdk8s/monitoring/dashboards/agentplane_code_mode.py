@@ -65,7 +65,14 @@ def build_dashboard() -> dashboard.Dashboard:
         "Cells by outcome",
         "ops",
         "Five-minute rate at the end of a local claim. Lease and commit failures may lack a durable terminal event.",
-        (f"sum by (outcome) (rate(code_mode_cells_finished_total{{{_SUPERVISOR}}}[5m]))", "{{outcome}}"),
+        (
+            f'sum by (outcome) (rate(code_mode_cells_finished_total{{{_SUPERVISOR},outcome!="limit"}}[5m]))',
+            "{{outcome}}",
+        ),
+        (
+            f'sum by (limit_reason) (rate(code_mode_cells_finished_total{{{_SUPERVISOR},outcome="limit"}}[5m]))',
+            "limit · {{limit_reason}}",
+        ),
         stacked=True,
     )
     page.chart(
@@ -74,8 +81,12 @@ def build_dashboard() -> dashboard.Dashboard:
         "s",
         "Local claim processing through retirement. Covers startup and settlement; excludes queue wait.",
         (
-            f"histogram_quantile(0.95, sum by (le, outcome) (rate(code_mode_cell_claim_duration_seconds_bucket{{{_SUPERVISOR}}}[5m])))",
+            f'histogram_quantile(0.95, sum by (le, outcome) (rate(code_mode_cell_claim_duration_seconds_bucket{{{_SUPERVISOR},outcome!="limit"}}[5m])))',
             "{{outcome}}",
+        ),
+        (
+            f'histogram_quantile(0.95, sum by (le, limit_reason) (rate(code_mode_cell_claim_duration_seconds_bucket{{{_SUPERVISOR},outcome="limit"}}[5m])))',
+            "limit · {{limit_reason}}",
         ),
     )
     page.chart(
@@ -89,7 +100,7 @@ def build_dashboard() -> dashboard.Dashboard:
         18,
         "Tool calls by scan trigger",
         "ops",
-        "Calls picked up by the Sampler and results found by the supervisor. Rescans include listener reconnects and timer scans.",
+        "Rescans include startup and newly freed slots in the Sampler, plus listener reconnects and timer scans. They do not prove a NOTIFY was lost.",
         (f"sum by (stage, trigger) (rate(code_mode_call_discoveries_total{{{_POOL}}}[5m]))", "{{stage}} · {{trigger}}"),
         slot=5,
     )

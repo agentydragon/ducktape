@@ -81,6 +81,8 @@ message CompleteRequest {
     Committed succeeded = 1;
     string error = 2 [(buf.validate.field).string.min_len = 1];
   }
+  // Set for an execution limit detected by the worker.
+  LimitReason limit_reason = 3 [(buf.validate.field).enum.defined_only = true];
 }
 
 message CompleteResponse {}

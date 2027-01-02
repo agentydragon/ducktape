@@ -9,6 +9,17 @@ use transport::{Audio, Callback, GeneratedImage, Image, ImageDetail, Output, Out
 
 const BOOTSTRAP: &str = include_str!("bootstrap.js");
 
+#[derive(Debug)]
+pub struct MemoryLimit;
+
+impl std::fmt::Display for MemoryLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JavaScript memory limit exceeded")
+    }
+}
+
+impl std::error::Error for MemoryLimit {}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Operation {
@@ -449,7 +460,7 @@ pub fn run(
             )
         };
         if heap_budget.exhausted.load(Ordering::Relaxed) {
-            anyhow::bail!("JavaScript memory limit exceeded");
+            return Err(MemoryLimit.into());
         }
         if let Some(error) = required_failure {
             anyhow::bail!("{error}");

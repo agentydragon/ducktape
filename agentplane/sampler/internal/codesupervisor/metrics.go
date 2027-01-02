@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -55,6 +56,18 @@ func addInstrument[T any](errs *[]error, instrument instrumentResult[T]) T {
 
 func outcomeLabels(outcome string) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String("outcome", outcome))
+}
+
+type cellOutcome struct {
+	name  string
+	limit codemodepb.LimitReason
+}
+
+func (o cellOutcome) labels() metric.MeasurementOption {
+	if limit, ok := codemetrics.LimitLabel(o.limit); ok {
+		return metric.WithAttributes(attribute.String("outcome", "limit"), attribute.String("limit_reason", limit))
+	}
+	return outcomeLabels(o.name)
 }
 
 func outcomeOf(result *codemodepb.Finished) string {

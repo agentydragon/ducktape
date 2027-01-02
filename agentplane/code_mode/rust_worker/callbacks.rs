@@ -1,4 +1,6 @@
-use calls_proto::agentplane::code_mode::{Call, Committed, InvokeTool, Notify, call, call_result};
+use calls_proto::agentplane::code_mode::{
+    Call, Committed, InvokeTool, LimitReason, Notify, call, call_result,
+};
 use cell_proto::agentplane::code_mode::Output;
 use worker_proto::agentplane::code_mode::{
     CallToolRequest, CompleteRequest, LoadRequest, OutputRequest, StoreRequest, YieldOutputRequest,
@@ -85,7 +87,11 @@ async fn call(client: &mut Client, request: call::Request) -> anyhow::Result<Opt
 }
 
 /// The task can finish only after all observable callbacks have drained.
-pub async fn finish(mut client: Client, outcome: Result<(), String>) -> anyhow::Result<()> {
+pub async fn finish(
+    mut client: Client,
+    outcome: Result<(), String>,
+    limit_reason: LimitReason,
+) -> anyhow::Result<()> {
     let outcome = match outcome {
         Ok(()) => Outcome::Succeeded(Committed {}),
         Err(message) if !message.is_empty() => Outcome::Error(message),
@@ -94,6 +100,7 @@ pub async fn finish(mut client: Client, outcome: Result<(), String>) -> anyhow::
     client
         .complete(CompleteRequest {
             outcome: Some(outcome),
+            limit_reason: limit_reason.into(),
         })
         .await?;
     Ok(())

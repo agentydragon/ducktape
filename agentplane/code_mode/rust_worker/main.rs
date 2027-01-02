@@ -5,10 +5,10 @@ use std::sync::mpsc as thread_channel;
 use std::time::Duration;
 
 use clap::Parser;
-use runtime::{FromIsolate, Input, Request, ToIsolate};
+use runtime::{FromIsolate, Input, MemoryLimit, Request, ToIsolate};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{AbortHandle, JoinSet};
-use transport::Callback;
+use transport::{Callback, LimitReason};
 
 #[derive(Parser)]
 struct Args {
@@ -145,5 +145,10 @@ async fn run(
         }
     };
     tasks.shutdown().await;
-    transport::finish(client, outcome.map_err(|err| err.to_string())).await
+    let reason = if outcome.as_ref().is_err_and(|err| err.is::<MemoryLimit>()) {
+        LimitReason::Memory
+    } else {
+        LimitReason::Unspecified
+    };
+    transport::finish(client, outcome.map_err(|err| err.to_string()), reason).await
 }

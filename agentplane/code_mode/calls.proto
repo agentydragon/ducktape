@@ -29,6 +29,14 @@ message Notify {
 
 // One code_mode_call_result row, keyed by the seq of the call's event and
 // written once by the Session's Sampler owner.
+enum LimitReason {
+  LIMIT_REASON_UNSPECIFIED = 0;
+  LIMIT_REASON_MEMORY = 1;
+  LIMIT_REASON_RUNTIME = 2;
+  LIMIT_REASON_SAVED_VALUE = 3;
+  LIMIT_REASON_CALL_RESULT_BYTES = 4;
+}
+
 message CallResult {
   oneof result {
     bytes tool_result_json = 1; // InvokeTool.
@@ -36,6 +44,8 @@ message CallResult {
     string error = 3;
     string outcome_unknown = 4;
   }
+  // Set for an error caused by a configured limit.
+  LimitReason limit_reason = 5 [(buf.validate.field).enum.defined_only = true];
 }
 
 message Committed {}
