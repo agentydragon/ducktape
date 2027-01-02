@@ -147,11 +147,12 @@ function loadWorker(
       }),
       rpcRoute(ActionService.method.queryActionRequests, (request) => {
         requests.push({ url: QUERY_ACTION_REQUESTS, request });
-        if (pending === null) throw new ConnectError("Action request list unavailable", Code.PermissionDenied);
         const cursor = request.page.case === "cursor" ? request.page.value : undefined;
-        queries.push({ limit: request.limit, ...(cursor === undefined ? {} : { cursor }) });
+        const limit = request.limit ?? 50;
+        queries.push({ limit, ...(cursor === undefined ? {} : { cursor }) });
+        if (pending === null) throw new ConnectError("Action request list unavailable", Code.PermissionDenied);
         const offset = cursor === undefined ? 0 : Number(cursor);
-        const actionRequests = pending.slice(offset, offset + request.limit);
+        const actionRequests = pending.slice(offset, offset + limit);
         const nextOffset = offset + actionRequests.length;
         return {
           actionRequests,

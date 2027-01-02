@@ -81,26 +81,6 @@ function validateActionRequest(value: ActionRequest): ActionRequest {
 // The service's largest page of QueryActionRequests.
 const QUERY_PAGE_SIZE = 128;
 
-/** Every request in `state` (or in any state), following the service's pages to the last. */
-export async function listActionRequests(
-  state?: ActionState,
-  fetcher: Fetcher = fetchWithLogin
-): Promise<ActionRequest[]> {
-  const client = actionClient(fetcher);
-  const requests: ActionRequest[] = [];
-  let cursor: string | undefined;
-  do {
-    const response = await client.queryActionRequests({
-      limit: QUERY_PAGE_SIZE,
-      states: state === undefined ? [] : [state],
-      page: cursor === undefined ? { case: undefined } : { case: "cursor", value: cursor },
-    });
-    requests.push(...response.actionRequests.map(validateActionRequest));
-    cursor = response.nextCursor;
-  } while (cursor !== undefined);
-  return requests;
-}
-
 /** Whether at least one request in `state` exists, without fetching any additional rows or pages. */
 export async function hasActionRequests(state: ActionState, fetcher: Fetcher = fetchWithLogin): Promise<boolean> {
   const response = await actionClient(fetcher).queryActionRequests({

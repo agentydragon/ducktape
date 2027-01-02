@@ -19,7 +19,7 @@ import { IdentitySchema } from "../../proto/identity_pb";
 import { DEGRADED_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { timestampText } from "../transport/response_fields";
 import { actionCaller } from "./presentation";
-import { listActionRequests } from "./client";
+import { summarizeActionRequests } from "./client";
 import { ActionRequests, stateLabel } from "./requests";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import {
@@ -109,19 +109,21 @@ describe("ActionRequests", () => {
     row.caller = undefined;
     row.callerIdentity = create(IdentitySchema, { name, uid });
     await expect(
-      listActionRequests(
-        undefined,
+      summarizeActionRequests(
+        ActionState.DECISION_PENDING,
+        1,
         rpcFetch([rpcRoute(ActionService.method.queryActionRequests, () => ({ actionRequests: [row] }))])
       )
     ).rejects.toThrow(`The Action Service returned an Identity caller without a ${field}.`);
   });
 
-  it("lists every request by following the service's pages to the last", async () => {
+  it("counts all pages while retaining only the requested prefix", async () => {
     const rows = [request(ActionState.DECISION_PENDING, 1), request(ActionState.DECISION_PENDING, 2)];
     const pages = [{ actionRequests: [rows[0]], nextCursor: "fake-cursor" }, { actionRequests: [rows[1]] }];
     const cursors: Array<string | null> = [];
-    const listed = await listActionRequests(
+    const listed = await summarizeActionRequests(
       ActionState.DECISION_PENDING,
+      1,
       rpcFetch([
         rpcRoute(ActionService.method.queryActionRequests, (request) => {
           cursors.push(request.page.case === "cursor" ? request.page.value : null);
@@ -129,7 +131,8 @@ describe("ActionRequests", () => {
         }),
       ])
     );
-    expect(listed.map((row) => row.id)).toEqual(rows.map((row) => row.id));
+    expect(listed.count).toBe(2);
+    expect(listed.requests.map((row) => row.id)).toEqual([rows[0].id]);
     expect(cursors).toEqual([null, "fake-cursor"]);
   });
 
@@ -137,8 +140,9 @@ describe("ActionRequests", () => {
     const row = request(ActionState.DECISION_PENDING, 5);
     row.callerIdentity = create(IdentitySchema, { name: "fake-identity", uid: "fake-identity-uid" });
     await expect(
-      listActionRequests(
-        undefined,
+      summarizeActionRequests(
+        ActionState.DECISION_PENDING,
+        1,
         rpcFetch([rpcRoute(ActionService.method.queryActionRequests, () => ({ actionRequests: [row] }))])
       )
     ).rejects.toThrow("The Action Service returned an ActionRequest with multiple callers.");
