@@ -31,7 +31,7 @@ Three artifacts have separate release boundaries:
   VMM, disk tooling and Go supervisor. It never exposes the Firecracker API socket over TCP. Its
   contract: [`agentplane/firecracker/SPEC.md`](../../../firecracker/SPEC.md).
 
-Follow the [guest disk order](../../../env/images/README.md#vm-guest-mount-contracts).
+Follow the [guest disk order](https://github.com/agentydragon/ducktape/blob/fe778fd2f97cf9067bdb0e48b360b0f43dfd44e3/agentplane/env/images/README.md#vm-guest-mount-contracts).
 Firecracker derives serials from backing inodes, so the guest identifies disks by device.
 The read-only runner image on `/dev/vdb` and the writable Runtime disk on `/dev/vdh`
 serve different purposes. The workspace stays on `/dev/vdd`.
@@ -39,7 +39,7 @@ serve different purposes. The workspace stays on `/dev/vdd`.
 State and Runtime each use an ext4 `RawDiskImage` on a Filesystem PVC. Workspace accepts
 that layout or an ext4 `BlockFilesystem` on a Block PVC. The launcher preserves existing
 ext4, rejects unknown signatures and formats a new block workspace only after a full zero
-scan. [Layout changes](environment_storage.md#formatting-and-conversion) require explicit conversion.
+scan. Layout changes require explicit conversion. See the [current storage guide](../../../../../../../controlplane/environments/docs/environment_storage.md#formatting-and-conversion).
 
 [Staging](../../../../cluster/cdk8s/agentplane/staging.py) sizes new state, Runtime and workspace
 images at 2, 1 and 8 GiB respectively. The [chart](../../../../cluster/cdk8s/agentplane/template_storage.py)
