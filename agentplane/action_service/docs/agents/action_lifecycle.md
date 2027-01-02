@@ -22,7 +22,7 @@ and events. Only the submitting Identity can cancel its request.
 1. Find the Action by group and name without printing every input schema:
 
    ```bash
-   agentplane rpc actions ListActionGroups '{"fieldMask":"actions"}' | jq -c '.actionGroups[]? | {key, actions: [.actions[]?.name]}'
+   agentplane rpc actions ListActionGroups '{"fieldMask":"actions.name"}' | jq -c '.actionGroups[]? | {key, actions: [.actions[]?.name]}'
    ```
 
    Fetch the selected Action's schema, validation status, and accepted execution profile IDs with
