@@ -25,6 +25,9 @@ from agentplane.app import config_pb2 as app_config
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.code_mode import cell_pb2
+
+# Aliased: the LLM ingress schema module is also `config_pb2`.
+from agentplane.controlplane.environments import config_pb2 as environments_config
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 
@@ -325,6 +328,10 @@ class Environment:
     history_event_block_profile: history_config.EventBlockProfile | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: catalog_pb2.Catalog | None = None
+    # Caller-supplied Pod selectors are denied unless this deployment explicitly allows them.
+    pod_node_selector_allowlist: environments_config.PodNodeSelectorAllowlist = field(
+        default_factory=environments_config.PodNodeSelectorAllowlist
+    )
     # Query the cluster Mimir gateway for Environment resource readings.
     resource_metrics_enabled: bool = False
     runtime_watch_heartbeat_timeout: duration_pb2.Duration = field(

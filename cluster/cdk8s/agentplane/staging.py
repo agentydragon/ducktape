@@ -44,6 +44,7 @@ from agentplane.action_service.api import execution_profile_mode_pb2, executor_k
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.app import config_pb2 as app_config
 from agentplane.code_mode import cell_pb2, supervisor_limits_pb2
+from agentplane.controlplane.environments import config_pb2 as environments_config
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
 from agentplane.env.execution_limits import (
@@ -832,6 +833,9 @@ def environment() -> Environment:
             pdb_min_available=1,
         ),
         runtime_catalog=_RUNTIME_CATALOG,
+        pod_node_selector_allowlist=environments_config.PodNodeSelectorAllowlist(
+            labels={"kubernetes.io/hostname": environments_config.PodNodeSelectorAllowlist.Values(any_value=True)}
+        ),
         resource_metrics_enabled=True,
         # The Crossplane provider reverts writes to the pools it declares,
         # including writes from Actions run as an operator with Environments admin grants.

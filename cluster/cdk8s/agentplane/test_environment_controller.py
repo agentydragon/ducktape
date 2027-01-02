@@ -51,6 +51,13 @@ def controller_settings(staging_manifests: list[dict[str, Any]]) -> Settings:
     return ParseDict(mounted_settings.environments(staging_manifests), Settings())
 
 
+def test_staging_allows_caller_supplied_hostname_selectors(controller_settings: Settings) -> None:
+    labels = controller_settings.pod_node_selector_allowlist.labels
+    assert set(labels) == {"kubernetes.io/hostname"}
+    assert labels["kubernetes.io/hostname"].any_value
+    assert not labels["kubernetes.io/hostname"].values
+
+
 def _environments_grpc_target(staging_manifests: list[dict[str, Any]]) -> str:
     service = find_resource(
         staging_manifests, "Service", session_dispatcher.sessions_service(staging.ENV.namespace).name

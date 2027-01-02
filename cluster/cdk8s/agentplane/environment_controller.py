@@ -391,7 +391,7 @@ def mount_settings(
         quiesce_timeout=env.quiesce_timeout,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
         pod_setup_config_map=environment_pod.POD_SETUP_NAME,
-        pod_node_selector_allowlist=config_pb2.PodNodeSelectorAllowlist(),
+        pod_node_selector_allowlist=env.pod_node_selector_allowlist,
         vm_setup_config_map=environment_vm.SETUP_NAME if env.vm_environments else None,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )
