@@ -37,9 +37,7 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs) for Policy, History,
   Sampler and Dispatcher.
 - [UIDs as canonical references](#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
-- [Typed Session overrides](#app_typed_session_overrides--typed-session-overrides-in-the-apps-createsession),
-  the last Connect facade item, and the [watch RPC shape](../docs/grpc_services.md#watch-and-follow-rpcs)
-  where older RPCs differ.
+- The [watch RPC shape](../docs/grpc_services.md#watch-and-follow-rpcs) where older RPCs differ.
 - [Stored data cutovers](#stored-data-cutovers), checked against the [migration census](migration_census.md).
   The candidate [release gate](#release_sequencing_gate--hold-a-rollout-step-until-live-predicates-hold)
   would hold each step until its live predicates pass; it has no go.
@@ -978,7 +976,6 @@ flowchart LR
     SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SESSION_FORK[Unscheduled nice-to-have: branch a Session into a new Session]
-    SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[Remaining: live signed thinking in a continued tool thread]
     SAMPLER_ANTHROPIC_MIDTURN_EFFORT[Unscheduled: Anthropic effort changes at the next tool-result step]
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
@@ -1418,14 +1415,6 @@ subscriptions and mailbox the fork gets; how its History records and shows its p
 hosted harnesses fork natively or by replay. **Exit:** a chosen contract for the sampler, a decision
 on hosted harnesses, and implementation nodes for both.
 
-### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — verify the live Anthropic tool thread
-
-**Tool exchange verified in staging (2027-01-01).** The [staging ingress check](../sampler/docs/provider_continuation.md#staging-ingress-checks--2027-01-01)
-streamed a real tool call and recalled its paired result on continuation with one tool execution.
-The provider emitted no signed thinking in this exchange; the fake tool fixture and the
-separate live signed replay are the available signature evidence. Keep this narrower live
-gap visible; no repeat is scheduled. Compaction remains unthreaded.
-
 ### `SAMPLER_ANTHROPIC_MIDTURN_EFFORT` — apply Anthropic effort changes at the next tool-result step
 
 **Unscheduled (operator, 2026-12-22: keep current behavior, look for better).** A mid-turn
@@ -1537,16 +1526,14 @@ thinking/compaction validity. No worker or priority is assigned.
 
 ### `CODE_MODE_POOL_ACTIVATION` — run Code Mode cells in the owned PostgreSQL pool
 
-**In flight; the Runtime and Actions workers, reported by the dispatcher thread 2027-01-01 10:55 UTC.** Rai chose to own
+**In flight; the Actions worker removes the pinned host, reported by the dispatcher thread 2027-01-02 01:41 UTC.** Rai chose to own
 the host rather than patch Codex's, a shared pool first, a process per cell, Rust with prebuilt `rusty_v8`,
 each `store` committing at once, and kept results under a time limit and a per-Session byte cap
 (2026-12-31; [plan](../sampler/plans/code_mode_isolates.md)). Per-Session placement stays an unscheduled
 option. The storage protocol, supervisor, sandboxed worker, durable tool calls and output landed on
-2026-12-31. Staging still runs every cell in the pinned upstream host.
-
-Meet the [pool activation gates](../sampler/plans/code_mode_isolates.md#pool-activation-gates), switch new
-cells with the [staging cutover](../sampler/plans/code_mode_isolates.md#staging-cutover), then remove the
-pinned host once no cell it issued is live. To-do: a matching policy for saved values, and deleting Code Mode
+2026-12-31. Staging has run new cells in the pool since [#29951](https://github.com/agentydragon/ducktape/pull/29951)
+(2027-01-01). Left: remove the pinned host once no cell it issued is live, and see a Sampler rollout pass without
+a lost cell or saved value. To-do: a matching policy for saved values, and deleting Code Mode
 state when a Session closes, with a note to the Session if it reopens.
 
 **Exit:** staging runs new cells in the pool, survives a Sampler rollout without losing a cell or saved value,
@@ -2767,7 +2754,8 @@ in the image. Rai, 2026-12-31 20:36 UTC: "I would not even have a clone helper i
 short instruction to agents on where they should work / possibly by default", "Like how public coder by default
 assumes ducktape".
 
-Keep the stored and pending scripts of existing Sessions, and never repeat an uncertain setup.
+Keep the stored and pending scripts of existing Sessions, and never repeat an uncertain setup. If setup scripts go,
+the App's `SessionOverrides.setup_script_override` goes with them.
 
 **Exit:** Rai picks the rule for hosted harness Sessions.
 
@@ -2981,39 +2969,24 @@ per service. [Open migrations](grpc_http_facade.md) follow their Go ports.
 
 ```mermaid
 flowchart LR
-    APP_TYPED_SESSION_OVERRIDES[In flight: typed Session overrides in the App's CreateSession]
-    SESSION_ENVIRONMENT_SETUP_DESIGN -. may drop setup_script .-> APP_TYPED_SESSION_OVERRIDES
     WEB_PUSH_SERVICE[Decision, unscheduled: Web Push as its own sender]
     SESSION_OPTIONS[In flight: typed Session options, viewable and settable in the App]
-    SESSION_OPTIONS -. later option: reviewer opt-in .-> AUTO_APPROVAL_DESIGN
+    SESSION_OPTIONS -. a later field: reviewer opt-in .-> AUTO_APPROVAL_DESIGN
 ```
-
-### `APP_TYPED_SESSION_OVERRIDES` — typed Session overrides in the App's CreateSession
-
-**In flight; the Research worker switches the writer, reported by the dispatcher thread 2027-01-01 10:55 UTC.** The reader landed in
-[#29893](https://github.com/agentydragon/ducktape/pull/29893).
-The App's Connect routes are migrated, and `AppService.CreateSession` accepts `SessionOverrides` beside the
-`Struct` spec and `Value` setup script, refusing a request that mixes them. Next, the browser writer sends
-`overrides`. Then reserve `spec` and `setup_script` once legacy and rollback bundles and the cached-client
-grace are gone (the `CLEANUP` in [`app_service.proto`](../app/api/app_service.proto)).
-If `SESSION_ENVIRONMENT_SETUP_DESIGN` drops Session setup scripts, the setup override goes with them.
-
-**Exit.** The browser sends only `overrides`, and the old fields are reserved.
 
 ### `SESSION_OPTIONS` — typed Session options, viewable and settable in the App
 
-**In flight; briefed to the dispatcher thread 2027-01-02 00:41 UTC.** Operator, 00:29 UTC: "Btw I guess this "per
-session setting" mechanism would be useful to build in a way that's good enough to keep it around indefinitely, it's
-generally useful for guarding testing of features and stuff". Build go, 00:38 UTC: "have a worker build the feature
-and UI for it, ie make the options viewable in the UI and settable. I'd be fine with this needing something like
-manual json or text proto input."
-The brief adds a `SessionOptions` message with one typed field per option to the Dispatcher's Session record.
-`CreateSession` sets it, `UpdateSessionOptions` changes it with a field mask, and `GetSession` and `WatchSessions`
-return it. The App shows and edits it, with proto JSON or text input. Which option comes first is being re-checked:
-staging already runs new Code Mode cells in the Postgres pool. The reviewer opt-in from the
-[auto-approval plan](auto_approval_judge.md) is a later option.
+**In flight; the Identity worker, reported by the dispatcher thread 2027-01-02 01:41 UTC.** Operator, 00:29 UTC:
+"Btw I guess this "per session setting" mechanism would be useful to build in a way that's good enough to keep it
+around indefinitely, it's generally useful for guarding testing of features and stuff". Build go, 00:38 UTC: "have a
+worker build the feature and UI for it, ie make the options viewable in the UI and settable. I'd be fine with this
+needing something like manual json or text proto input." 01:16 UTC: "We can just start it with an empty proto".
+`SessionOptions` starts empty ([#30126](https://github.com/agentydragon/ducktape/pull/30126)); each feature adds its
+own typed field, such as the reviewer opt-in in the [auto-approval plan](auto_approval_judge.md). The Dispatcher
+stores it on the Session ([#30137](https://github.com/agentydragon/ducktape/pull/30137)) and the App shows and edits
+it ([#30140](https://github.com/agentydragon/ducktape/pull/30140)).
 
-**Exit.** The mechanism and the App editor are live on staging with at least one option, and this node is deleted.
+**Exit.** The Dispatcher and the App editor are live on staging, and this node is deleted.
 
 ### `WEB_PUSH_SERVICE` — Web Push as its own sender
 

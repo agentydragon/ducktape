@@ -12,11 +12,6 @@ agent and service callers use native gRPC at the owning backend.
 
 ## Open
 
-- **Typed Session overrides** (`APP_TYPED_SESSION_OVERRIDES` in the
-  [task DAG](task_dag.md#app_typed_session_overrides--typed-session-overrides-in-the-apps-createsession)). The App
-  accepts `SessionOverrides` beside `CreateSession`'s `Struct` spec and `Value` setup script; the browser
-  still sends the old fields. Switch the writer, then reserve the old fields after the cached-client and
-  rollback grace.
 - **Attribution.** Dispatcher charges automatic wakes to the
   [requester's budget](../controlplane/session_dispatcher/dispatcher/wake/budget.go). Requests made as
   the App service share its SPIFFE ID. Per-operator attribution needs an explicit identity
