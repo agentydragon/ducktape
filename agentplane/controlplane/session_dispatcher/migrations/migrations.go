@@ -19,6 +19,9 @@ var scripts embed.FS
 
 var schema = migrate.Schema{
 	Files: scripts,
+	GoMigrations: []*goose.Migration{
+		goose.NewGoMigration(96, &goose.GoFunc{RunTx: backfillSessionInterests}, nil),
+	},
 	Table: "runner_gateway_dispatcher_goose_version", LockID: 0x4453_5043,
 }
 
