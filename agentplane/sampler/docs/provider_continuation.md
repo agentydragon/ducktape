@@ -170,3 +170,37 @@ ingress, LiteLLM, and the direct OpenAI API. Each direct alias (Astra 6.2, Sol 6
 and Luna 6) completed a stored Responses Lite request. A second request on Luna's socket sent
 only a new user message and `previous_response_id` in addition to the unchanged request fields.
 The provider recalled a synthetic marker from the first message without a full replay.
+
+### Direct API WebSocket interrupt
+
+At 03:02 UTC, one stored Responses Lite request to `openai/oai-responses/gpt-6-luna`
+went through staging LLM ingress and LiteLLM. After the first text delta, the probe sent
+the Sampler's interrupt frame with the response ID it had received:
+
+```json
+{
+  "mode": "discard_partial_items",
+  "response_id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDoyMzZkOTEwNjNkYzI5MzMxZmQ1NThjYmJlNzg4M2E0MDZkY2FjNGFmZjFmNmQ1ODFkMzMxMmE2NzFlOWRkY2QxO3Jlc3BvbnNlX2lkOnJlc3BfMDlkODM4OWI0MjU2NDI1MzAwNmIzODY4YWJiYmNjODdkMjk5NDRkODNiY2RkZTZmZmU=",
+  "type": "response.interrupt"
+}
+```
+
+The route answered 66 ms later with this error, without a `response.interrupt.accepted`:
+
+```json
+{
+  "type": "error",
+  "error": {
+    "message": "The experimental native turn lane cannot accept stateful WebSocket messages while a native turn is running. Start a new independent response.create turn instead.",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "unsupported_native_inflight_message"
+  }
+}
+```
+
+The client trace does not independently identify which hop generated the error. The probe
+kept reading for over 90 seconds, but received no terminal event or usage for that response.
+That leaves upstream cancellation and token usage unknown, including what happens when the
+Sampler closes its socket. The Sampler closes the socket on this error and sends full
+retained context on its next request; the probe did not send a replacement request.
