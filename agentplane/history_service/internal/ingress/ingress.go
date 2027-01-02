@@ -173,16 +173,18 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			return status.Error(codes.PermissionDenied, "central sampler service is not authorized")
 		}
 		announce = sampler.GetSession()
-		executor := sampler.GetExecutor()
-		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil ||
-			!sessionplacement.ValidExecutor(executor) ||
-			sessionplacement.TargetUID(announce.GetSpec().GetPlacement()) != executor.GetTarget().GetUid() {
+		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil {
 			return status.Error(codes.InvalidArgument, "central sampler announcement is incomplete")
 		}
-		if _, err := uuid.Parse(executor.GetTarget().GetUid()); err != nil {
-			return status.Error(codes.InvalidArgument, "executor UID is not a UUID")
+		if executor := sampler.GetExecutor(); executor != nil {
+			if !sessionplacement.ValidExecutor(executor) {
+				return status.Error(codes.InvalidArgument, "executor must name an Environment by UID")
+			}
+			environmentUID = executor.GetTarget().GetUid()
+			if _, err := uuid.Parse(environmentUID); err != nil {
+				return status.Error(codes.InvalidArgument, "executor UID is not a UUID")
+			}
 		}
-		environmentUID = executor.GetTarget().GetUid()
 	} else {
 		if announce == nil {
 			return status.Error(codes.InvalidArgument, "the first frame is not an announcement")
