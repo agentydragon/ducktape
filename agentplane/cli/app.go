@@ -23,8 +23,9 @@ func Execute(args []string, getenv func(string) string, stdin io.Reader, stdout,
 }
 func (a *app) execute(args []string) int { return a.Execute(a.root(), args) }
 
-const rootHelp = "Use the configured CLI or direct tools as your Identity. If a service is missing or refuses authentication, see `" +
-	invocation.RPCTroubleshootingGuide + "`." + `
+const rootHelp = `Call Agentplane APIs and read shared guides.
+
+Configure RPC routes and authentication with AGENTPLANE_RPC_SERVICES and AGENTPLANE_<NAME>_CREDENTIAL: https://github.com/agentydragon/ducktape/blob/devel/agentplane/cli/SPEC.md#configuration-and-credentials
 
 Run agentplane guide for the guide index.
 API commands print compact ProtoJSON: one value for a unary response, or one per line for a list.
