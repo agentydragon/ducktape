@@ -463,10 +463,10 @@ use_repo(buildbuddy, "buildbuddy_toolchain")
 register_toolchains("@buildbuddy_toolchain//:ubuntu_cc_toolchain")
 
 # Rust rules
-bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "rules_rust", version = "0.76.2")
 
 # Generates Prost messages and Tonic clients/servers from the shared proto_library graph.
-bazel_dep(name = "rules_rust_prost", version = "0.75.0")
+bazel_dep(name = "rules_rust_prost", version = "0.76.2")
 
 register_toolchains("//devinfra/rust/proto:prost_toolchain")
 
@@ -514,24 +514,6 @@ crate.from_cargo(
     cargo_lockfile = "//:Cargo.lock",
     lockfile = "//:Cargo.Bazel.lock",
     manifests = ["//:Cargo.toml"],
-)
-
-# sqlx-core's `offline` feature changes the Executor trait. crate-universe
-# currently propagates that feature to the shared core crate without propagating
-# sqlx's corresponding `sqlx-postgres/offline` feature, leaving the generated
-# PostgreSQL implementation incompatible with the generated core trait.
-crate.annotation(
-    crate = "sqlx-postgres",
-    crate_features = ["offline"],
-)
-
-# sqlx-postgres's offline feature enables serde support on smallvec. Keep the
-# shared dependency feature explicit because crate-universe does not currently
-# render that feature edge from the annotation above.
-crate.annotation(
-    crate = "smallvec",
-    crate_features = ["serde"],
-    deps = ["@crates//:serde"],
 )
 
 # OpenEXR's two-architecture SIMD dispatcher expands cfg tokens in HashMap
