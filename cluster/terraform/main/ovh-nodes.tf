@@ -539,6 +539,7 @@ data "talos_machine_configuration" "kimsufi" {
     local.kimsufi_eno1_peer_route_patches[each.key],
     lookup(local.kimsufi_eno2_no_dhcp_patches, each.key, []),
     lookup(local.containerd_snapshot_stats_patches, each.key, []),
+    lookup(local.kubelet_image_max_age_patches, each.key, []),
     local.kimsufi_cloud_provider_external_patches[each.key],
     local.nebula_machine_patches[each.key],
     [local.talos_node_logging_patch, local.containerd_metrics_patch],

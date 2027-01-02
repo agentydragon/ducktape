@@ -97,7 +97,7 @@ locals {
             extraConfig = {
               imageGCHighThresholdPercent = 70
               imageGCLowThresholdPercent  = 55
-              imageMaximumGCAge           = "168h"
+              imageMaximumGCAge           = local.kubelet_image_max_age
             }
           })
         },
