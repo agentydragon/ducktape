@@ -135,8 +135,10 @@ func run(ctx context.Context, settings *supervisorconfig.Settings, databaseURL s
 	return serve(ctx, healthListener, supervisor.Run)
 }
 
+var newLogHandler = func() slog.Handler { return slog.NewJSONHandler(os.Stderr, nil) }
+
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	slog.SetDefault(slog.New(newLogHandler()))
 	path := flag.String("config", os.Getenv(configEnv), "Code Mode supervisor settings path")
 	flag.Parse()
 	if *path == "" || flag.NArg() != 0 {

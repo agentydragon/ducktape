@@ -101,6 +101,17 @@ type NamedTransactionTiming struct {
 	NameAttempted bool
 }
 
+// NamedTransactionError identifies a failed operation without exposing SQL or connection parameters.
+// BackendPID is zero if the operation failed before identifying the backend.
+type NamedTransactionError struct {
+	Operation  string
+	BackendPID int
+	Err        error
+}
+
+func (e *NamedTransactionError) Error() string { return e.Err.Error() }
+func (e *NamedTransactionError) Unwrap() error { return e.Err }
+
 // NamedTransactionWithTiming runs NamedTransaction and reports database/sql's
 // BeginTx duration and the single application-name query duration after the
 // transaction ends. BeginTx includes any wait for a pooled connection. Observe
@@ -169,12 +180,16 @@ func NamedTransactionWithTiming(
 		// not say whether the caller's deadline expired or which backend to find
 		// in lock-wait logs. Preserve both the driver and context errors.
 		if pid == 0 {
-			return fmt.Errorf("PostgreSQL transaction %s before backend identification: %w; %w", operation, ctx.Err(), err)
+			err = fmt.Errorf("PostgreSQL transaction %s before backend identification: %w; %w", operation, ctx.Err(), err)
+		} else {
+			err = fmt.Errorf("PostgreSQL transaction %s (backend PID %d, started %s, elapsed %s): %w; %w",
+				operation, pid, started.UTC().Format(time.RFC3339Nano), ended.Sub(started).Round(time.Millisecond), ctx.Err(), err)
 		}
-		return fmt.Errorf("PostgreSQL transaction %s (backend PID %d, started %s, elapsed %s): %w; %w",
-			operation, pid, started.UTC().Format(time.RFC3339Nano), ended.Sub(started).Round(time.Millisecond), ctx.Err(), err)
 	}
-	return err
+	if err != nil {
+		return &NamedTransactionError{Operation: operation, BackendPID: pid, Err: err}
+	}
+	return nil
 }
 
 // recordTransactionSpan exports one retrospective span for a slow or failed

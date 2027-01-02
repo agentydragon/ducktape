@@ -335,6 +335,7 @@ runtime_integration_test(
     name = "test_runtime_proxy_outage",
     size = "medium",
     srcs = ["test_runtime_proxy_outage.py"],
+    data = ["//agentplane/sampler/supervisor:code_mode_supervisor_wait_fixture"],
     shard_count = 4,
     deps = [
         ":gateway_stack",

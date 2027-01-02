@@ -237,7 +237,9 @@ async def supervisor_login(database_url: str) -> AsyncIterator[tuple[str, str]]:
 
 
 @asynccontextmanager
-async def go_supervisor(directory: Path, database_url: str, limits: cell_pb2.CellLimits) -> AsyncIterator[None]:
+async def go_supervisor(
+    directory: Path, database_url: str, limits: cell_pb2.CellLimits, *, wait_snapshot_url: str | None = None
+) -> AsyncIterator[None]:
     root = Runfiles.CreateOrRaise().root() / "ducktape/agentplane"
     with listen_tcp() as listener:
         fd = listener.socket.fileno()
@@ -272,12 +274,18 @@ async def go_supervisor(directory: Path, database_url: str, limits: cell_pb2.Cel
         )
         path = directory / "code-mode-supervisor.json"
         path.write_text(json_format.MessageToJson(config, preserving_proto_field_name=True))
+        binary = "code_mode_supervisor"
+        env = {
+            "AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG": str(path),
+            "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL": database_url,
+        }
+        if wait_snapshot_url is not None:
+            binary = "code_mode_supervisor_wait_fixture"
+            env["TEST_PG_WAIT_SNAPSHOT_DSN"] = go_postgres_url(wait_snapshot_url)
+            env["TEST_PG_WAIT_SNAPSHOT_PATH"] = str(directory / "code-mode-callback-pg-waits.json")
         async with go_process(
-            root / "sampler/supervisor/code_mode_supervisor_/code_mode_supervisor",
-            env={
-                "AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG": str(path),
-                "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL": database_url,
-            },
+            root / "sampler/supervisor" / f"{binary}_" / binary,
+            env=env,
             stderr=directory / "code-mode-supervisor.log",
             readiness=GrpcHealth(port=listener.port),
             grace_s=6,
@@ -288,14 +296,18 @@ async def go_supervisor(directory: Path, database_url: str, limits: cell_pb2.Cel
 
 @asynccontextmanager
 async def go_sampler(
-    config: config_pb2.Settings, directory: Path, database_url: str
+    config: config_pb2.Settings, directory: Path, database_url: str, *, wait_snapshot_url: str | None = None
 ) -> AsyncIterator[SamplerTestClient]:
     """Run the Go binary with a verified service-SVID application listener."""
     await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     async with (
         supervisor_login(database_url) as (role, supervisor_dsn),
         _go_sampler(
-            with_fields(config, code_mode_supervisor_database_role=role), directory, database_url, supervisor_dsn
+            with_fields(config, code_mode_supervisor_database_role=role),
+            directory,
+            database_url,
+            supervisor_dsn,
+            wait_snapshot_url=wait_snapshot_url,
         ) as sampler,
     ):
         yield sampler
@@ -303,7 +315,12 @@ async def go_sampler(
 
 @asynccontextmanager
 async def _go_sampler(
-    config: config_pb2.Settings, directory: Path, database_url: str, supervisor_dsn: str
+    config: config_pb2.Settings,
+    directory: Path,
+    database_url: str,
+    supervisor_dsn: str,
+    *,
+    wait_snapshot_url: str | None,
 ) -> AsyncIterator[SamplerTestClient]:
     binary = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/sampler/cmd/main_bin_/main_bin"
     with (
@@ -380,7 +397,12 @@ async def _go_sampler(
             process = await start()
             target = f"localhost:{bound.port}"
             channel = grpc.aio.secure_channel(target, client_credentials)
-            async with channel, go_supervisor(directory, supervisor_dsn, config.code_mode_cell_limits):
+            async with (
+                channel,
+                go_supervisor(
+                    directory, supervisor_dsn, config.code_mode_cell_limits, wait_snapshot_url=wait_snapshot_url
+                ),
+            ):
                 yield SamplerTestClient(
                     harness_host=harness_host_pb2_grpc.HarnessHostStub(channel),
                     admin=sampler_admin_pb2_grpc.SamplerAdminServiceStub(channel),

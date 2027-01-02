@@ -17,6 +17,21 @@ func fixtureDurableText(text string) *codemodepb.CellEvent {
 	return fixtureDurableOutput(&codemodepb.Output{Content: &codemodepb.Output_Text{Text: text}})
 }
 
+func TestDurableOutputShowsWorkerLossCause(t *testing.T) {
+	got, err := RenderDurableCellOutput([]*codemodepb.CellEvent{
+		{Payload: &codemodepb.CellEvent_Finished{Finished: &codemodepb.Finished{
+			Status:             codemodepb.Finished_STATUS_INTERRUPTED,
+			InterruptionReason: codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST,
+			Error:              "code = Unavailable desc = fixture callback deadline exceeded",
+		}}},
+	}, "fixture-cell", 1, time.Second)
+	if err != nil || len(got) != 1 ||
+		!strings.Contains(got[0].Text, "Script interrupted: worker lost") ||
+		!strings.Contains(got[0].Text, "code = Unavailable desc = fixture callback deadline exceeded") {
+		t.Fatalf("interrupted output = %+v, %v", got, err)
+	}
+}
+
 func TestDurableOutputReportsInterruptionOnlyWhenItsEventIsRead(t *testing.T) {
 	const cell = "fixture-pool-cell"
 	firstWindow := []*codemodepb.CellEvent{
