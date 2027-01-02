@@ -197,6 +197,8 @@ presentations("grocy_sf", [
   },
   {
     name: "get_product_stock",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { productId: 21 },
     result: {
       product: { id: "21", name: "Kefir" },
@@ -210,6 +212,8 @@ presentations("grocy_sf", [
   },
   {
     name: "get_expiring_stock",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { days_ahead: 7 },
     result: [
       {
@@ -227,6 +231,8 @@ presentations("grocy_sf", [
   },
   {
     name: "get_expired_stock",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: {},
     result: [
       {
@@ -244,12 +250,16 @@ presentations("grocy_sf", [
   },
   {
     name: "get_below_minimum_stock",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: {},
     result: [{ product_id: 21, product_name: "Kefir", amount: 2, qu_name: "Bottle", min_amount: 3, deficit: 1 }],
     resultText: "Minimum 3 · 1 short",
   },
   {
     name: "list_volatile_stock",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { due_soon_days: 6 },
     result: {
       due_products: [{ product_id: "21", amount: "2", best_before_date: "2026-11-25", product: { name: "Kefir" } }],

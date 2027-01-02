@@ -4,6 +4,7 @@ import * as z from "zod";
 
 import { Line } from "../../ui/line";
 import { definePreview, defineReceiptPreview, type PreviewProps } from "./entry";
+import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import {
   type GrocyRenderer,
   apiId,
@@ -100,6 +101,20 @@ const editArgs = rows(
 );
 const expirationArgs = z.strictObject({ days_ahead: id });
 const volatileArgs = z.strictObject({ due_soon_days: id.optional() });
+
+function stockRead<S extends z.ZodType>(
+  schema: S,
+  preview: (props: PreviewProps<z.infer<S>>) => ReactNode,
+  result: ResultPreview
+): ActionPresentation {
+  const view = grocyRequest(schema, preview, result, preview);
+  return {
+    ...view,
+    pane: { collapsed: view.pane?.collapsed },
+    compactCardExpands: expandsForRejectedArguments(schema),
+    offersCardDecisionButtons: (args) => schema.safeParse(args).success,
+  };
+}
 const openArgs = productArguments.extend({
   amount: z.number(),
   stock_entry_id: z.string().optional(),
@@ -675,20 +690,20 @@ export const grocyStockRenderers: readonly GrocyRenderer[] = [
   ],
   [
     "get_product_stock",
-    grocyRequest(productArguments, ({ args }) => <Line>{displayRef(args.productId, "products")}</Line>, productStock),
+    stockRead(productArguments, ({ args }) => <Line>{displayRef(args.productId, "products")}</Line>, productStock),
   ],
   [
     "get_expiring_stock",
-    grocyRequest(expirationArgs, ({ args }) => <Line>Within the next {args.days_ahead} days</Line>, expiringResult),
+    stockRead(expirationArgs, ({ args }) => <Line>Within the next {args.days_ahead} days</Line>, expiringResult),
   ],
-  ["get_expired_stock", grocyRequest(noArguments, () => <Line>Stock past its expiration date</Line>, expiredResult)],
+  ["get_expired_stock", stockRead(noArguments, () => <Line>Stock past its expiration date</Line>, expiredResult)],
   [
     "get_below_minimum_stock",
-    grocyRequest(noArguments, () => <Line>Compare quantities with each product’s minimum</Line>, belowResult),
+    stockRead(noArguments, () => <Line>Compare quantities with each product’s minimum</Line>, belowResult),
   ],
   [
     "list_volatile_stock",
-    grocyRequest(
+    stockRead(
       volatileArgs,
       ({ args }) => <Line>Due within {args.due_soon_days ?? 5} days, overdue, expired, or below minimum</Line>,
       volatileResult
