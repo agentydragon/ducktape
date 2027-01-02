@@ -165,6 +165,30 @@ class GridConfig(BaseModel):
             axes["rows"] = self.rows
         return axes
 
+    @property
+    def outer_cols(self) -> int:
+        return len(self.cols.values) if self.cols is not None else 1
+
+    @property
+    def outer_rows(self) -> int:
+        return len(self.rows.values) if self.rows is not None else 1
+
+    @property
+    def cell_count(self) -> int:
+        return len(self.x.values) * len(self.y.values) * self.outer_cols * self.outer_rows
+
+    @property
+    def stride(self) -> float:
+        return self.geometry.cell_size_mm + self.geometry.gap_mm
+
+    @property
+    def subgrid_width(self) -> float:
+        return len(self.x.values) * self.stride - self.geometry.gap_mm
+
+    @property
+    def subgrid_height(self) -> float:
+        return len(self.y.values) * self.stride - self.geometry.gap_mm
+
     @model_validator(mode="after")
     def validate_axes(self) -> GridConfig:
         seen: dict[CutParam, str] = {}

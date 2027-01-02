@@ -217,12 +217,10 @@ class _CellSpec:
 
 def _sorted_cell_specs(config: GridConfig) -> list[_CellSpec]:
     """Collect all cell parameter combinations and sort by ascending energy."""
-    n_outer_cols = len(config.cols.values) if config.cols is not None else 1
-    n_outer_rows = len(config.rows.values) if config.rows is not None else 1
 
     specs: list[_CellSpec] = []
-    for or_i in range(n_outer_rows):
-        for oc_j in range(n_outer_cols):
+    for or_i in range(config.outer_rows):
+        for oc_j in range(config.outer_cols):
             outer_params: list[tuple[CutParam, float]] = []
             if config.cols is not None:
                 outer_params.append((config.cols.param, config.cols.values[oc_j]))
@@ -261,7 +259,7 @@ def _generate_subgrid_labels(
     """
     n_cols = len(config.x.values)
     n_rows = len(config.y.values)
-    stride = config.geometry.cell_size_mm + config.geometry.gap_mm
+    stride = config.stride
     font = config.font
 
     shapes: list[AnyShape] = []
@@ -270,8 +268,8 @@ def _generate_subgrid_labels(
     x_col = [cell_grid_left + config.geometry.cell_size_mm / 2.0 + j * stride for j in range(n_cols)]
     y_row = [cell_grid_top - config.geometry.cell_size_mm / 2.0 - i * stride for i in range(n_rows)]
 
-    cell_grid_right = cell_grid_left + n_cols * stride - config.geometry.gap_mm
-    cell_grid_bottom = cell_grid_top - (n_rows * stride - config.geometry.gap_mm)
+    cell_grid_right = cell_grid_left + config.subgrid_width
+    cell_grid_bottom = cell_grid_top - config.subgrid_height
     cell_grid_x_centre = (cell_grid_left + cell_grid_right) / 2.0
     cell_grid_y_centre = (cell_grid_top + cell_grid_bottom) / 2.0
 
@@ -429,7 +427,7 @@ def _legend_shapes(
 
 
 def _cell_layers(
-    config: GridConfig, *, cell_grid_lefts: list[float], cell_grid_tops: list[float], inner_stride: float
+    config: GridConfig, *, cell_grid_lefts: list[float], cell_grid_tops: list[float]
 ) -> tuple[list[CutSetting], list[AnyShape]]:
     """One layer and square per cell, layers numbered by ascending energy.
 
@@ -444,8 +442,8 @@ def _cell_layers(
         cut_settings.append(spec.cut)
 
         sg_top = cell_grid_tops[spec.outer_row]
-        cx = cell_grid_lefts[spec.outer_col] + config.geometry.cell_size_mm / 2.0 + spec.inner_col * inner_stride
-        cy = sg_top - config.geometry.cell_size_mm / 2.0 - spec.inner_row * inner_stride
+        cx = cell_grid_lefts[spec.outer_col] + config.geometry.cell_size_mm / 2.0 + spec.inner_col * config.stride
+        cy = sg_top - config.geometry.cell_size_mm / 2.0 - spec.inner_row * config.stride
         shapes.append(
             RectShape(
                 cut_index=next_layer_index,
@@ -459,20 +457,13 @@ def _cell_layers(
 
 
 def _outer_rows_label_shapes(
-    config: GridConfig,
-    rows: AxisConfig,
-    *,
-    label: str,
-    value_cx: float,
-    label_cx: float,
-    cell_grid_tops: list[float],
-    cell_grid_h: float,
+    config: GridConfig, rows: AxisConfig, *, label: str, value_cx: float, label_cx: float, cell_grid_tops: list[float]
 ) -> list[AnyShape]:
     """Outer rows labels (left side, rotated 90° CCW)."""
     font = config.font
     shapes: list[AnyShape] = []
     for or_i, row_val in enumerate(rows.values):
-        sg_cell_centre_y = cell_grid_tops[or_i] - cell_grid_h / 2.0
+        sg_cell_centre_y = cell_grid_tops[or_i] - config.subgrid_height / 2.0
         shapes.append(
             _make_text(
                 fmt_val(row_val),
@@ -488,7 +479,7 @@ def _outer_rows_label_shapes(
 
     if label:
         all_sg_top = cell_grid_tops[0]
-        all_sg_bottom = cell_grid_tops[-1] - cell_grid_h
+        all_sg_bottom = cell_grid_tops[-1] - config.subgrid_height
         all_sg_centre_y = (all_sg_top + all_sg_bottom) / 2.0
         shapes.append(
             _make_text(
@@ -560,14 +551,6 @@ def generate(config: GridConfig) -> LightBurnProject:
         )
     )
 
-    # Outer grid dimensions
-    n_outer_cols = len(config.cols.values) if config.cols is not None else 1
-    n_outer_rows = len(config.rows.values) if config.rows is not None else 1
-
-    # Sub-grid cell grid dimensions
-    inner_stride = config.geometry.cell_size_mm + config.geometry.gap_mm
-    cell_grid_w = len(config.x.values) * inner_stride - config.geometry.gap_mm
-    cell_grid_h = len(config.y.values) * inner_stride - config.geometry.gap_mm
     y_aw = _y_label_width(config)
     x_ah = _x_label_height(config)
     subgrid_gap = config.geometry.subgrid_gap_mm
@@ -591,13 +574,12 @@ def generate(config: GridConfig) -> LightBurnProject:
 
     # Sub-grid positions — Y labels only on the first column, so y_aw
     # space is reserved once (not per sub-grid).
-    cell_grid_lefts = [x_cursor + y_aw + oc * (cell_grid_w + subgrid_gap) for oc in range(n_outer_cols)]
-    total_right = cell_grid_lefts[-1] + cell_grid_w
+    cell_grid_lefts = [x_cursor + y_aw + oc * (config.subgrid_width + subgrid_gap) for oc in range(config.outer_cols)]
+    total_right = cell_grid_lefts[-1] + config.subgrid_width
 
     # Centre X for title/subtitle: centred on the cell grids across all sub-grids
     all_cell_left = cell_grid_lefts[0]
-    all_cell_right = cell_grid_lefts[-1] + cell_grid_w
-    centre_x = (all_cell_left + all_cell_right) / 2.0
+    centre_x = (all_cell_left + total_right) / 2.0
 
     subtitle_text = _full_subtitle(config)
 
@@ -614,7 +596,7 @@ def generate(config: GridConfig) -> LightBurnProject:
                 outer_cols_label_h += font.h_label_mm + _SPACING
 
     # X labels only on the last row, so x_ah space is reserved once.
-    total_subgrids_h = n_outer_rows * cell_grid_h + max(0, n_outer_rows - 1) * subgrid_gap + x_ah
+    total_subgrids_h = config.outer_rows * config.subgrid_height + max(0, config.outer_rows - 1) * subgrid_gap + x_ah
 
     v_total = 0.0
     if config.title:
@@ -648,7 +630,7 @@ def generate(config: GridConfig) -> LightBurnProject:
     # Outer cols labels (values per column, then label)
     if has_outer_cols and config.cols is not None and config.cols.show_labels:
         for oc, col_val in enumerate(config.cols.values):
-            sg_cell_centre_x = cell_grid_lefts[oc] + cell_grid_w / 2.0
+            sg_cell_centre_x = cell_grid_lefts[oc] + config.subgrid_width / 2.0
             shapes.append(
                 _make_text(
                     fmt_val(col_val), sg_cell_centre_x, y, font.h_value_mm, font.name, ah=HAlign.CENTER, av=VAlign.TOP
@@ -663,18 +645,18 @@ def generate(config: GridConfig) -> LightBurnProject:
     # Generate sub-grid text labels
     subgrid_cell_grid_tops: list[float] = []
 
-    for or_i in range(n_outer_rows):
-        cell_grid_top_y = y - or_i * (cell_grid_h + subgrid_gap)
+    for or_i in range(config.outer_rows):
+        cell_grid_top_y = y - or_i * (config.subgrid_height + subgrid_gap)
         subgrid_cell_grid_tops.append(cell_grid_top_y)
 
-        for oc_j in range(n_outer_cols):
+        for oc_j in range(config.outer_cols):
             shapes.extend(
                 _generate_subgrid_labels(
                     config=config,
                     cell_grid_left=cell_grid_lefts[oc_j],
                     cell_grid_top=cell_grid_top_y,
                     emit_y_labels=oc_j == 0,
-                    emit_x_labels=or_i == n_outer_rows - 1,
+                    emit_x_labels=or_i == config.outer_rows - 1,
                 )
             )
 
@@ -683,14 +665,14 @@ def generate(config: GridConfig) -> LightBurnProject:
             _legend_shapes(
                 config,
                 legend_left=cell_grid_lefts[0],
-                last_subgrid_bottom=subgrid_cell_grid_tops[-1] - cell_grid_h,
+                last_subgrid_bottom=subgrid_cell_grid_tops[-1] - config.subgrid_height,
                 y_aw=y_aw,
                 x_ah=x_ah,
             )
         )
 
     cell_cuts, cell_shapes = _cell_layers(
-        config, cell_grid_lefts=cell_grid_lefts, cell_grid_tops=subgrid_cell_grid_tops, inner_stride=inner_stride
+        config, cell_grid_lefts=cell_grid_lefts, cell_grid_tops=subgrid_cell_grid_tops
     )
     cut_settings.extend(cell_cuts)
     shapes.extend(cell_shapes)
@@ -705,12 +687,11 @@ def generate(config: GridConfig) -> LightBurnProject:
                 value_cx=x_outer_rows_val_cx,
                 label_cx=x_outer_rows_label_cx,
                 cell_grid_tops=subgrid_cell_grid_tops,
-                cell_grid_h=cell_grid_h,
             )
         )
 
     # Content bottom
-    content_bottom = subgrid_cell_grid_tops[-1] - cell_grid_h - x_ah
+    content_bottom = subgrid_cell_grid_tops[-1] - config.subgrid_height - x_ah
 
     if config.border.enabled:
         border_cut, border_shape = _border(
@@ -738,19 +719,14 @@ def generate_rd(config: GridConfig) -> RdJob:
     if config.cut.kerf_mm != 0:
         raise ValueError(f"Ruida .rd output does not support kerf_mm={config.cut.kerf_mm!r}; expected 0")
 
-    n_outer_cols = len(config.cols.values) if config.cols is not None else 1
-    n_outer_rows = len(config.rows.values) if config.rows is not None else 1
-    layer_count = len(config.x.values) * len(config.y.values) * n_outer_cols * n_outer_rows + int(config.border.enabled)
+    layer_count = config.cell_count + int(config.border.enabled)
     if layer_count > MAX_RD_LAYERS:
         raise ValueError(f"Ruida supports at most {MAX_RD_LAYERS} layers, got {layer_count}")
-    inner_stride = config.geometry.cell_size_mm + config.geometry.gap_mm
-    cell_grid_w = len(config.x.values) * inner_stride - config.geometry.gap_mm
-    cell_grid_h = len(config.y.values) * inner_stride - config.geometry.gap_mm
     subgrid_gap = config.geometry.subgrid_gap_mm
 
     # Sub-grid positions (Y-down: top-left origin)
-    cell_grid_lefts = [oc * (cell_grid_w + subgrid_gap) for oc in range(n_outer_cols)]
-    cell_grid_tops = [or_i * (cell_grid_h + subgrid_gap) for or_i in range(n_outer_rows)]
+    cell_grid_lefts = [oc * (config.subgrid_width + subgrid_gap) for oc in range(config.outer_cols)]
+    cell_grid_tops = [or_i * (config.subgrid_height + subgrid_gap) for or_i in range(config.outer_rows)]
 
     sorted_cells = _sorted_cell_specs(config)
     layers: list[RdLayer] = []
@@ -770,8 +746,8 @@ def generate_rd(config: GridConfig) -> RdJob:
             )
         )
         # Cell position in Y-down coords
-        x = cell_grid_lefts[spec.outer_col] + spec.inner_col * inner_stride
-        y_rd = cell_grid_tops[spec.outer_row] + spec.inner_row * inner_stride
+        x = cell_grid_lefts[spec.outer_col] + spec.inner_col * config.stride
+        y_rd = cell_grid_tops[spec.outer_row] + spec.inner_row * config.stride
         rects.append(
             RdRect(
                 layer_index=i,
@@ -864,20 +840,16 @@ def main(argv: list[str] | None = None) -> None:
         with Path(output_path).open("w", encoding="utf-8") as f:
             f.write(project.to_xml_str())
 
-    inner_cells = len(config.x.values) * len(config.y.values)
-    n_outer_cols = len(config.cols.values) if config.cols else 1
-    n_outer_rows = len(config.rows.values) if config.rows else 1
-    total_cells = inner_cells * n_outer_cols * n_outer_rows
     inner_desc = f"{len(config.x.values)}x{len(config.y.values)}"
     if config.cols or config.rows:
         outer_parts = []
         if config.cols:
-            outer_parts.append(f"{n_outer_cols} cols")
+            outer_parts.append(f"{config.outer_cols} cols")
         if config.rows:
-            outer_parts.append(f"{n_outer_rows} rows")
-        print(f"Written {output_path}  ({inner_desc} inner x {' x '.join(outer_parts)} = {total_cells} cells)")
+            outer_parts.append(f"{config.outer_rows} rows")
+        print(f"Written {output_path}  ({inner_desc} inner x {' x '.join(outer_parts)} = {config.cell_count} cells)")
     else:
-        print(f"Written {output_path}  ({inner_desc} = {total_cells} cells)")
+        print(f"Written {output_path}  ({inner_desc} = {config.cell_count} cells)")
 
 
 if __name__ == "__main__":
