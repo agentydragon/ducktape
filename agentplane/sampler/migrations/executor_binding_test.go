@@ -23,7 +23,7 @@ func TestProcessTargetsBelongToTheSameConversation(t *testing.T) {
 	const fixed = `INSERT INTO sampler_process(id,conversation_id,generation,status,tty)
 		VALUES ($1,$2,1,'running',false)`
 	postgres.Exec(t, db, fixed, "retained", first)
-	if _, err := provider.Up(t.Context()); err != nil {
+	if _, err := provider.UpTo(t.Context(), 111); err != nil {
 		t.Fatal(err)
 	}
 	postgres.Exec(t, db, fixed, "fixed", first)
@@ -39,5 +39,56 @@ func TestProcessTargetsBelongToTheSameConversation(t *testing.T) {
 	var violation *pq.Error
 	if !errors.As(err, &violation) || violation.Code != "23503" {
 		t.Fatalf("process referenced another conversation's binding: %v; want foreign key violation", err)
+	}
+}
+
+func TestRemoveUnusedExecutorBindings(t *testing.T) {
+	for _, targeted := range []bool{false, true} {
+		name := "fixed handles survive"
+		if targeted {
+			name = "refuse stored bindings"
+		}
+		t.Run(name, func(t *testing.T) {
+			db := postgres.Open(t, integrationDatabase.Clone(t))
+			provider, err := Provider(db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := provider.UpTo(t.Context(), 111); err != nil {
+				t.Fatal(err)
+			}
+			conversation := uuid.New()
+			postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api) VALUES ($1,'responses')`, conversation)
+			postgres.Exec(t, db, `INSERT INTO sampler_process(id,conversation_id,generation,status,tty)
+				VALUES ('test-fixed',$1,1,'running',false)`, conversation)
+			if targeted {
+				postgres.Exec(t, db, `INSERT INTO sampler_executor_binding(conversation_id,environment_uid,incarnation_uid)
+					VALUES ($1,'test-env','test-boot')`, conversation)
+			}
+
+			_, err = provider.UpTo(t.Context(), 112)
+			if targeted {
+				var refusal *pq.Error
+				if !errors.As(err, &refusal) || refusal.Code != "55000" {
+					t.Fatalf("migration error = %v, want object not in prerequisite state", err)
+				}
+				if got := postgres.Count(t, db, "SELECT count(*) FROM sampler_executor_binding"); got != 1 {
+					t.Fatalf("binding count after refused migration = %d, want 1", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := postgres.Count(t, db, "SELECT count(*) FROM sampler_process WHERE id = 'test-fixed' AND status = 'running'"); got != 1 {
+				t.Fatalf("retained fixed process count = %d, want 1", got)
+			}
+			if got := postgres.Count(t, db, "SELECT count(*) FROM information_schema.columns WHERE table_name = 'sampler_process' AND column_name = 'environment_uid'"); got != 0 {
+				t.Fatalf("retired target columns = %d, want 0", got)
+			}
+			if got := postgres.Count(t, db, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'sampler_executor_binding'"); got != 0 {
+				t.Fatalf("retired binding tables = %d, want 0", got)
+			}
+		})
 	}
 }
