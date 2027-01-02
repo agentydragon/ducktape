@@ -30,6 +30,7 @@ spec:
     initdb:
       database: studycasino
       owner: studycasino
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   instances: 2
   managed:
     roles:

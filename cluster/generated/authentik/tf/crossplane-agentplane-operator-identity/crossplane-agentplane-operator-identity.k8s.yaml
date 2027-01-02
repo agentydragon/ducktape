@@ -29,6 +29,8 @@ spec:
           key: password
           name: tofu-state-db-credentials
           namespace: flux-system
+    initArgs:
+      - -upgrade
     module: |
       # Apply the Identity only after the staging namespace, Crossplane provider and
       # the Workspace's named write grant are available.

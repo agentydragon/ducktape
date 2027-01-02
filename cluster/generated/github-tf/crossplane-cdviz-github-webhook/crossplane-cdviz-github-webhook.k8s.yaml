@@ -135,6 +135,8 @@ spec:
           key: password
           name: tofu-state-db-credentials
           namespace: flux-system
+    initArgs:
+      - -upgrade
     module: |
       # GitHub Actions run and pull request webhook for the CDviz receiver.
 

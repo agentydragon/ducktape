@@ -96,6 +96,8 @@ spec:
           key: password
           name: tofu-state-db-credentials
           namespace: flux-system
+    initArgs:
+      - -upgrade
     module: |+
       # Branch protection for agentydragon/ducktape's default branches.
       #

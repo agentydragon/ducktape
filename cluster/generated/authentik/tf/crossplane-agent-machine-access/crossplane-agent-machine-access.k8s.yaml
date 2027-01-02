@@ -218,6 +218,8 @@ spec:
           key: password
           name: tofu-state-db-credentials
           namespace: flux-system
+    initArgs:
+      - -upgrade
     module: |+
       resource "authentik_group" "grocy_sf_household" {
         name = "SF household"

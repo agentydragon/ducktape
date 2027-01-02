@@ -41,6 +41,8 @@ spec:
           key: AWS_SECRET_ACCESS_KEY
           name: aws-route53-credentials
           namespace: flux-system
+    initArgs:
+      - -upgrade
     module: |
       # Route 53 domain delegation for allegedly.works; DNS records are ExternalDNS-owned.
       #

@@ -29,7 +29,7 @@ spec:
     initdb:
       database: atuin
       owner: atuin
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   instances: 2
   monitoring:
     enablePodMonitor: true
@@ -209,7 +209,7 @@ spec:
                   name: atuin-db-app
             - name: RUST_LOG
               value: info
-          image: ghcr.io/atuinsh/atuin:18.25.1
+          image: ghcr.io/atuinsh/atuin:18.29.0
           livenessProbe:
             httpGet:
               path: /

@@ -30,7 +30,7 @@ spec:
     initdb:
       database: gatus
       owner: gatus
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   instances: 2
   monitoring:
     enablePodMonitor: true

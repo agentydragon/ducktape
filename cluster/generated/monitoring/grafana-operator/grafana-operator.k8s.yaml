@@ -21,7 +21,7 @@ spec:
         kind: HelmRepository
         name: grafana-operator
         namespace: flux-system
-      version: ~5.22
+      version: ~5.26
   driftDetection:
     mode: enabled
   interval: 30m

@@ -113,6 +113,8 @@ spec:
           key: password
           name: tofu-state-db-credentials
           namespace: flux-system
+    initArgs:
+      - -upgrade
     module: |+
       # Flux webhook token management
       #
