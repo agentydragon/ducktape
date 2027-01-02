@@ -25,15 +25,12 @@ from finance.augur.sim.situs import compile_situs
 from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.situs import UNTAXED, property_tax
 from finance.augur.sim.world import World
+from finance.augur.testing.money import dollars
 
 OWNER, SELLER, COUNTY = AgentId("test-owner"), AgentId("test-seller"), AgentId("test-county")
 HOME = PropertyId("test-home")
 SAN_FRANCISCO = compile_situs(load_jurisdiction(JurisdictionId("san_francisco")), currency=USD)
 MAINLAND_VALLEJO = compile_situs(load_jurisdiction(JurisdictionId("solano_tra_007000")), currency=USD)
-
-
-def dollars(amount: Decimal | int | str) -> int:
-    return USD.quanta(Decimal(amount))
 
 
 @pytest.mark.parametrize(

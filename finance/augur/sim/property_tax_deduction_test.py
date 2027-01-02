@@ -35,6 +35,7 @@ from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.situs import flat_parcel, property_tax
 from finance.augur.sim.testing.tax_authority import filer
 from finance.augur.sim.world import World
+from finance.augur.testing.money import dollars
 
 ALICE, PAYROLL, IRS, SELLER, COUNTY = (
     AgentId("test-alice"),
@@ -53,10 +54,6 @@ PARCEL = Parcel(
     ),
     prior_assessed_value=None,
 )
-
-
-def dollars(amount: Decimal | int | str) -> int:
-    return USD.quanta(Decimal(amount))
 
 
 def usd(row: dict[str, Any], field: str) -> Decimal:
