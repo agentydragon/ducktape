@@ -49,7 +49,7 @@ class Sources:
             chart,
             "prometheus-operator-source",
             url="https://github.com/prometheus-operator/prometheus-operator.git",
-            tag="v0.95.2",
+            tag="v0.96.0",
             description="Prometheus Operator CRDs, split out of the kube-prometheus-stack HelmRelease so a "
             "ServiceMonitor's dependency is the CRD and not Prometheus being healthy. The tag tracks "
             "kube-prometheus-stack's appVersion - bump both together.",

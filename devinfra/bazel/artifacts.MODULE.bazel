@@ -443,22 +443,22 @@ http_file(
 http_file(
     name = "prometheus_operator_servicemonitor_crd",
     downloaded_file_path = "monitoring.coreos.com_servicemonitors.yaml",
-    sha256 = "373fabaf6f5b68c5a155fa94486d4e8a2863c4aa6478b066a62d0767cd86ab1f",
-    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml"],
+    sha256 = "df0799848d7fcb2beb7c58fbb9443f532a472f55ea12935344c5af8737a3ca75",
+    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.96.0/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml"],
 )
 
 http_file(
     name = "prometheus_operator_prometheusrule_crd",
     downloaded_file_path = "monitoring.coreos.com_prometheusrules.yaml",
-    sha256 = "76c6ed5e3e4fb1fd500506e21d33c6753e912e4380aef8f29960702d59ec81eb",
-    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml"],
+    sha256 = "775f47be1659f21f355b356c118a077ea10802eecb766991d02affdf6d5cc8ef",
+    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.96.0/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml"],
 )
 
 http_file(
     name = "prometheus_operator_podmonitor_crd",
     downloaded_file_path = "monitoring.coreos.com_podmonitors.yaml",
-    sha256 = "29d555a01b8559d560376ecefc1bf84a15eca3066bf97020f81d87c552709cf6",
-    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml"],
+    sha256 = "c5c36f8972d1a4e61a1c24394c401fbb2b872698e7630268aff3dae9a303a86c",
+    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.96.0/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml"],
 )
 
 # Match gateway_api_version in cluster/terraform/main/cilium.tf. Keep the experimental
