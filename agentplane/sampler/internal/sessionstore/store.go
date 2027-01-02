@@ -104,7 +104,14 @@ func (s *Store) transactionWithTiming(ctx context.Context, operation string, flu
 	}
 	start := time.Now()
 	err := postgres.NamedTransactionWithTiming(ctx, s.db, sql.TxOptions{}, operation, transaction, observe)
-	codemetrics.Transaction(ctx, operation, start, err)
+	if codemetrics.IsTransaction(operation) {
+		metricErr := err
+		var lost *LostOwnershipError
+		if errors.As(err, &lost) {
+			metricErr = lease.ErrLost
+		}
+		codemetrics.Transaction(ctx, operation, start, metricErr)
+	}
 	finishMetrics(err == nil)
 	phases.recordMetrics(ctx, operation, err)
 	return err

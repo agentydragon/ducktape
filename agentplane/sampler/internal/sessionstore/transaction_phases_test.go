@@ -44,6 +44,32 @@ func assertContextTransactionPhaseCounts(t *testing.T, outcome string, before, w
 	}
 }
 
+func TestCodeModeTransactionCountsExpiredOwnerAsLeaseLost(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	count := func() int64 {
+		measured := metrics.Collect(t, integrationMetrics)["code_mode_transactions_total"]
+		if sum, ok := measured.Data.(metricdata.Sum[int64]); ok {
+			for _, point := range sum.DataPoints {
+				operation, _ := point.Attributes.Value("operation")
+				outcome, _ := point.Attributes.Value("outcome")
+				if operation.AsString() == "sampler.code_mode_cancel" && outcome.AsString() == "lease_lost" {
+					return point.Value
+				}
+			}
+		}
+		return 0
+	}
+	before := count()
+	expireLease(t, store, session)
+	var lost *LostOwnershipError
+	if err := store.CancelCodeModeCell(t.Context(), owner, "fixture-cell"); !errors.As(err, &lost) {
+		t.Fatalf("cancel error = %v, want LostOwnershipError", err)
+	}
+	if got := count() - before; got != 1 {
+		t.Fatalf("new lease_lost observations = %d, want 1", got)
+	}
+}
+
 func TestContextTransactionPhasesForRetainedContext(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
