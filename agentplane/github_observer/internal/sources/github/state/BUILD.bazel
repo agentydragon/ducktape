@@ -72,6 +72,7 @@ go_test(
     srcs = [
         "export_test.go",
         "fixture_integration_test.go",
+        "ingest_concurrency_integration_test.go",
         "integration_testmain_test.go",
         "reconcile_integration_test.go",
         "state_integration_test.go",
