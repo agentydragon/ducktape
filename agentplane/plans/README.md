@@ -20,7 +20,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 - [Gaffer contribution](gaffer_private_push.md) — CI and merge policy, dedicated App and rollout. [Current grants](../egress/README.md#staging-contributors).
 - [Egress gateway](../egress/plans/gateway.md) — inference cutover, spend authority, routing and policy enforcement.
 - [Credential destinations](../egress/plans/credential_transport.md) and [relay rename](egress_relay_rename.md) — scheme and port proposal, deferred rollout.
-- [Connect facades](grpc_http_facade.md) — Session opening, browser errors and attribution.
+- [Connect facades](grpc_http_facade.md) — attribution, Git index, and deferred direct browser access.
 
 ## Communication and notifications
 

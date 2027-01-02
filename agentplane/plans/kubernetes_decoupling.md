@@ -53,6 +53,5 @@ For a standalone Runtime on a test host, developer machine or external VM, resol
 - **Egress.** Decide whether and how to enforce proxy routing and credential
   substitution without Cilium or a sidecar. Host opt-in alone permits bypass.
 
-A central Session with no executor is a [separate decision](task_dag.md#decisions-and-tracks).
-The [central test](../system_tests/scenarios/central_sampler.py) still binds
-`central_sampler_v1` to an executor Environment.
+A [central Session without an Environment](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+is a separate workflow from running an Environment Runtime outside Kubernetes.

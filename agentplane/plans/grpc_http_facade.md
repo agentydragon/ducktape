@@ -6,10 +6,6 @@ alternatives in [API transports](../docs/runner_delivery_and_harness_design.md#a
 The per-service tracks are in the [task DAG](task_dag.md#service-api-transport-tracks). This plan
 holds what is still open.
 
-Thread command writes already use the generated Dispatcher facade
-([app README](../app/README.md#replica-safe-command-delivery)). The app serves the human frontend;
-agent and service callers use native gRPC at the owning backend.
-
 ## Open
 
 - **Attribution.** Dispatcher charges automatic wakes to the

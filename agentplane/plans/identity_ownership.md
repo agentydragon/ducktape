@@ -259,14 +259,13 @@ Identity is then immutable. After an Environment rebind the Session keeps the ol
 
 ### Today
 
-Every Session has exactly one Environment; central V1 requires its executor Environment. `CreateSession`
-records "the exact Identity its Environment names now" for both placements, and dispatch refuses when they
-later differ. A rebind changes only the Environment: `SetEnvironmentIdentity` sets or clears its acting
+An Environment-backed Session records its Environment’s exact Identity UID; dispatch refuses if that
+binding changes. An [Environment-free Sampler Session](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+records the execution Identity without a placement binding. A rebind changes only the Environment: `SetEnvironmentIdentity` sets or clears its acting
 Identity while it is stopped ([`SetIdentity`](../controlplane/environments/internal/service/management/access.go);
 [`identity.tsx`](../frontend/environments/identity.tsx)). Sessions keep their pinned UID and fail
 dispatch on a mismatch. [Retained Sessions do not block the Environment change](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
-Several attachments per Session are future work
-([Environment-free central Sessions](task_dag.md#environment-free-central-sessions)).
+Additional attachments remain a separate design question.
 
 ## 2. Where the Identity record lives
 
@@ -305,12 +304,9 @@ require explicit selection of another Identity, even if one now has the same nam
 
 The identity page and list dry-run `DeleteIdentity` (`validate_only`, see its RPC comment) when the
 confirm dialog opens; the controller's reasons are the only rule the app shows (operator-verified on
-staging, 2026-11-26). A refusal describes the operation, so it is not a field on `Identity`. The Environment
-delete dialog still makes a fresh client-side reference scan before issuing its UID-targeted delete;
-the delete itself is rechecked by PolicyService, but the dialog does not request `validate_only`
-first. Its Session scan uses exact UIDs and keeps a conservative, labeled name fallback only when a
-retained Session has no UID. Decide whether that legacy warning should continue to block the cleanup
-choice; do not infer a UID from the current name. The preview can go stale.
+staging, 2026-11-26). A refusal describes the operation, so it is not a field on `Identity`. The [Environment delete dialog](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
+also requires a PolicyService dry run before Identity cleanup. Review the legacy missing-UID
+warning separately; do not infer a UID from the current name. The preview can go stale.
 
 ## 4. Agent teardown
 
@@ -370,8 +366,7 @@ that relationship, or which existing grant and revoke RPCs the Actions use.
 
 ## Follow-ups
 
-- Environment delete dialog: use the dry run for "delete identity too" (decision 3); review whether the
-  labeled missing-UID Session fallback should block cleanup. Known Session UIDs are already matched
+- Review whether the labeled missing-UID Session fallback should block Environment Identity cleanup. Known Session UIDs are already matched
   exactly; never resolve a retained name to a successor.
 - File nodes for rule enforcement, the Session stop state, the bind/unbind operations, the use-time
   check at the execution service and the teardown owner. The reference tables above are the first input to
