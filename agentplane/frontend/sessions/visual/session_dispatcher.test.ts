@@ -23,6 +23,7 @@ visual("test_session_options", "both", async (page, capture) => {
   const options = menu.getByRole("menuitem", { name: "Session options", exact: true });
   await more.click();
   await expect(options).toBeVisible();
+  await expect(menu.getByRole("link", { name: "referenced-identity", exact: true })).toBeVisible();
   await capture({ target: header, include: menu, checkpoint: "session-options-menu" });
   await options.click();
   await expect(menu).toBeHidden();
@@ -42,6 +43,32 @@ visual("test_session_options", "both", async (page, capture) => {
   await expect(editor).toHaveValue("{}");
   await dialog.getByRole("button", { name: "Close Session options" }).click();
   await expect(dialog).toBeHidden();
+});
+
+visual("mock_session_identity_in_sidebar", desktop, async (page, capture) => {
+  const id = await page.evaluate(() => window.dispatcher.seedClosedSessionWithoutOptions());
+  await mount(page, `/sessions/${id}`);
+  const sidebar = page.getByRole("navigation");
+  const row = sidebar.locator(".agentplane-sidebar-list-row").filter({ hasText: "Closed Session without options" });
+  await expect(row).toBeVisible();
+  const more = page.locator(".agentplane-topbar").getByRole("button", { name: "More", exact: true });
+  await more.click();
+  const link = page.getByRole("menu").getByRole("link", { name: "referenced-identity", exact: true });
+  const handle = await link.elementHandle();
+  try {
+    // Mock only: show the real UID-keyed link on a second line of the selected sidebar row.
+    await row.evaluate((element, identityLink) => {
+      const detail = document.createElement("span");
+      detail.className = "agentplane-sidebar-list-row-detail";
+      detail.append(identityLink.cloneNode(true));
+      element.querySelector(".agentplane-sidebar-list-row-text")!.append(detail);
+    }, handle);
+  } finally {
+    await handle.dispose();
+  }
+  await page.keyboard.press("Escape");
+  await expect(row.getByRole("link", { name: "referenced-identity", exact: true })).toBeVisible();
+  await capture({ checkpoint: "sidebar-identity-proposal", target: row, clearHover: true });
 });
 
 visual("test_session_sidebar_context_menu", desktop, async (page, capture) => {

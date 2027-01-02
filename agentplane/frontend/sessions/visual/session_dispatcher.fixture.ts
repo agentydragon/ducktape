@@ -38,12 +38,14 @@ function seedSession(
   sessionId: string,
   materialization: "WAITING" | "FAILED" | "UNKNOWN" | "ACCEPTED",
   reason?: string,
-  withOptions = false
+  withOptions = false,
+  withBoundIdentity = false
 ): void {
   const closed = materialization === "ACCEPTED";
   addDispatcherSession({
     sessionId,
     ...(withOptions ? { options: {} } : {}),
+    ...(withBoundIdentity ? { identity: { uid: "identity-referenced-identity", name: "referenced-identity" } } : {}),
     createdAt: "2026-01-01T12:00:00Z",
     placement: reason
       ? { centralSamplerV1: { executorEnvironmentUid: environmentUid } }
@@ -63,7 +65,7 @@ function seedSession(
 }
 function seedClosedSessionWithoutOptions(): string {
   requiredSession(IDLE_SESSION).metadata.name = "Closed Session without options";
-  seedSession(IDLE_SESSION, "ACCEPTED", undefined, true);
+  seedSession(IDLE_SESSION, "ACCEPTED", undefined, true, true);
   return IDLE_SESSION;
 }
 
