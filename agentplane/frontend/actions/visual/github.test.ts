@@ -281,6 +281,9 @@ presentations("github", [
   },
   {
     name: "search_issues",
+    compact: ["repo:example/service is:open label:deployments"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { query: "repo:example/service is:open label:deployments" },
     result: {
       items: [
@@ -365,6 +368,9 @@ presentations("github", [
   },
   {
     name: "list_issue_fields",
+    compact: ["example/service"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { owner: "example", repo: "service" },
     result: [
       {
@@ -379,6 +385,9 @@ presentations("github", [
   },
   {
     name: "list_issue_types",
+    compact: ["example/service"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { owner: "example", repo: "service" },
     result: [{ id: 1, name: "Bug", description: "Unexpected application behavior", is_enabled: true }],
     resultText: "Unexpected application behavior",

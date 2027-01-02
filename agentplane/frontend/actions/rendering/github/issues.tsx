@@ -290,7 +290,7 @@ const addComment = target.extend({
 });
 const editComment = repoInput.extend({ comment_id: number, body: z.string() });
 const commentReply = z.union([issueComment, z.object({ comment: issueComment, reaction: issueComment })]);
-const metaTarget = z.strictObject({ owner: z.string(), repo: z.string().optional() });
+const metaTarget = z.strictObject({ owner: z.string().min(1), repo: z.string().min(1).optional() });
 const issueTypes = z
   .array(z.object({ name: z.string(), description: z.string().nullish(), is_enabled: z.boolean().optional() }))
   .nullable();
@@ -536,6 +536,7 @@ export const issueRenderers: GitHubRenderer[] = [
     "search_issues",
     githubPresentation({
       schema: issueSearchArgs,
+      staticCard: true,
       request: ({ args }) => (
         <Stack gap={4}>
           <Field name="Query" value={args.query} />
@@ -545,7 +546,14 @@ export const issueRenderers: GitHubRenderer[] = [
           <Field name="Results per page" value={args.perPage} />
         </Stack>
       ),
-      compact: ({ args }) => <Field name="Query" value={args.query} />,
+      compact: ({ args }) => (
+        <Stack gap={4}>
+          {args.owner && args.repo && <RepoTarget repo={{ owner: args.owner, repo: args.repo }} />}
+          <Text size="sm" lineClamp={1} style={{ overflowWrap: "anywhere" }}>
+            {args.query}
+          </Text>
+        </Stack>
+      ),
       result: defineResultPreview(searchResult, ({ result }) => (
         <ResultRows
           count={result.items.length}
@@ -666,8 +674,9 @@ export const issueRenderers: GitHubRenderer[] = [
     "list_issue_fields",
     githubPresentation({
       schema: metaTarget,
+      staticCard: true,
       request: ({ args }) => <MetaTarget args={args} />,
-      compact: ({ args }) => <Field name="Owner" value={args.owner} />,
+      compact: ({ args }) => <MetaTarget args={args} />,
       result: defineResultPreview(issueFields, ({ result }) => (
         <ResultRows count={result?.length ?? 0} name="issue fields">
           {result?.map((field) => (
@@ -687,8 +696,9 @@ export const issueRenderers: GitHubRenderer[] = [
     "list_issue_types",
     githubPresentation({
       schema: metaTarget,
+      staticCard: true,
       request: ({ args }) => <MetaTarget args={args} />,
-      compact: ({ args }) => <Field name="Owner" value={args.owner} />,
+      compact: ({ args }) => <MetaTarget args={args} />,
       result: defineResultPreview(issueTypes, ({ result }) => (
         <ResultRows count={result?.length ?? 0} name="issue types">
           {result?.map((type) => (
