@@ -796,15 +796,12 @@ it.each([
 });
 
 it.each([
-  [observedHostedSession("t-1", { activeTurnId: "turn-1" }), "Wait for the active turn to finish before archiving"],
-  [observedHostedSession("t-1", { pendingCommands: 1 }), "Wait for pending commands to finish before archiving"],
-  [observedHostedSession("t-1", { setup: SetupState.RUNNING }), "Wait for setup to finish before archiving"],
-  [
-    observedHostedSession("t-1", { harnessState: HarnessAttachment_State.STARTING }),
-    "Wait for the harness to start before archiving",
-  ],
-  [{ sessionId: "t-1", status: { activity: undefined } }, "Wait for Session activity to be known before archiving"],
-] as const)("blocks archiving while Dispatcher Session work is visible: %o", async (session, reason) => {
+  observedHostedSession("t-1", { activeTurnId: "turn-1" }),
+  observedHostedSession("t-1", { pendingCommands: 1 }),
+  observedHostedSession("t-1", { setup: SetupState.RUNNING }),
+  observedHostedSession("t-1", { harnessState: HarnessAttachment_State.STARTING }),
+  { sessionId: "t-1", status: { activity: undefined } },
+] as const)("archives whatever Dispatcher Session work is visible: %o", async (session) => {
   await render(
     [
       sessionItem({
@@ -818,9 +815,11 @@ it.each([
     ],
     { demo: makeEnvironment("demo") }
   );
-  const archiveButton = container.querySelector(`button[aria-label="${reason} · Live session"]`);
-  if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing blocked archive button");
-  expect(archiveButton.disabled).toBe(true);
+  const archiveButton = container.querySelector('button[aria-label="Archive Live session"]');
+  if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
+  expect(archiveButton.disabled).toBe(false);
+  await act(async () => archiveButton.click());
+  expect(archiveSession.mock.calls[0]?.[0].sessionId).toBe("t-1");
 });
 
 it("keeps the last snapshot when archiving fails and reports the error", async () => {

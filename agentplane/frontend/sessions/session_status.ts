@@ -51,23 +51,9 @@ export function sessionArchiveChange(sessionItem: SessionListItem): ReturnType<t
   return itemMutation("session", sessionId, "archive", `${archived ? "Unarchive" : "Archive"} ${name ?? sessionId}`);
 }
 
+/** Dispatcher alone decides whether a Session can be archived; archiving closes it as Close does. */
 export function archiveBlockReason(sessionItem: SessionListItem, fresh: boolean): string | null {
-  if (sessionItem.historical) return null;
-  const status = sessionStatusFromSnapshot(sessionItem, fresh);
-  // A closed Session accepts no commands, and its activity may never become known: its host may never have
-  // accepted it. Observed unfinished work below still blocks.
-  if (status.kind === "unknown" && !status.closed) return "Wait for Session activity to be known before archiving";
-  const session = observedSession(sessionItem, fresh);
-  if (!session) return null; // A confirmed EnvironmentDown has no live host work.
-  if (session.activeTurnId) return "Wait for the active turn to finish before archiving";
-  if (session.pendingCommands > 0) return "Wait for pending commands to finish before archiving";
-  if (session.host.value?.setup === SetupState.RUNNING) return "Wait for setup to finish before archiving";
-  if (
-    session.host.case === "environmentHosted" &&
-    session.host.value.harness?.state === HarnessAttachment_State.STARTING
-  )
-    return "Wait for the harness to start before archiving";
-  return null;
+  return sessionItem.historical || fresh ? null : "Wait for current Session status before archiving";
 }
 
 const unknown = (reason: string): SessionTabStatus => ({

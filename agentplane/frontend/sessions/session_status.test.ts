@@ -20,11 +20,6 @@ const sessionItem = (activity: Activity) =>
 const hosted = (init: ObservedHostedSessionInit = {}) =>
   sessionListFixture({ metadata: { sessionId: ID }, session: observedHostedSession(ID, init) });
 
-const closed = (value: ReturnType<typeof sessionListFixture>) => {
-  value.session!.status!.admission = SessionStatus_Admission.CLOSED;
-  return value;
-};
-
 describe("Dispatcher activity owns current Session status", () => {
   it.each([
     [hosted({ activeTurnId: "turn" }), "running"],
@@ -59,7 +54,7 @@ describe("Dispatcher activity owns current Session status", () => {
     expect(sessionDisplayStatus(value, false)).toMatchObject({ kind: "running", stale: true });
     expect(sessionDisplayStatus(undefined, false).kind).toBe("unobserved");
     expect(observedSession(value, false)).toBeUndefined();
-    expect(archiveBlockReason(hosted(), false)).toContain("activity to be known");
+    expect(archiveBlockReason(hosted(), false)).not.toBeNull();
   });
 
   it("shows closed admission alongside live activity and forgets it on a stale watch", () => {
@@ -142,30 +137,16 @@ describe("Dispatcher activity owns current Session status", () => {
 });
 
 it.each([
-  [hosted({ activeTurnId: "turn" }), "active turn"],
-  [hosted({ pendingCommands: 1 }), "pending commands"],
-  [hosted({ setup: SetupState.RUNNING }), "setup"],
-  [hosted({ harnessState: HarnessAttachment_State.STARTING }), "harness to start"],
-  [sessionItem({ kind: { case: "unknown", value: {} } }), "activity to be known"],
-  [closed(hosted({ activeTurnId: "turn" })), "active turn"],
-])("blocks archiving for authoritative unfinished work", (value, reason) => {
-  expect(archiveBlockReason(value, true)).toContain(reason);
-});
-
-it.each([
   hosted(),
+  hosted({ activeTurnId: "turn" }),
+  hosted({ pendingCommands: 1 }),
+  hosted({ setup: SetupState.RUNNING }),
+  hosted({ harnessState: HarnessAttachment_State.STARTING }),
   hosted({ harnessState: HarnessAttachment_State.DETACHED }),
+  sessionItem({ kind: { case: "unknown", value: {} } }),
   sessionItem({ kind: { case: "environmentDown", value: { cause: 1 } } }),
-  closed(sessionItem({ kind: { case: "unknown", value: {} } })),
-])("allows archiving confirmed idle, dormant, down or closed unknown Sessions", (value) => {
-  value.summary.attached!.activeTurnId = "stale-history-turn";
+])("allows archiving whatever a current Dispatcher watch shows", (value) => {
   expect(archiveBlockReason(value, true)).toBeNull();
-});
-
-it("keeps archive disabled for a closed Session while the Dispatcher watch is not current", () => {
-  expect(archiveBlockReason(closed(sessionItem({ kind: { case: "unknown", value: {} } })), false)).toContain(
-    "activity to be known"
-  );
 });
 
 it("presents a historical record as read only without requiring a current Dispatcher watch", () => {
