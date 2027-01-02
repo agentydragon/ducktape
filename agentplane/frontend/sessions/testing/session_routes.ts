@@ -49,7 +49,9 @@ export const sessionRoutes: Route[] = [
   rpcRoute(HistoryService.method.findSessions, ({ environmentUid, afterSessionId, limit }) => {
     const matching = SESSIONS_WITH_ENVIRONMENTS.map(sessionFixtures.mapSession)
       .filter(
-        ({ metadata, summary }) => metadata.sessionId > afterSessionId && summary.environmentUid === environmentUid
+        ({ metadata, summary }) =>
+          metadata.sessionId > afterSessionId &&
+          (summary.environmentUid === environmentUid || summary.executorEnvironmentUids.includes(environmentUid))
       )
       .map(({ metadata }) => metadata.sessionId)
       .sort();

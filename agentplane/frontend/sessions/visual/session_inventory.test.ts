@@ -125,13 +125,25 @@ visual("test_environment_sessions_waiting", desktop, async (page, capture) => {
 });
 
 visual("test_environment_sessions_with_recorded_sampler_use", "both", async (page, capture) => {
-  await page.evaluate(() => window.inventory.recordSamplerEnvironmentUse());
+  await page.evaluate(() => window.inventory.addSamplerSessionWithRecordedExecutor());
   await mount(page, "/environments/ready-environment");
   const panel = page.getByRole("tabpanel", { name: "Sessions" });
   const table = panel.getByRole("table");
   await expect(table.getByRole("button", { name: "Idle session", exact: true })).toBeVisible();
   await capture({ checkpoint: "full" });
   await capture({ checkpoint: "sessions", target: table });
+});
+
+visual("test_open_sampler_session_from_its_recorded_executor", desktop, async (page) => {
+  const sessionId = await page.evaluate(() => window.inventory.addSamplerSessionWithRecordedExecutor());
+  await mount(page, "/environments/ready-environment");
+  const sessions = page.getByRole("tabpanel", { name: "Sessions" }).getByRole("table");
+  await sessions.getByRole("button", { name: "Sampler session with recorded executor", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/sessions/${sessionId}$`));
+  await expect(
+    page.getByRole("heading", { name: "Sampler session with recorded executor", exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeEditable();
 });
 
 visual("test_session_list_waits_for_environments", desktop, async (page, capture) => {

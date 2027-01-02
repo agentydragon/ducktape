@@ -50,8 +50,8 @@ function wait(stream: "sessions" | "environments" | "health"): void {
   else systemFlags.set("healthChecksWaiting");
 }
 
-function recordSamplerEnvironmentUse(): void {
-  addUnplacedSamplerSession(environmentNamed("ready-environment")!.uid);
+function addSamplerSessionWithRecordedExecutor(): string {
+  return addUnplacedSamplerSession(environmentNamed("ready-environment")!.uid);
 }
 
 function addSessionWithExecutorEnvironments(): string {
@@ -80,7 +80,7 @@ declare global {
       failedTurn: typeof failedTurn;
       addProvisioningEnvironment: typeof addProvisioningEnvironment;
       addUnplacedSamplerSession: typeof addUnplacedSamplerSession;
-      recordSamplerEnvironmentUse: typeof recordSamplerEnvironmentUse;
+      addSamplerSessionWithRecordedExecutor: typeof addSamplerSessionWithRecordedExecutor;
       addSessionWithExecutorEnvironments: typeof addSessionWithExecutorEnvironments;
       IDLE_SESSION: typeof IDLE_SESSION;
       DELETED_ENVIRONMENT_SESSION: typeof DELETED_ENVIRONMENT_SESSION;
@@ -98,7 +98,7 @@ window.inventory = {
   failedTurn,
   addProvisioningEnvironment,
   addUnplacedSamplerSession,
-  recordSamplerEnvironmentUse,
+  addSamplerSessionWithRecordedExecutor,
   addSessionWithExecutorEnvironments,
   IDLE_SESSION,
   DELETED_ENVIRONMENT_SESSION,
