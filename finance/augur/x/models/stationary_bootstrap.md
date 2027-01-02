@@ -1,7 +1,7 @@
 # `stationary_bootstrap` — resampling the replay's record
 
-`StationaryBootstrapModel` (<stationary_bootstrap.py>) resamples the `MacroHistory` record that
-core historical replay (<../../model/historical_windows.py>) replays whole. The module docstring
+`StationaryBootstrapModel` ([stationary_bootstrap.py](stationary_bootstrap.py)) resamples the `MacroHistory` record that
+core historical replay ([../../model/historical_windows.py](../../model/historical_windows.py)) replays whole. The module docstring
 states the conventions a result depends on.
 
 ## What it promises

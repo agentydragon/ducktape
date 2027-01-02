@@ -1,6 +1,6 @@
 # Guyton–Klinger experiment implementation
 
-The declared three-sleeve replay is implemented (<run.py>, <paths.py>, <policy.py>) but is not a
+The declared three-sleeve replay is implemented ([run.py](run.py), [paths.py](paths.py), [policy.py](policy.py)) but is not a
 reproduction. The [source contract](README.md) owns primary evidence, study versions, the
 adaptation and remaining convention decisions. This plan owns the slices below and leaves as they
 land; the [Augur plan](../../PLAN.md) owns cross-component dependencies. Trinity's sales-only

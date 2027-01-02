@@ -35,7 +35,7 @@ transaction costs, defaults, inflation, and interest on cash are absent.
   every path shares, and `compose(case, rollout_id)` declares the checking
   accounts, the strategy lot, its coupon distribution and the annual claims.
   `ActionSession` then drives those worlds from Python. The shared
-  <../../policy/funding.py> batch policy receives current
+  [../../policy/funding.py](../../policy/funding.py) batch policy receives current
   observations, proposes sales to cover due claims, then full claim payments.
   Coupons already received in checking reduce the required sale; no purchases,
   rebalancing, tax gross-up or retry occurs. Surplus coupons accumulate in

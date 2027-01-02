@@ -1,7 +1,7 @@
 # Financial simulation requirements
 
 These are target capabilities and acceptance criteria, not a claim that every
-case is implemented. <../SPEC.md> describes current guarantees and limitations.
+case is implemented. [../SPEC.md](../SPEC.md) describes current guarantees and limitations.
 Tests and runnable experiments establish coverage; this document does not
 prescribe a language, tensor layout, policy registry or implementation sequence.
 

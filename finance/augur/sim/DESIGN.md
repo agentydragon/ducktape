@@ -14,7 +14,7 @@ those paths are then piped into the `World` as a `MarketPath`. The effect runs o
 actors never affect the exogenous paths.
 
 Callers declare month-0 facts on a world as keyword arguments, converting exact decimals
-through a `Currency` (<money.py>) and the helpers in <fixed_point.py>, which are exact or
+through a `Currency` ([money.py](money.py)) and the helpers in [fixed_point.py](fixed_point.py), which are exact or
 raise; preparation does not fetch market evidence, fit a model or load tax law
 independently. Declared values own exact monetary terms, quantized market paths and
 variable-length resolved tax rules; a world keeps no authoring objects. A caller that
@@ -54,7 +54,7 @@ The batch form drives one such world per selected path:
 ```
 
 The caller owns the time loop; a tracked agent owns its memory, a batch policy's
-memory belongs to the caller. Everything tracked is an `Actor[In, Out]` (<actor.py>):
+memory belongs to the caller. Everything tracked is an `Actor[In, Out]` ([actor.py](actor.py)):
 it receives the typed messages addressed to it and returns the messages it emits.
 Each actor's messages are a closed typed union defined beside it, not a generic bus,
 subscription protocol or global event registry.
@@ -78,7 +78,7 @@ hold the current month and are cleared when the next month opens, so a caller th
 wants a history copies them between steps. `capture.FinancialCapture` is the
 library's detailed record for a caller that wants one; `ActionSession` records the
 summary and trace it returns through it, the app records its own `WorldResult` and
-metric slab in <../product/>, and an experiment records only what it measures. A component field
+metric slab in [../product/](../product/), and an experiment records only what it measures. A component field
 stays only if a later month reads it; there is no observer class, collector protocol or
 event bus, and a shared recording helper is extracted only from code that repeats. Each path is stateful;
 parallel paths do not make future months independent. Policies see current
@@ -98,12 +98,12 @@ outstanding balance, which opens the ledger against `equity:opening`; a
 configured purchase's loan is originated by the purchase entry and then serviced
 the same way. The world supplies immutable payment and year-end facts to Python
 accounting; capture DTOs do not maintain another mutable mortgage. Configured purchase/sale
-timing is documented in <../docs/rental_and_lifecycle.md>.
+timing is documented in [../docs/rental_and_lifecycle.md](../docs/rental_and_lifecycle.md).
 
 `tax_authority.py` owns one taxpayer's tax: its declared itemized deductions, the
 estimates and January true-up it demands, and the year close. Tracking the authority
 is what enrolls the taxpayer. Settlement records the taxpayer's income, gains and
-deduction facts in the tax book (<tax_year.py>) as it posts the money they describe.
+deduction facts in the tax book ([tax_year.py](tax_year.py)) as it posts the money they describe.
 Every successful month the world hands each authority the ledger, the tracked
 mortgages and the jurisdiction vocabulary; at the year's last month the authority
 assesses the book's facts, posts the assessment as expense against liability in one
@@ -119,7 +119,7 @@ whatever settlement leaves" is a policy's intent, which it realises as a combina
 exact orders sized from what it observes; no position, managed portfolio or ledger sizes
 an order on a policy's behalf, and an order the account cannot fund is rejected, not
 trimmed. A managed portfolio is denominated in money, so it takes or pays exactly the
-amount ordered, with no unit grid (<tlh.py>); a funding policy's sleeve names it by its
+amount ordered, with no unit grid ([tlh.py](tlh.py)); a funding policy's sleeve names it by its
 portfolio id, never by the index it tracks, so it has no quote to size against, and
 lots of that index are a sleeve of their own. `TlhStatement` says whether each portfolio
 accepts a contribution at its current mark, which value and basis alone cannot. `observations.py` owns frozen current facts and private claim authority. There is
@@ -150,14 +150,14 @@ comparing stopped books with completed horizons.
 ## The app
 
 `ProductService` prepares each request once into a `Situation` of declarations
-(<../product/scenarios.py>, over the portfolio <../product/holdings.py> checked at startup), samples the series it reads, and composes one world per
-path with the app household (<../policy/cash_band_household.py>) tracked on it;
-<../product/simulation.py> steps each to the horizon. The household proposes its funding
+([../product/scenarios.py](../product/scenarios.py), over the portfolio [../product/holdings.py](../product/holdings.py) checked at startup), samples the series it reads, and composes one world per
+path with the app household ([../policy/cash_band_household.py](../policy/cash_band_household.py)) tracked on it;
+[../product/simulation.py](../product/simulation.py) steps each to the horizon. The household proposes its funding
 sales, pays every due claim in full in observed order — a claim the cash those sales
 leave cannot cover is rejected and stops the path — and sizes each exact purchase from
 what those sales and payments leave. Selected detail
 executes once and projects both metrics and events from that completed capture
-before applying <../product/projection.py>; in-process event projection consumes
+before applying [../product/projection.py](../product/projection.py); in-process event projection consumes
 captured rows directly, without a JSON export/decode round trip. The app's
 projections do not define the financial capabilities or output shape required by
 every experiment.
