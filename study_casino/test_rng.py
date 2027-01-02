@@ -10,12 +10,8 @@ from study_casino.rng import ActionRngFactory, AuditedRandom
 _SECRET = b"test-auditable-rng-secret-with-enough-bytes"
 
 
-def _factory() -> ActionRngFactory:
-    return ActionRngFactory(secret=_SECRET, rng_version=RNG_VERSION, rng_key_id="test-key")
-
-
 def _rng(action_id: str, action_type: str, request_body: dict) -> AuditedRandom:
-    return _factory().for_action(
+    return ActionRngFactory(secret=_SECRET, rng_version=RNG_VERSION, rng_key_id="test-key").for_action(
         user_id="u", client_action_id=action_id, action_type=action_type, request_body=request_body
     )
 

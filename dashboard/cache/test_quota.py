@@ -83,10 +83,6 @@ def test_cache_corrupt_returns_none(tmp_path: Path) -> None:
     assert cache.read() is None
 
 
-def _success(now: datetime, window: QuotaWindow | None = None) -> ProviderFetch:
-    return ProviderFetch(fetched_at=now, result=FetchSuccess(windows=[window] if window else []))
-
-
 def test_cached_view_recomputes_deadlines_without_rewriting_observations(tmp_path: Path) -> None:
     now = datetime.now(UTC)
     observed = now - timedelta(seconds=90)
@@ -94,7 +90,7 @@ def test_cached_view_recomputes_deadlines_without_rewriting_observations(tmp_pat
     window = QuotaWindow(
         used_percent=100, reset_seconds=60, window_seconds=18000, reset_at=observed + timedelta(seconds=60)
     )
-    fetch = _success(observed, window)
+    fetch = ProviderFetch(fetched_at=observed, result=FetchSuccess(windows=[window]))
     view = to_view(
         AllQuotas(providers=[ProviderQuota(provider="codex", last_output=fetch)], fetched_at=observed), observed
     )
