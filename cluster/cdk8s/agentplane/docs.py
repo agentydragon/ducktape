@@ -7,11 +7,12 @@ from google.protobuf.duration_pb2 import Duration
 from python.runfiles import Runfiles
 
 from agentplane.docs import config_pb2
+from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config
-from agentplane.net.peertls.config import DOCS_URI, POLICY_CONTROLLER_URI
+from agentplane.net.peertls.config import ACTIONS_URI, DOCS_URI, POLICY_CONTROLLER_URI
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import egress, policy_controller, workload_tls
-from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane import actions, egress, policy_controller, workload_tls
+from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
@@ -56,6 +57,10 @@ class Docs(Construct):
         tls = tls_service(env.namespace)
         rpc = grpc_service(env.namespace)
         policy = policy_controller.tls_service(env.namespace)
+        offered = ExposedServiceKey.DOCS in env.actions.exposed_services
+        action_caller = (
+            actions.service(env.namespace).pods if offered and env.actions.exposed_caller_profile_id else None
+        )
         health = TlsGrpcHealth(port=rpc.pod_port, ca_file=workload_tls.TRUST_BUNDLE_FILE, server_uri=URI)
         workload = add_service_workload(
             self,
@@ -83,6 +88,12 @@ class Docs(Construct):
                 target=policy.authority, tls=svid.client_tls(POLICY_CONTROLLER_URI, client_uri=URI)
             ),
             namespaces=[env.namespace],
+            service_delegation=delegation_pb2.ServiceDelegation(
+                tool_hosts=True,
+                actors=[delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI)] if action_caller is not None else [],
+            )
+            if offered
+            else None,
             guide_directory=_GUIDE_DIRECTORY,
             max_guide_bytes=1 << 20,
             request_timeout=Duration(seconds=15),
@@ -122,7 +133,10 @@ class Docs(Construct):
             "networkpolicy",
             metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
             endpoint_selector=http.pods.selector,
-            ingress=[egress.proxy(env.namespace).pods.admit(tls.pod_port, rpc.pod_port)],
+            ingress=[
+                egress.proxy(env.namespace).pods.admit(tls.pod_port, rpc.pod_port),
+                *([action_caller.admit(rpc.pod_port)] if action_caller is not None else []),
+            ],
             egress=[cilium.dns_egress(), policy.egress()],
         )
         NetworkPolicy(
@@ -132,3 +146,11 @@ class Docs(Construct):
             endpoint_selector=egress.proxy(env.namespace).pods.selector,
             egress=[tls.egress(), rpc.egress()],
         )
+        if action_caller is not None:
+            NetworkPolicy(
+                self,
+                "actions-egress",
+                metadata=ApiObjectMetadata(name="docs-from-actions", namespace=env.namespace),
+                endpoint_selector=action_caller.selector,
+                egress=[rpc.egress()],
+            )

@@ -224,6 +224,7 @@ class ExposedServiceKey(StrEnum):
     PROCESSES = "processes"
     SESSIONS = "sessions"
     HISTORY = "history"
+    DOCS = "docs"
     THREADS = "threads"
     ACTIONS = "actions"
     POLICY = "policy"

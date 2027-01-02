@@ -22,6 +22,7 @@ from agentplane.action_service.api import action_service_pb2, executor_kind_pb2
 from agentplane.cli import config_pb2 as cli_config_pb2  # collides with the Action Service's config_pb2
 from agentplane.controlplane.environments.api import environment_service_pb2, process_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
+from agentplane.docs.api import docs_pb2
 from agentplane.egress.api import egress_admin_pb2, egress_rules_pb2
 from agentplane.env.api import executor_pb2
 from agentplane.history_service.api import history_service_pb2
@@ -39,6 +40,7 @@ from agentplane.thread_service.api import threads_pb2
 from cluster.cdk8s.agentplane import (
     actions,
     central_sampler,
+    docs,
     egress,
     history_service,
     policy_controller,
@@ -139,6 +141,14 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             history_service_pb2.DESCRIPTOR.services_by_name["HistoryService"].full_name,
             _history(namespace),
             EnvironmentReach.PLATFORM_ROUTE,
+        ),
+        ExposedService(
+            ExposedServiceKey.DOCS,
+            "Guides",
+            "Read published Agentplane workflow guides.",
+            docs_pb2.DESCRIPTOR.services_by_name["DocsService"].full_name,
+            Endpoint("docs", docs.grpc_service(namespace), docs.URI),
+            EnvironmentReach.PROXY_CONNECT,
         ),
         ExposedService(
             ExposedServiceKey.THREADS,
