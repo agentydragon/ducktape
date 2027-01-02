@@ -386,11 +386,20 @@ incompatible schemas remain terminal. New requests to known unavailable groups r
 ### Authoring RPC-backed Actions
 
 A `grpc` group publishes a service's annotated gRPC methods. Set
-[`action`](../proto/action.proto) on each published unary method, with an effect and an agent-facing
-description. [`serviceexec`](internal/serviceexec/binding.go) derives the input schema from the request
-message and its protovalidate rules, using the endpoint's reflected descriptor. Use `agent_field_description` for guidance the type and rules
-do not convey and `action_omit` for fields that have no meaning in the Action. A write that fails
-without a definite backend refusal ends with an unknown outcome. A refusal from the backend's
+[`(agentplane.proto.action)`](../proto/action.proto) on each unary method you intend to publish.
+A method without the annotation, or a streaming method, is not an Action. Set `effect` to
+`EFFECT_READ` or `EFFECT_WRITE` and supply the required agent-facing `description`: explain what the
+operation does and when to use it.
+
+[`serviceexec`](internal/serviceexec/binding.go) derives the input schema from the endpoint's reflected
+request descriptor, including its protovalidate rules. On fields, use
+`(agentplane.proto.agent_field_description)` only for guidance the type and validation rules do not convey.
+Use `(agentplane.proto.action_omit)` for fields shared with other RPCs that have no meaning for this Action.
+Keep validation bounds in protovalidate and authoring details in developer docs. The method and field
+descriptions appear in the agent's tool help, so avoid restating the generated schema or explaining the
+annotations there.
+
+A write that fails without a definite backend refusal ends with an unknown outcome. A refusal from the backend's
 admission, or an error its handler returned, is definite.
 
 An `EXECUTOR_KIND_GRPC` group names a `grpc_endpoints` key and a service's full name; its key, title
