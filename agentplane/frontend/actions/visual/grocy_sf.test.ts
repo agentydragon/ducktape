@@ -451,6 +451,8 @@ presentations("grocy_sf", [
   },
   {
     name: "entities_get",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { entity_type: "product_groups", object_ids: [5] },
     result: [
       {
@@ -464,6 +466,8 @@ presentations("grocy_sf", [
   },
   {
     name: "entities_list",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { entity_types: ["quantity_units", "product_groups"] },
     result: {
       quantity_units: [{ id: "6", name: "Bottle", name_plural: "Bottles" }],
@@ -485,6 +489,8 @@ presentations("grocy_sf", [
   },
   {
     name: "file_get",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { group: "productpictures", fileName: "a2VmaXIucG5n", force_serve_as: "picture", best_fit_width: 320 },
     result: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9iUAAAAASUVORK5CYII=",
     resultText: "File contents returned",
@@ -497,6 +503,7 @@ presentations("grocy_sf", [
   },
   {
     name: "get_current_user",
+    approval: "compact",
     arguments: {},
     result: { id: 4, display_name: "Casey Example", username: "casey" },
     resultText: "Casey Example · casey",
@@ -504,6 +511,7 @@ presentations("grocy_sf", [
   },
   {
     name: "get_db_changed_time",
+    approval: "compact",
     arguments: {},
     result: { changed_time: "2026-11-19 18:20:13" },
     resultText: "Grocy database last changed · 2026-11-19 18:20:13",
