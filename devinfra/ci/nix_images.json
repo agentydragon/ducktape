@@ -57,6 +57,11 @@
       ],
       "smoke": null
     },
+    "attic-server-image": {
+      "name": "attic-server",
+      "paths": ["third_party/attic/**"],
+      "smoke": "third_party/attic/image_smoke.sh"
+    },
     "buildbuddy-kvm-worker-spike-container-disk": {
       "name": "buildbuddy-kvm-worker-spike",
       "nixos_guest": "buildbuddy-kvm-worker-spike",
