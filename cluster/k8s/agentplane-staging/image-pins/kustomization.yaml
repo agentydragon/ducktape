@@ -38,7 +38,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox-build
     newTag: devel-20270102034326-ca6daf5 # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-thread-service
-    newTag: devel-20270102071452-5bdd7e2 # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
+    newTag: devel-20270102073243-76ee863 # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools
     newTag: devel-20270102063459-569281d # {"$imagepolicy": "flux-system:environment-tools:tag"}
 configurations:
