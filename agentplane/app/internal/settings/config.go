@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
@@ -90,7 +91,10 @@ func (c Config) validate() error {
 			}
 		}
 	}
-	return validateCatalog(c.Models, s.GetSessionPresets())
+	if err := validateCatalog(c.Models, s.GetSessionPresets()); err != nil {
+		return err
+	}
+	return validateSamplerPresets(s.GetSessionPresets(), s.GetEnvironmentPresetList())
 }
 
 func validateHTTPURL(name, raw string) error {
@@ -158,6 +162,23 @@ func validateCatalog(catalog runtimeconfig.ModelCatalog, sessionPresets map[stri
 		if !slices.Contains(model.ReasoningEfforts, preset.GetReasoningEffort()) {
 			return fmt.Errorf("SessionPreset %q reasoning effort %q is not supported by %q", name, preset.GetReasoningEffort(), preset.GetModel())
 		}
+	}
+	return nil
+}
+
+// CLEANUP(added 2027-01-02): Remove the attached-Sampler exception once no App caller
+// creates a Sampler Session with a fixed executor and its old image is off staging.
+func validateSamplerPresets(presets map[string]*publicconfig.SessionPreset, environments []*publicconfig.EnvironmentPreset) error {
+	for key, preset := range presets {
+		if preset.GetHarness() != sessionpb.Harness_HARNESS_CENTRAL_SAMPLER || (preset.Cwd == nil && preset.SetupScript == nil) {
+			continue
+		}
+		if preset.GetIdentity() == nil && slices.ContainsFunc(environments, func(env *publicconfig.EnvironmentPreset) bool {
+			return env.GetSessionPreset() == key
+		}) {
+			continue
+		}
+		return fmt.Errorf("Sampler SessionPreset %q cannot set setup_script or cwd without an Environment", key)
 	}
 	return nil
 }

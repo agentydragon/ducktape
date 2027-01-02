@@ -42,12 +42,18 @@ pool names to UIDs through the operator's pool inventory. A retry uses the
 original UIDs even if a pool name has since been reused. Roll out app support
 and provision the pools before enabling these defaults.
 
-A `SessionPreset` owns what is selected when a native Session is opened:
+A `SessionPreset` supplies defaults when a Session is opened:
 
 - harness and model;
-- appended standing instructions; and
+- appended standing instructions;
 - a one-time setup script run from the resolved Session working directory; and
-- native session options exposed by the integration app.
+- Session options exposed by the integration app; and
+- for Sampler Sessions without an Environment, an existing Identity or a new Identity's PolicySets.
+
+An Environment-free Sampler preset cannot explicitly set `cwd` or `setup_script`, including an empty
+string. Omitting `cwd` leaves the hosted protobuf default available to native launches; the App does
+not apply that default to Environment-free Sessions. An attached Sampler preset still referenced by
+an EnvironmentPreset can retain those fields if it has no Identity choice of its own.
 
 An EnvironmentPreset names one default SessionPreset. This is one explicit association, not arbitrary
 preset inheritance. Preset definitions live in app configuration. EnvironmentService stores the
@@ -60,7 +66,9 @@ settings remain open in the [App TODO](../TODO.md).
 EnvironmentService stores the EnvironmentPreset label with the concrete Environment choices. It does
 not store a SessionPreset override or Environment-level Session edits. At each Session creation, the
 app resolves the label against its current catalog and applies that EnvironmentPreset's SessionPreset
-before the Session's explicit fields. A catalog change affects future Sessions; an existing Session
+before the Session's explicit fields. The selected `session_preset` overrides that association.
+Without an Environment the caller supplies an Identity UID and may select a SessionPreset directly.
+A catalog change affects future Sessions; an existing Session
 keeps the configuration it was opened with. The ownership and persistence of any broader per-Environment
 Session configuration remain an open design question in the [App TODO](../TODO.md).
 

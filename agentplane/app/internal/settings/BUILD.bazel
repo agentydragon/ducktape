@@ -16,6 +16,7 @@ go_library(
         "//agentplane/app/internal/auth",
         "//agentplane/controlplane/environments/runtimeconfig",
         "//agentplane/proto:log_level_go_proto",
+        "//agentplane/proto:session_go_proto",
         "//agentplane/protosettings",
         "//agentplane/protosettings/loglevel",
     ],

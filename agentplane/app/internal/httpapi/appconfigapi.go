@@ -92,13 +92,9 @@ func (h *AppConfigHandler) ListModels(context.Context, *apppb.ListModelsRequest)
 }
 
 func (h *AppConfigHandler) ListEnvironmentPresets(context.Context, *apppb.ListEnvironmentPresetsRequest) (*apppb.ListEnvironmentPresetsResponse, error) {
-	response := &apppb.ListEnvironmentPresetsResponse{
-		Presets: h.config.Settings.GetEnvironmentPresetList(), SessionPresets: map[string]*publicconfig.SessionPreset{},
-	}
-	for _, preset := range response.Presets {
-		response.SessionPresets[preset.GetSessionPreset()] = h.config.Settings.GetSessionPresets()[preset.GetSessionPreset()]
-	}
-	return response, nil
+	return &apppb.ListEnvironmentPresetsResponse{
+		Presets: h.config.Settings.GetEnvironmentPresetList(), SessionPresets: h.config.Settings.GetSessionPresets(),
+	}, nil
 }
 
 func (h *AppConfigHandler) GetFrontendConfig(context.Context, *apppb.GetFrontendConfigRequest) (*apppb.GetFrontendConfigResponse, error) {

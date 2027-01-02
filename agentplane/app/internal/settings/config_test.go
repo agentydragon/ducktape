@@ -531,3 +531,42 @@ func TestVolumeDefaults(t *testing.T) {
 		refused(t, func(s map[string]any) { configure(s, capacity) }, "capacity_bytes")
 	}
 }
+
+func TestSettingsRejectWorkDirectoryAndSetupOnUnplacedSamplerPreset(t *testing.T) {
+	for _, tc := range []struct {
+		name, field, value              string
+		referenced, identity, wantError bool
+	}{
+		{name: "unpinned", identity: true},
+		{name: "explicit cwd", field: "cwd", value: "/state/workspaces/{session_id}", identity: true, wantError: true},
+		{name: "explicit empty setup", field: "setup_script", identity: true, wantError: true},
+		{name: "unused preset with cwd", field: "cwd", value: "/state/test", wantError: true},
+		{name: "attached legacy preset", field: "setup_script", value: "echo hello", referenced: true},
+		{name: "referenced preset with own Identity", field: "setup_script", value: "echo hello", referenced: true, identity: true, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := requiredSettings()
+			section(section(cfg, "models"), "harnesses")["HARNESS_CENTRAL_SAMPLER"] = []string{"model-a"}
+			preset := map[string]any{"title": "Sampler test preset", "harness": "HARNESS_CENTRAL_SAMPLER", "model": "model-a"}
+			if tc.identity {
+				preset["existing_identity"] = "test-identity"
+			}
+			if tc.field != "" {
+				preset[tc.field] = tc.value
+			}
+			section(cfg, "session_presets")["test-sampler"] = preset
+			if tc.referenced {
+				cfg["environment_preset_list"].([]any)[0].(map[string]any)["session_preset"] = "test-sampler"
+			}
+			writeSettings(t, cfg)
+			_, err := Load()
+			if tc.wantError {
+				if err == nil || !strings.Contains(err.Error(), `Sampler SessionPreset "test-sampler" cannot set setup_script or cwd`) {
+					t.Fatalf("Load = %v, want Sampler preset validation error", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

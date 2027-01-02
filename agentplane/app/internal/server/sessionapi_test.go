@@ -123,10 +123,15 @@ func sessionTestHandler(t *testing.T, peer *sessionTestPeer) (http.Handler, *tes
 	server := newHTTPServer(authentication)
 	handler := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		EnvironmentPresets: map[string]*publicconfig.EnvironmentPreset{"work": {SessionPreset: proto.String("default")}},
-		SessionPresets: map[string]*publicconfig.SessionPreset{"default": {
-			Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("preset-model"), Cwd: proto.String("/work/{session_id}"),
-			ReasoningEffort: proto.String("high"), Instructions: proto.String("preset"), SetupScript: proto.String("setup"),
-		}},
+		SessionPresets: map[string]*publicconfig.SessionPreset{
+			"default": {
+				Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("preset-model"), Cwd: proto.String("/work/{session_id}"),
+				ReasoningEffort: proto.String("high"), Instructions: proto.String("preset"), SetupScript: proto.String("setup"),
+			},
+			"test-sampler": {
+				Harness: sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.Enum(), Model: proto.String("sampler-model"), Instructions: proto.String("sampler instructions"),
+			},
+		},
 		Environments: peer, Identities: peer, Dispatcher: peer, SessionMetadataOpener: peer,
 	})
 	handler.RegisterRoutes(server)
@@ -417,5 +422,45 @@ func TestSessionConnectRejectsZeroBeforeEffects(t *testing.T) {
 	response := sessionTestRequest(fixture, handler, sessionProcedure, `{"environmentUid":"uid","session_id":"00000000-0000-0000-0000-000000000000","identity_uid":"identity-uid","overrides":{}}`)
 	if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
 		t.Fatalf("zero Session ID: HTTP %d, calls %v", response.Code, peer.calls)
+	}
+}
+
+func TestSessionConnectCreatesSamplerWithoutEnvironment(t *testing.T) {
+	const id = "b351b316-fdc4-4f50-a642-758992ae3323"
+	for _, tc := range []struct {
+		name, args string
+		code       int
+		message    string
+	}{
+		{name: "preset defaults", args: `"identityUid":"identity-uid","sessionPreset":"test-sampler","overrides":{}`, code: http.StatusOK},
+		{name: "missing Identity", args: `"sessionPreset":"test-sampler","overrides":{}`, code: http.StatusBadRequest, message: "identity_uid is required"},
+		{name: "missing live Identity", args: `"identityUid":"missing","sessionPreset":"test-sampler","overrides":{}`, code: http.StatusNotFound, message: "Identity not found"},
+		{name: "unknown preset", args: `"identityUid":"identity-uid","sessionPreset":"missing","overrides":{}`, code: http.StatusBadRequest, message: "unknown SessionPreset"},
+		{name: "hosted placement", args: `"identityUid":"identity-uid","overrides":{"placement":{"environmentHosted":{"environmentUid":"uid","harness":"HARNESS_CODEX"}}}`, code: http.StatusBadRequest, message: "requires central_sampler_v1"},
+		{name: "fixed executor", args: `"identityUid":"identity-uid","overrides":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"uid"}}}`, code: http.StatusBadRequest, message: "without an executor"},
+		{name: "setup script", args: `"identityUid":"identity-uid","sessionPreset":"test-sampler","overrides":{"setupScript":"echo hello"}`, code: http.StatusBadRequest, message: "cannot set setup_script or cwd"},
+		{name: "cwd even when empty", args: `"identityUid":"identity-uid","sessionPreset":"test-sampler","overrides":{"cwd":""}`, code: http.StatusBadRequest, message: "cannot set setup_script or cwd"},
+		{name: "hosted preset", args: `"identityUid":"identity-uid","sessionPreset":"default","overrides":{}`, code: http.StatusBadRequest, message: "requires an Environment"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := &sessionTestPeer{}
+			handler, fixture := sessionTestHandler(t, peer)
+			response := sessionTestRequest(fixture, handler, sessionProcedure, `{"sessionId":"`+id+`",`+tc.args+`}`)
+			if response.Code != tc.code || !strings.Contains(response.Body.String(), tc.message) {
+				t.Fatalf("POST status %d: %s, want status %d and %q", response.Code, response.Body, tc.code, tc.message)
+			}
+			if tc.code != http.StatusOK {
+				if len(peer.calls) != 0 {
+					t.Fatalf("refused create called %v", peer.calls)
+				}
+				return
+			}
+			spec := peer.opening.GetSpec()
+			central := spec.GetPlacement().GetCentralSamplerV1()
+			if central == nil || central.ExecutorEnvironmentUid != nil || spec.GetCwd() != "" || peer.opening.SetupScript != nil ||
+				spec.GetInstructions() != "sampler instructions" || spec.GetModel() != "sampler-model" || peer.opening.GetIdentityUid() != "identity-uid" {
+				t.Fatalf("opening = %v, want Sampler defaults without the hosted cwd default", peer.opening)
+			}
+		})
 	}
 }
