@@ -18,6 +18,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -694,43 +695,77 @@ func (s *Store) HasCodeModeWork(ctx context.Context, owner Owner) (bool, error) 
 	return has, err
 }
 
-// PendingCodeModeCell resolves a model exec interrupted before its result
-// committed. The stored origin, not the selected backend, identifies the cell.
-func (s *Store) PendingCodeModeCell(ctx context.Context, owner Owner) (string, error) {
-	var cell string
-	err := s.withCodeModeSession(ctx, "sampler.code_mode_pending_exec", owner, func(ctx context.Context, q *sqlcdb.Queries, _ string) error {
-		var err error
-		cell, err = q.PendingCodeModeCell(ctx, owner.ConversationID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		return err
-	})
-	return cell, err
+// PendingPoolObservation is the original model call and observation arguments
+// for an interrupted exec or wait on a durable cell.
+type PendingPoolObservation struct {
+	IntentID  string
+	CallID    string
+	Arguments toolcontract.WaitArguments
 }
 
-// CodeModeOriginCall returns the model call for the pending pool origin.
-func (s *Store) CodeModeOriginCall(ctx context.Context, owner Owner, intentID string) (string, error) {
-	var callID string
-	err := s.transaction(ctx, "sampler.code_mode_origin_call", func(ctx context.Context, tx *sql.Tx) error {
+func (s *Store) PendingPoolObservation(ctx context.Context, owner Owner) (*PendingPoolObservation, error) {
+	var pending *PendingPoolObservation
+	err := s.transaction(ctx, "sampler.code_mode_pending_exec", func(ctx context.Context, tx *sql.Tx) error {
 		header, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		if !pendingMatches(header.Pending, intentID, PendingIntentCell) {
-			return protocol.ErrPrecondition
-		}
-		intent, err := intentFor(ctx, tx, intentID)
-		if err != nil {
-			return err
-		}
-		if intent.Kind != IntentCell || intent.ConversationID != owner.ConversationID || intent.CallID == "" {
-			return protocol.ErrPrecondition
-		}
-		callID = intent.CallID
-		return nil
+		pending, err = pendingPoolObservation(ctx, tx, header)
+		return err
 	})
-	return callID, err
+	return pending, err
+}
+
+func pendingPoolObservation(ctx context.Context, tx *sql.Tx, header *Conversation) (*PendingPoolObservation, error) {
+	if header.Pending == nil || header.Pending.Kind != PendingIntentCell {
+		return nil, nil
+	}
+	intent, err := intentFor(ctx, tx, header.Pending.ID)
+	if err != nil {
+		return nil, err
+	}
+	if intent.Kind != IntentCell || intent.ConversationID != header.ID {
+		return nil, protocol.ErrPrecondition
+	}
+	args, err := poolObservationForIntent(ctx, tx, intent)
+	if err != nil || args == nil {
+		return nil, err
+	}
+	return &PendingPoolObservation{IntentID: intent.ID, CallID: intent.CallID, Arguments: *args}, nil
+}
+
+// poolObservationForIntent resolves only a cell whose pool origin is already
+// committed, or a wait whose stored handle belongs to the same Session.
+func poolObservationForIntent(ctx context.Context, tx *sql.Tx, intent *Intent) (*toolcontract.WaitArguments, error) {
+	if intent.cellCall == nil {
+		return nil, nil
+	}
+	parsed, err := toolcontract.ParseModelCodeModeCall(*intent.cellCall)
+	if err != nil {
+		return nil, nil // No valid pool operation was dispatched.
+	}
+	q := sqlcdb.New(tx)
+	if parsed.Wait != nil {
+		session, err := sessionForConversation(ctx, tx, intent.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		exists, err := q.CodeModeCellExists(ctx, session.ID, parsed.Wait.CellID)
+		if err != nil || !exists {
+			return nil, err
+		}
+		return parsed.Wait, nil
+	}
+	cell, err := q.PendingCodeModeCell(ctx, intent.ConversationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &toolcontract.WaitArguments{
+		CellID: cell, YieldTimeMS: parsed.Source.YieldTimeMS, MaxTokens: parsed.Source.MaxOutputTokens,
+	}, nil
 }
 
 // CancelSessionCodeModeCells requests cancellation of the Session's pool cells.

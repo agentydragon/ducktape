@@ -27,7 +27,7 @@ func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, t
 		output, err := tools.Execute(ctx, call)
 		return sessionstore.ToolResult{Output: output}, err
 	}
-	parsed, err := parseCodeModeCall(call)
+	parsed, err := toolcontract.ParseModelCodeModeCall(call)
 	if err != nil {
 		return rejectCodeModeInput(err.Error()), nil
 	}
@@ -100,8 +100,8 @@ func rejectCodeModeInput(message string) sessionstore.ToolResult {
 }
 
 func (r *Driver) resumePoolExec(ctx context.Context, owner sessionstore.Owner, intentID string) (bool, error) {
-	handle, err := r.store.PendingCodeModeCell(ctx, owner)
-	if err != nil || handle == "" {
+	pending, err := r.store.PendingPoolObservation(ctx, owner)
+	if err != nil || pending == nil {
 		return false, err
 	}
 	conversation, err := r.store.Read(ctx, owner)
@@ -112,25 +112,12 @@ func (r *Driver) resumePoolExec(ctx context.Context, owner sessionstore.Owner, i
 	if err != nil {
 		return false, err
 	}
-	if len(calls) == 0 {
+	if pending.IntentID != intentID || len(calls) == 0 || calls[0].CallID != pending.CallID {
 		return false, protocol.ErrPrecondition
 	}
-	origin, err := r.store.CodeModeOriginCall(ctx, owner, intentID)
+	result, err := r.observePoolCell(ctx, owner, pending.Arguments)
 	if err != nil {
 		return false, err
 	}
-	if calls[0].CallID != origin {
-		return false, protocol.ErrPrecondition
-	}
-	parsed, err := parseCodeModeCall(calls[0])
-	if err != nil || parsed.Source == nil {
-		return false, protocol.ErrPrecondition
-	}
-	result, err := r.observePoolCell(ctx, owner, toolcontract.WaitArguments{
-		CellID: handle, YieldTimeMS: parsed.Source.YieldTimeMS, MaxTokens: parsed.Source.MaxOutputTokens,
-	})
-	if err != nil {
-		return false, err
-	}
-	return true, r.store.FinishRecoveredPoolExec(ctx, owner, intentID, handle, calls[0], result)
+	return true, r.store.FinishRecoveredPoolExec(ctx, owner, intentID, pending.Arguments.CellID, calls[0], result)
 }

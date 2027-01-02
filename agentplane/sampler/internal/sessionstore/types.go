@@ -343,7 +343,8 @@ type Intent struct {
 	Generation     int
 	Kind           IntentKind
 	// CallID is the model call a cell intent serves; empty for other intents.
-	CallID string
+	CallID   string
+	cellCall *protocol.ToolInvocation
 	// resultProto is the stored result; nil while unresolved.
 	resultProto []byte
 }

@@ -122,6 +122,7 @@ SELECT EXISTS (
     SELECT 1 FROM sampler_intent i
     WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.generation <> sqlc.arg(generation) AND i.result_proto IS NULL
         AND i.effect_kind NOT IN ('sampling', 'compaction')
+        AND i.id IS DISTINCT FROM sqlc.narg(resumable_intent_id)::text::uuid
         AND NOT EXISTS (SELECT 1 FROM code_mode_cell cell WHERE cell.origin_intent_id = i.id)
         AND NOT EXISTS (SELECT 1 FROM code_mode_call_intent link WHERE link.intent_id = i.id)
 );

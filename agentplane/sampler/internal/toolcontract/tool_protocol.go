@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
 // ExecSource is the source and optional budget parsed from a freeform exec call.
@@ -31,6 +32,22 @@ type WaitArguments struct {
 type JSONExecRequest struct {
 	Source *ExecSource
 	Wait   *WaitArguments
+}
+
+// ParseModelCodeModeCall parses the model-facing exec and wait tool calls.
+func ParseModelCodeModeCall(call protocol.ToolInvocation) (JSONExecRequest, error) {
+	switch {
+	case call.Name == "exec" && call.Encoding == protocol.ExecEncodingJSON:
+		return ParseJSONExecInput(call.Input)
+	case call.Name == "wait" && call.Encoding == protocol.ExecEncodingJSON:
+		wait, err := ParseWaitArguments(call.Input)
+		return JSONExecRequest{Wait: &wait}, err
+	case call.Name == "exec" && call.Encoding == protocol.ExecEncodingFreeform:
+		source, err := ParseExecSource(call.Input)
+		return JSONExecRequest{Source: &source}, err
+	default:
+		return JSONExecRequest{}, fmt.Errorf("unsupported model tool %q (%s)", call.Name, call.Encoding)
+	}
 }
 
 // jsonExecInput is shared by the exec parameter schema and the JSON decoder. Explicit null is

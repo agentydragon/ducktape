@@ -95,24 +95,8 @@ type preparedCall struct {
 	maxTokens *int
 }
 
-// Parse once so either backend sees the same model-facing tool contract.
-func parseCodeModeCall(call protocol.ToolInvocation) (toolcontract.JSONExecRequest, error) {
-	switch {
-	case call.Name == "exec" && call.Encoding == protocol.ExecEncodingJSON:
-		return toolcontract.ParseJSONExecInput(call.Input)
-	case call.Name == "wait" && call.Encoding == protocol.ExecEncodingJSON:
-		wait, err := toolcontract.ParseWaitArguments(call.Input)
-		return toolcontract.JSONExecRequest{Wait: &wait}, err
-	case call.Name == "exec" && call.Encoding == protocol.ExecEncodingFreeform:
-		source, err := toolcontract.ParseExecSource(call.Input)
-		return toolcontract.JSONExecRequest{Source: &source}, err
-	default:
-		return toolcontract.JSONExecRequest{}, fmt.Errorf("unsupported model tool %q (%s)", call.Name, call.Encoding)
-	}
-}
-
 func (r *CodeMode) prepareCall(ctx context.Context, call protocol.ToolInvocation) (preparedCall, error) {
-	parsed, err := parseCodeModeCall(call)
+	parsed, err := toolcontract.ParseModelCodeModeCall(call)
 	if err != nil {
 		return preparedCall{}, &toolcontract.Rejection{Message: err.Error()}
 	}

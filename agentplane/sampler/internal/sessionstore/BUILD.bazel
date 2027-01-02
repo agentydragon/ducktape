@@ -91,6 +91,7 @@ go_library(
         "//agentplane/sampler/internal/sessionstore/internal/contentdb",
         "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/internal/sqlcdb",
+        "//agentplane/sampler/internal/toolcontract",
         "//agentplane/sampler/internal/tooloutput",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/anthropic",
