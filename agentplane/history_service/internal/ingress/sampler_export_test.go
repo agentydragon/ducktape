@@ -279,7 +279,9 @@ func TestSamplerIngressAcceptsOptionalExecutor(t *testing.T) {
 				SamplerAnnounce: &session_ingresspb.SamplerAnnouncement{Session: attached, Executor: tc.executor},
 			}})
 			push.acknowledged(0, false)
-			push.send(entryFrame(testEntry(1, "sampler output")))
+			push.send(&session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Batch{
+				Batch: &session_ingresspb.EventBatch{Entries: []*eventlogpb.EventEntry{testEntry(1, "sampler output")}},
+			}})
 			push.acknowledged(1, false)
 			if err := push.stream.CloseSend(); err != nil {
 				t.Fatal(err)
