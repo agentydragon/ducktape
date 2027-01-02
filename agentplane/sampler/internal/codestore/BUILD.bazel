@@ -4,6 +4,7 @@ go_library(
     name = "codestore",
     srcs = [
         "events.go",
+        "queue.go",
         "store.go",
         "values.go",
     ],

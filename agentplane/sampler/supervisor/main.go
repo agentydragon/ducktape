@@ -15,11 +15,13 @@ import (
 	"syscall"
 
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codesupervisor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/supervisor/supervisorconfig"
+	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -112,10 +114,16 @@ func run(ctx context.Context, settings *supervisorconfig.Settings, databaseURL s
 	}
 	defer hub.Close()
 	cancel()
-	supervisor, err := codesupervisor.New(codestore.New(db), hub, launcher, settings.GetLimits())
+	store := codestore.New(db)
+	supervisor, err := codesupervisor.New(store, hub, launcher, settings.GetLimits())
 	if err != nil {
 		return err
 	}
+	queue, err := supervisor.ObserveQueue(otel.Meter("agentplane/code-mode/supervisor"), store.QueueSnapshot)
+	if err != nil {
+		return fmt.Errorf("observe supervisor queue: %w", err)
+	}
+	defer queue.Unregister()
 	healthListener, err := netlistener.Open(settings.GetHealthListen())
 	if err != nil {
 		return fmt.Errorf("open supervisor health listener: %w", err)
@@ -147,8 +155,17 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	if err := run(ctx, settings, databaseURL); err != nil {
+	if err := runWithTelemetry(ctx, settings, databaseURL); err != nil {
 		slog.Error("Code Mode supervisor stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func runWithTelemetry(ctx context.Context, settings *supervisorconfig.Settings, databaseURL string) error {
+	shutdown, err := otelsetup.Init(ctx, "code-mode-supervisor")
+	if err != nil {
+		return fmt.Errorf("initialize supervisor telemetry: %w", err)
+	}
+	defer shutdown()
+	return run(ctx, settings, databaseURL)
 }

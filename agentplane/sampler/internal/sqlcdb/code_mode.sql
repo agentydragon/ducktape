@@ -59,3 +59,8 @@ WHERE session_id = sqlc.arg(session_id) AND cell_id = sqlc.arg(cell_id);
 -- name: MarkCodeModeCellFinished :exec
 UPDATE code_mode_cell SET finished_at = clock_timestamp(), last_event_seq = $3
 WHERE session_id = $1 AND cell_id = $2;
+
+-- name: CodeModeQueueSnapshot :one
+SELECT count(*) AS pending_cells,
+    coalesce(extract(epoch FROM (statement_timestamp() - min(created_at))), 0)::double precision AS oldest_seconds
+FROM code_mode_cell WHERE claimed_at IS NULL AND finished_at IS NULL;

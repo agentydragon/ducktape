@@ -43,10 +43,12 @@ go_library(
     deps = [
         ":config_go_proto",
         "//agentplane/net/listener",
+        "//agentplane/observability/otelsetup",
         "//agentplane/postgres",
         "//agentplane/protosettings",
         "//agentplane/sampler/internal/codestore",
         "//agentplane/sampler/internal/codesupervisor",
+        "@io_opentelemetry_go_otel//:otel",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//health",
         "@org_golang_google_grpc//health/grpc_health_v1",

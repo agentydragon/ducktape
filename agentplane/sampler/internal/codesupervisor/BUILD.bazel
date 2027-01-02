@@ -4,6 +4,7 @@ go_library(
     name = "codesupervisor",
     srcs = [
         "host.go",
+        "metrics.go",
         "output_batch.go",
         "process_launcher_linux.go",
         "retire.go",
@@ -21,6 +22,9 @@ go_library(
         "//agentplane/sampler/internal/codestore",
         "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_google_uuid//:uuid",
+        "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_metric//:metric",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",

@@ -78,6 +78,13 @@ def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
         "key": "uri",
         "name": "postgres-code-mode-supervisor",
     }
+    assert env["OTEL_SERVICE_NAME"]["value"] == central_sampler.SUPERVISOR_NAME
+    assert env["OTEL_METRICS_EXPORTER"]["value"] == "otlp"
+    assert env["OTEL_EXPORTER_OTLP_ENDPOINT"]["value"] == next(
+        entry["value"]
+        for entry in containers[central_sampler.NAME]["env"]
+        if entry["name"] == "OTEL_EXPORTER_OTLP_ENDPOINT"
+    )
     assert "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL" not in env
     assert all(
         entry["name"] != "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"

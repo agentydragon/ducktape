@@ -39,6 +39,7 @@ from cluster.cdk8s.agentplane import (
     environment_service,
     history_service,
     llm_ingress,
+    telemetry,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -226,7 +227,16 @@ class CentralSampler(Construct):
                 name=central_sampler.SUPERVISOR_NAME,
                 image=_SUPERVISOR_IMAGE,
                 env_variables={
-                    _SUPERVISOR_DATABASE_URL_ENV: supervisor_database.env_value(self, "supervisor-database-url")
+                    _SUPERVISOR_DATABASE_URL_ENV: supervisor_database.env_value(self, "supervisor-database-url"),
+                    **{
+                        name: EnvValue.from_value(value)
+                        for name, value in {
+                            **telemetry.service_environment(namespace, central_sampler.SUPERVISOR_NAME),
+                            **telemetry.metrics_environment(),
+                            "OTEL_TRACES_EXPORTER": "none",
+                            "OTEL_METRIC_EXPORT_INTERVAL": "10000",
+                        }.items()
+                    },
                 },
                 # NOT_SERVING during drain removes readiness without restarting the supervisor.
                 readiness=grpc_probe(

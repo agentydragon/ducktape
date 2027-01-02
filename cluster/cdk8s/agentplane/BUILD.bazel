@@ -234,6 +234,7 @@ py_library(
         ":platform_instructions",
         ":service_database",
         ":service_workload",
+        ":telemetry",
         ":workload_tls",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
