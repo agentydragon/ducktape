@@ -88,6 +88,11 @@ def _parse_args(arguments: list[str] | None) -> argparse.Namespace:
         type=Path,
         help="YAML mapping of shared session-backup credentials; values are passed only to the Restic child process",
     )
+    parser.add_argument(
+        "--dedicated-restic-cache-volume",
+        action="store_true",
+        help="RESTIC_CACHE_DIR has a volume to itself; empty it when that volume is nearly full",
+    )
     return parser.parse_args(arguments)
 
 
@@ -121,6 +126,7 @@ def main(arguments: list[str] | None = None) -> None:
                 environment=_restic_environment(
                     machine_id=args.machine_id, credentials_file=args.credentials_file, environment=os.environ
                 ),
+                dedicated_cache_volume=args.dedicated_restic_cache_volume,
             ),
             roots=roots,
         )

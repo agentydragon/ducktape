@@ -27,7 +27,15 @@ from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPostgresql
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
 from ai_session_archive.web_settings import WebSettings
-from cluster.cdk8s import cilium, disruption_budget, node_scheduling, pod_policy, probes, public_web_pki
+from cluster.cdk8s import (
+    cilium,
+    disruption_budget,
+    node_scheduling,
+    piraeus_storage,
+    pod_policy,
+    probes,
+    public_web_pki,
+)
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import (
@@ -44,6 +52,7 @@ from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPo
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.session_backup import app as session_backup_app
+from cluster.cdk8s.volume_claim import volume_claim
 from util.settings_contract import env_name
 
 NAME = "ai-session-archive"
@@ -64,6 +73,9 @@ CREDENTIALS = SecretGeneratorArgs(
 )
 _WEB = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8080))
 IMPORTER = Pods.for_app(namespace=NAMESPACE, name=f"{NAME}-importer")
+# A subdirectory, because the volume's root also holds ext4's root-owned lost+found.
+_RESTIC_CACHE_MOUNT = PurePosixPath("/var/cache/restic")
+_RESTIC_CACHE_DIR = _RESTIC_CACHE_MOUNT / "cache"
 _CLAUDE_ROOT = "/.claude"
 _CODEX_ROOT = "/.codex"
 _SOURCE_HOSTS = (
@@ -198,6 +210,20 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
             items=[k8s.KeyToPath(key=_CREDENTIALS_PATH.name, path=_CREDENTIALS_PATH.name)],
         ),
     )
+    # One claim per host: ReadWriteOnce, and a long import of one host must not block the others.
+    cache_claim = volume_claim(
+        chart,
+        f"restic-cache-{host}-claim",
+        name=f"{NAME}-restic-cache-{host}",
+        namespace=NAMESPACE,
+        # Attaches over the network from any OVH node, so the job stays free to run on any of them.
+        storage_class=piraeus_storage.SSD_REPLICATED,
+        size="5Gi",
+        annotations={"description": f"Rebuildable Restic cache for the {host} session import."},
+    )
+    cache_volume = k8s.Volume(
+        name="restic-cache", persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=cache_claim.name)
+    )
     job = k8s.KubeCronJob(
         chart,
         f"import-{host}-cronjob",
@@ -232,6 +258,8 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
                                 run_as_user=_UID,
                                 run_as_group=_UID,
                                 fs_group=_UID,
+                                # The cache holds thousands of small files; don't walk them on every mount.
+                                fs_group_change_policy="OnRootMismatch",
                                 seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault"),
                             ),
                             init_containers=[_migration_container()],
@@ -251,6 +279,7 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
                                         _CODEX_ROOT,
                                         "--credentials-file",
                                         str(_CREDENTIALS_PATH),
+                                        "--dedicated-restic-cache-volume",
                                     ],
                                     env=[
                                         DATABASE.app_secret.key("uri").env_var("DATABASE_URL"),
@@ -258,7 +287,7 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
                                             name="RESTIC_REPOSITORY",
                                             value=f"rest:{session_backup_app.SERVER.url}/{host}",
                                         ),
-                                        k8s.EnvVar(name="RESTIC_CACHE_DIR", value="/tmp/restic-cache"),
+                                        k8s.EnvVar(name="RESTIC_CACHE_DIR", value=str(_RESTIC_CACHE_DIR)),
                                     ],
                                     resources=container_resources(
                                         cpu="250m", memory="512Mi", cpu_limit="2", memory_limit="2Gi"
@@ -268,13 +297,14 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
                                             name=credentials_volume.name,
                                             mount_path=str(_CREDENTIALS_PATH.parent),
                                             read_only=True,
-                                        )
+                                        ),
+                                        k8s.VolumeMount(name=cache_volume.name, mount_path=str(_RESTIC_CACHE_MOUNT)),
                                     ],
                                     # The Aspect launcher materializes its runtime venv under runfiles at startup.
                                     security_context=k8s.SecurityContext(read_only_root_filesystem=False),
                                 )
                             ],
-                            volumes=[credentials_volume],
+                            volumes=[credentials_volume, cache_volume],
                         ),
                     ),
                 )
