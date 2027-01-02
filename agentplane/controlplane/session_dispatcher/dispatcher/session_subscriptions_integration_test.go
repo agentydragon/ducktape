@@ -30,7 +30,9 @@ import (
 func sessionSubscriptionRequest(inbox, target string) *notificationspb.CreateSubscriptionRequest {
 	return &notificationspb.CreateSubscriptionRequest{
 		SessionId: inbox, IdempotencyKey: "watch",
-		Source: &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{SessionId: target}}},
+		Source: &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{
+			SessionId: target, Events: []notificationspb.SessionEventName{notificationspb.SessionEventName_SESSION_EVENT_NAME_STATUS_CHANGED},
+		}}},
 	}
 }
 
@@ -281,6 +283,10 @@ func TestSessionSubscriptionInterests(t *testing.T) {
 	client := peers.sameNamedIdentity
 	req := sessionSubscriptionRequest(inbox, target)
 	source := req.GetSource().GetSession()
+	source.Events = nil
+	if _, err := client.CreateSubscription(ctx, req); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("omitted events: %v", err)
+	}
 	for _, invalid := range []notificationspb.SessionEventName{0, 1000} {
 		source.Events = []notificationspb.SessionEventName{invalid}
 		if _, err := client.CreateSubscription(ctx, req); status.Code(err) != codes.InvalidArgument {

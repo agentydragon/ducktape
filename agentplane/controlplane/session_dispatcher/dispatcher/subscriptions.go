@@ -145,6 +145,9 @@ func (s *Service) createSubscription(ctx context.Context, r *notificationspb.Cre
 	case "actions":
 		principal = peertls.ActionsURI
 	case "sessions":
+		if len(r.GetSource().GetSession().GetEvents()) == 0 {
+			return nil, status.Error(codes.InvalidArgument, "Session subscriptions require at least one event")
+		}
 		principal = peertls.SessionsURI
 		identity, ok := owner.(store.IdentityCaller)
 		if !ok {
