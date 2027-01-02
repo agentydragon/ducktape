@@ -759,6 +759,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/frontend/actions:policy_expiry",
+        "//agentplane/frontend/actions:policy_reads",
         "//agentplane/frontend/actions:rpc",
         "//agentplane/frontend/policy:metadata",
         "//agentplane/frontend/policy:rule_renderer",

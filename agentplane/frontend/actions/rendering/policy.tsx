@@ -14,7 +14,16 @@ import type { MethodInput, UnaryMethod } from "../rpc";
 import { formatPolicyExpiry } from "../schemas/policy_expiry";
 import { defineMessagePreview, type PreviewProps } from "./entry";
 import type { ActionPresentation } from "./presentation";
-import { rpcCall, rpcPresentationGroup, type RpcView } from "./session_action_presentation";
+import { rpcCall, rpcPresentationGroup, rpcRead, type RpcView } from "./session_action_presentation";
+import {
+  getEgressCredentialRead,
+  getIdentityRead,
+  getPolicyBindingRead,
+  getPolicySetRead,
+  listPolicyBindingsRead,
+  listPolicySetNamesRead,
+  resolvePolicySetReferencesRead,
+} from "../reads/policy";
 
 const { grantIdentityPolicyBinding: grant, revokeIdentityPolicyBinding: revoke } = PolicyService.method;
 
@@ -231,6 +240,97 @@ function policyCall<M extends UnaryMethod>(method: M, summary: RpcView<M>["args"
 export const policyPresentationGroup: [string, ReadonlyMap<string, ActionPresentation>] = rpcPresentationGroup(
   PolicyService,
   [
+    rpcRead(listPolicySetNamesRead, {
+      label: "List PolicySets",
+      result: ({ result }) => <Text size="sm">{result.names.join(", ") || "No PolicySets returned."}</Text>,
+    }),
+    rpcRead(getPolicySetRead, {
+      label: "Read PolicySet",
+      args: ({ args }) => <Text size="sm">{args.name}</Text>,
+      result: ({ result }) =>
+        result.policySet?.identity ? (
+          <ReviewedSet name={result.policySet.identity.name} set={result.policySet} />
+        ) : (
+          <Text size="sm">No PolicySet returned.</Text>
+        ),
+    }),
+    rpcRead(resolvePolicySetReferencesRead, {
+      label: "Find PolicySet UIDs",
+      args: ({ args }) => (
+        <Text size="sm" lineClamp={2}>
+          {args.names.join(", ")}
+        </Text>
+      ),
+      result: ({ result }) => (
+        <Stack gap={4}>
+          {result.policySetIdentities.map(({ uid, name }, index) => (
+            <Text size="sm" key={index}>
+              {name} · {uid}
+            </Text>
+          ))}
+        </Stack>
+      ),
+    }),
+    rpcRead(getPolicyBindingRead, {
+      label: "Read PolicyBinding",
+      args: ({ args }) => <Text size="sm">{args.name}</Text>,
+      result: ({ result }) => {
+        const binding = result.binding;
+        if (!binding) return <Text size="sm">No PolicyBinding returned.</Text>;
+        const uid = bindingSubjectIdentityUid(binding);
+        return (
+          <Text size="sm">
+            {binding.identity?.name}
+            {uid && (
+              <>
+                {" "}
+                for <IdentityLink uid={uid} />
+              </>
+            )}
+          </Text>
+        );
+      },
+    }),
+    rpcRead(listPolicyBindingsRead, {
+      label: "List PolicyBindings",
+      args: ({ args }) => (
+        <Text size="sm">
+          Unexpired bindings for <IdentityLink uid={args.identityUid} />.
+        </Text>
+      ),
+      result: ({ result }) => (
+        <Stack gap={4}>
+          {result.bindings.map((binding) => (
+            <Text key={binding.identity?.uid} size="sm">
+              {binding.identity?.name}
+            </Text>
+          ))}
+          {result.bindings.length === 0 && <Text size="sm">No PolicyBindings returned.</Text>}
+          {result.nextAfterName && (
+            <Text size="sm" c="dimmed">
+              More bindings available.
+            </Text>
+          )}
+        </Stack>
+      ),
+    }),
+    rpcRead(getEgressCredentialRead, {
+      label: "Read egress credential definition",
+      args: ({ args }) => <Text size="sm">{args.name}, without its secret value.</Text>,
+      result: ({ result }) => <Text size="sm">{result.record?.identity?.name ?? "No definition returned."}</Text>,
+    }),
+    rpcRead(getIdentityRead, {
+      label: "Read Identity",
+      args: ({ args }) => (args.uid ? <IdentityLink uid={args.uid} size="sm" /> : <Text size="sm">{args.name}</Text>),
+      result: ({ result }) => {
+        const identity = result.identity?.identity;
+        return identity ? (
+          <IdentityLink uid={identity.uid} recordedName={identity.name} size="sm" />
+        ) : (
+          <Text size="sm">No Identity returned.</Text>
+        );
+      },
+    }),
     policyCall(grant, GrantSummary, {
       label: "Grant permissions",
       args: GrantReview,

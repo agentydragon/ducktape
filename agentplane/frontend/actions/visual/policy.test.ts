@@ -9,8 +9,68 @@ import {
 } from "./policy_fixtures";
 
 const { grantIdentityPolicyBinding, revokeIdentityPolicyBinding } = PolicyService.method;
+const methods = PolicyService.method;
 
 presentations("policy", [
+  rpcExample(methods.listPolicySetNames, {
+    copy: { title: "Find the release review policy", description: "Read the names of available PolicySets." },
+    scopedRead: true,
+    arguments: {},
+    result: { names: [policySetIdentity.name] },
+    resultText: policySetIdentity.name,
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getPolicySet, {
+    copy: { title: "Check the release review grants", description: "Read the named PolicySet." },
+    scopedRead: true,
+    arguments: { name: policySetIdentity.name },
+    result: { policySet: { identity: policySetIdentity, spec: { grants: [] } } },
+    resultText: policySetIdentity.name,
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.resolvePolicySetReferences, {
+    copy: { title: "Find the release review policy UID", description: "Resolve this PolicySet name." },
+    scopedRead: true,
+    arguments: { names: [policySetIdentity.name] },
+    result: { policySetIdentities: [policySetIdentity] },
+    resultText: policySetIdentity.uid,
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getPolicyBinding, {
+    copy: { title: "Check the release worker binding", description: "Read the named PolicyBinding." },
+    scopedRead: true,
+    arguments: { name: policyBindingIdentity.name },
+    result: { binding: policyBinding },
+    resultText: policyBindingIdentity.name,
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.listPolicyBindings, {
+    copy: { title: "Find current release review bindings", description: "Read unexpired bindings for the worker." },
+    scopedRead: true,
+    arguments: { identityUid: policyIdentity.identityUid, pageSize: 12 },
+    result: { bindings: [policyBinding] },
+    resultText: policyBindingIdentity.name,
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getEgressCredential, {
+    copy: {
+      title: "Check the test egress definition",
+      description: "Read the definition without resolving its value.",
+    },
+    scopedRead: true,
+    arguments: { name: "test-credential" },
+    result: { record: { identity: { name: "test-credential", uid: "test-credential-uid" } } },
+    resultText: "test-credential",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getIdentity, {
+    copy: { title: "Find the release worker Identity", description: "Read the named Identity." },
+    scopedRead: true,
+    arguments: { name: policyIdentity.identityName },
+    result: { identity: { identity: { uid: policyIdentity.identityUid, name: policyIdentity.identityName } } },
+    resultText: policyIdentity.identityName,
+    compactCardExpands: false,
+  }),
   rpcExample(grantIdentityPolicyBinding, {
     arguments: { ...policyIdentity, policySets: [policySetIdentity.name], expiresAt: policyExpiry },
     result: {

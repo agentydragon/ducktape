@@ -11,10 +11,12 @@ import { historyWaitActionGroup } from "../reads/history_wait";
 import { historyEntry, historyReadDecision } from "./history";
 import { historyWaitReadDecision } from "./history_wait";
 import { sessionEntry, sessionReadDecision } from "./sessions";
+import { policyEntry, policyReadDecision } from "./policy";
 import type { ActionReadDecision } from "./types";
 
 const readDecisions: ReadonlyMap<string, (name: string, input: unknown) => ActionReadDecision> = new Map([
   environmentEntry(environmentReadDecision),
+  policyEntry(policyReadDecision),
   sessionEntry(sessionReadDecision),
   historyEntry(historyReadDecision),
   [historyWaitActionGroup, historyWaitReadDecision],
