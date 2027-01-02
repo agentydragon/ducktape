@@ -117,9 +117,12 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if bound.GetName() == "" || bound.GetUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the Environment's bound Identity incarnation is unavailable")
 	}
-	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.sessionPresets, environment, overrides.setupWasSet, overrides.setupScript)
+	defaults, setupScript, options, err := sessionDefaults(h.environmentPresets, h.sessionPresets, environment, overrides.setupWasSet, overrides.setupScript)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	if request.GetOptions() != nil {
+		options = request.GetOptions()
 	}
 	spec := overrides.apply(defaults)
 	if setupScript != nil && utf8.RuneCountInString(*setupScript) > MaxSetupScriptCharacters {
@@ -135,7 +138,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	}
 	opening := &dispatcherpb.CreateSessionRequest{
 		SessionId: id.String(), Spec: spec, SetupScript: setupScript,
-		IdentityUid: new(bound.GetUid()),
+		IdentityUid: new(bound.GetUid()), Options: options,
 	}
 	dispatchCtx, dispatchSpan := observability.Start(ctx, "agentplane.dispatcher.create_session")
 	response, err := h.dispatcher.CreateSession(dispatchCtx, opening)
@@ -181,30 +184,32 @@ func sessionUpstreamRPCError(code codes.Code, message string, cause error, opera
 	}
 }
 
-func sessionDefaults(environmentPresets map[string]*publicconfig.EnvironmentPreset, sessionPresets map[string]*publicconfig.SessionPreset, environment *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, error) {
+func sessionDefaults(environmentPresets map[string]*publicconfig.EnvironmentPreset, sessionPresets map[string]*publicconfig.SessionPreset, environment *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, *dispatcherpb.SessionOptions, error) {
 	defaults := &sessionpb.SessionSpec{}
 	var setupScript *string
+	var options *dispatcherpb.SessionOptions
 	if presetName := environment.GetConfiguration().GetPreset(); presetName != "" {
 		preset, ok := environmentPresets[presetName]
 		if !ok {
-			return nil, nil, errors.New("Environment names preset " + quote(presetName) + ", but it is not in the app's preset catalog")
+			return nil, nil, nil, errors.New("Environment names preset " + quote(presetName) + ", but it is not in the app's preset catalog")
 		}
 		sessionPreset, ok := sessionPresets[preset.GetSessionPreset()]
 		if !ok {
-			return nil, nil, errors.New("Environment preset " + quote(presetName) + " names an unknown SessionPreset")
+			return nil, nil, nil, errors.New("Environment preset " + quote(presetName) + " names an unknown SessionPreset")
 		}
 		defaults.Placement = sessionplacement.ForHarness(sessionPreset.GetHarness(), environment.GetUid())
 		defaults.Model = sessionPreset.GetModel()
 		defaults.Cwd = sessionPreset.GetCwd()
 		defaults.ReasoningEffort = sessionPreset.GetReasoningEffort()
 		defaults.Instructions = sessionPreset.GetInstructions()
+		options = sessionPreset.GetOptions()
 		script := sessionPreset.GetSetupScript()
 		setupScript = &script
 	}
 	if setupWasSet {
 		setupScript = requestedSetup
 	}
-	return defaults, setupScript, nil
+	return defaults, setupScript, options, nil
 }
 
 func replaceSessionID(value, sessionID string) string {

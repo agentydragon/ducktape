@@ -7,6 +7,33 @@ vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.dispatcher.mountApp(route));
 
+visual("test_session_options", "both", async (page, capture) => {
+  const id = await page.evaluate(() => {
+    const id = window.dispatcher.IDLE_SESSION;
+    window.dispatcher.seedSession(id, "ACCEPTED", undefined, true);
+    return id;
+  });
+  await mount(page, `/sessions/${id}`);
+  const toggle = page.getByRole("button", { name: "Session options", exact: true });
+  const editor = page.getByRole("textbox", { name: "Options (protobuf JSON)" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText("none set", { exact: true })).toBeVisible();
+  await capture({ target: toggle, checkpoint: "collapsed" });
+  await toggle.click();
+  await expect(editor).toHaveValue("{}");
+  await expect(editor).toBeEditable();
+  await capture({ target: toggle.locator("../.."), checkpoint: "expanded" });
+  await editor.fill('{"unknownOption":true}');
+  await expect(editor).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText(/^Invalid Session options:/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save options" })).toBeDisabled();
+  await capture({ target: toggle.locator("../.."), checkpoint: "validation" });
+  await editor.fill("{ }");
+  await page.getByRole("button", { name: "Save options" }).click();
+  await expect.poll(() => page.evaluate(() => window.dispatcher.savedOptionsCount())).toBe(1);
+  await expect(editor).toHaveValue("{}");
+});
+
 visual("test_session_sidebar_context_menu", desktop, async (page, capture) => {
   const id = await page.evaluate(() => window.dispatcher.IDLE_SESSION);
   await mount(page, `/sessions/${id}`);

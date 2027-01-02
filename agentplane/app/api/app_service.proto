@@ -256,6 +256,8 @@ message CreateSessionRequest {
   // Expected Environment binding, confirmed against PolicyService before opening a Session.
   string identity_uid = 7;
   SessionOverrides overrides = 8;
+  // Absent inherits the SessionPreset; present replaces its options.
+  agentplane.runner_gateway.dispatcher.SessionOptions options = 9;
 }
 
 message SessionOverrides {

@@ -1,6 +1,9 @@
 import { EnvironmentStatusTrigger } from "./status_tooltip";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
-import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import {
+  SessionStatus_Materialization,
+  type SessionOptions,
+} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 import { NotificationStatus } from "../notifications/notification_status";
 import { Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text } from "@mantine/core";
@@ -130,8 +133,17 @@ export function EnvironmentPage({
   const checkChange = itemMutation("new-session", name, "check", `Check the new session in ${name}`);
   const creation = useMutation({
     ...createChange,
-    mutationFn: ({ spec, setupScript, authored }: { spec: SessionSpec; setupScript: string; authored: boolean }) =>
-      launchSession(spec, setupScript, authored),
+    mutationFn: ({
+      spec,
+      setupScript,
+      authored,
+      options,
+    }: {
+      spec: SessionSpec;
+      setupScript: string;
+      authored: boolean;
+      options: SessionOptions;
+    }) => launchSession(spec, setupScript, authored, options),
   });
   const check = useMutation({ ...checkChange, mutationFn: checkPendingCreate });
   const createProgress = useMutationProgress(createChange.mutationKey);
@@ -249,7 +261,12 @@ export function EnvironmentPage({
     if (projectedPendingSession) openProjectedPending(pendingSessionId);
   }, [pendingSessionId, projectedPendingSession]);
 
-  async function launchSession(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
+  async function launchSession(
+    spec: SessionSpec,
+    setupScript: string,
+    authored: boolean,
+    options: SessionOptions
+  ): Promise<void> {
     if (!environment || pendingCreate) return;
     if (!identityUid) {
       setError("This Environment has no Identity. Assign one before creating a session.");
@@ -280,7 +297,7 @@ export function EnvironmentPage({
     let createAccepted = false;
     try {
       const session = await withinSessionCreate(sessionId, () =>
-        createSession(environment, identityUid, sessionId, spec, setupScript)
+        createSession(environment, identityUid, sessionId, spec, setupScript, options)
       );
       if (!session.sessionId) throw new Error("Create returned without a Session ID");
       createAccepted = true;
@@ -626,11 +643,11 @@ export function EnvironmentPage({
                 creating={creatingSession}
                 offerAuthored={frontendConfig?.authoredThreads}
                 launch={launch}
-                onCreate={(spec, setupScript, authored) => {
+                onCreate={(spec, setupScript, authored, options) => {
                   // The cache counts a change the moment it starts, before the form re-renders as held: a second
                   // click in between must not create a second Session.
                   if (queryClient.isMutating({ mutationKey: ["new-session", name] }) > 0) return;
-                  creation.mutate({ spec, setupScript, authored });
+                  creation.mutate({ spec, setupScript, authored, options });
                 }}
                 onClose={() => setLaunching(false)}
                 onError={setError}

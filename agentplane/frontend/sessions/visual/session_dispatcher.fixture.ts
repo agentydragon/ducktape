@@ -15,16 +15,35 @@ import { publishStreams } from "../../testing/network";
 import { AppService } from "../../../app/api/app_service_pb";
 import { mountApp } from "../../testing/visual_app";
 
+import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { registerRoutes, rpcRoute } from "../../testing/fetch_mock";
+
+let savedOptions = 0;
+registerRoutes(
+  rpcRoute(SessionDispatcherService.method.updateSessionOptions, (request) => {
+    if (request.sessionId !== IDLE_SESSION || !request.options || request.updateMask?.paths.length !== 0) {
+      throw new Error("Expected empty Session options and an empty mask for the selected Session");
+    }
+    savedOptions++;
+    return { session: { sessionId: request.sessionId, options: request.options } };
+  })
+);
+function savedOptionsCount(): number {
+  return savedOptions;
+}
+
 const environmentUid = "0f9c1d2e-0000-4000-8000-00000000a1b2";
 const attached = { setup: "SETUP_STATE_SUCCEEDED", harness: { state: "STATE_ATTACHED" } };
 function seedSession(
   sessionId: string,
   materialization: "WAITING" | "FAILED" | "UNKNOWN" | "ACCEPTED",
-  reason?: string
+  reason?: string,
+  withOptions = false
 ): void {
   const closed = materialization === "ACCEPTED";
   addDispatcherSession({
     sessionId,
+    ...(withOptions ? { options: {} } : {}),
     createdAt: "2026-01-01T12:00:00Z",
     placement: reason
       ? { centralSamplerV1: { executorEnvironmentUid: environmentUid } }
@@ -61,6 +80,7 @@ declare global {
   interface Window {
     dispatcher: {
       seedSession: typeof seedSession;
+      savedOptionsCount: typeof savedOptionsCount;
       recoverHost: typeof recoverHost;
       renameHost: typeof renameHost;
       ARCHIVED_SESSION: typeof ARCHIVED_SESSION;
@@ -75,6 +95,7 @@ declare global {
 }
 window.dispatcher = {
   seedSession,
+  savedOptionsCount,
   recoverHost,
   renameHost,
   ARCHIVED_SESSION,

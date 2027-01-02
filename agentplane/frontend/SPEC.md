@@ -472,6 +472,14 @@ Environment's bound Identity name and UID. The
 Session menu's Session trace link remains filtered by Session ID. An Environment trace link is hidden
 when the descriptor does not include both Identity fields.
 
+### Session options
+
+The launch form and live Session page have a collapsed **Session options** disclosure. Its summary lists
+options away from their defaults, or `none set`. Launch starts from the SessionPreset and may replace
+its options. Both editors accept the typed message as protobuf JSON and show errors beside the editor.
+The Session page saves only the changed paths through the App's plain Dispatcher proxy, and disables
+editing until the Session watch is current.
+
 ## Session names
 
 An operator can set, rename, or clear a Session name from the Session view. An unnamed Session displays

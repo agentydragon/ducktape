@@ -471,6 +471,7 @@ ts_library(
         ":session_delivery",
         ":session_favicon",
         ":session_menu",
+        ":session_options",
         ":session_status",
         ":session_status_indicator",
         ":session_title",
@@ -999,18 +1000,38 @@ agentplane_vitest_test(
 )
 
 ts_library(
+    name = "session_options",
+    srcs = ["session_options.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:session_dispatcher_client",
+        "//util/frontend:disclosure",
+    ],
+)
+
+ts_library(
     name = "new_session_form",
     srcs = ["new_session_form.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":environment_identity",
         ":model_catalog",
+        ":session_options",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app:public_config_pb",
         "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/app_config:client",
         "//agentplane/frontend/environments:client",
         "//agentplane/frontend/transport:client",

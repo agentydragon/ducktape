@@ -41,7 +41,7 @@ func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 		},
 	}
 	environment := &environmentpb.EnvironmentDescriptor{Name: "environment", Uid: "environment-uid", Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")}}
-	defaults, setup, err := sessionDefaults(environmentPresets, sessionPresets, environment, false, nil)
+	defaults, setup, _, err := sessionDefaults(environmentPresets, sessionPresets, environment, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,15 +60,15 @@ func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 	if merged.GetModel() != "" || merged.GetInstructions() != "request" || merged.GetCwd() != "/state/workspaces/b351b316-fdc4-4f50-a642-758992ae3323" {
 		t.Fatalf("request did not overlay defaults: %v", merged)
 	}
-	if _, setup, err = sessionDefaults(environmentPresets, sessionPresets, environment, true, nil); err != nil || setup != nil {
+	if _, setup, _, err = sessionDefaults(environmentPresets, sessionPresets, environment, true, nil); err != nil || setup != nil {
 		t.Fatalf("explicit null setup_script should clear preset value; setup=%v err=%v", setup, err)
 	}
 	requested := "alternate"
-	if _, setup, err = sessionDefaults(environmentPresets, sessionPresets, environment, true, &requested); err != nil || setup == nil || *setup != requested {
+	if _, setup, _, err = sessionDefaults(environmentPresets, sessionPresets, environment, true, &requested); err != nil || setup == nil || *setup != requested {
 		t.Fatalf("explicit setup_script should replace preset value; setup=%v err=%v", setup, err)
 	}
 	missingPreset := &environmentpb.EnvironmentDescriptor{Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("missing")}}
-	if _, _, err = sessionDefaults(environmentPresets, sessionPresets, missingPreset, false, nil); err == nil {
+	if _, _, _, err = sessionDefaults(environmentPresets, sessionPresets, missingPreset, false, nil); err == nil {
 		t.Fatal("unknown Environment preset was accepted")
 	}
 }
@@ -111,7 +111,7 @@ func TestCentralSamplerPresetUsesEnvironmentUIDAsExecutor(t *testing.T) {
 		Name: "environment", Uid: "current-uid",
 		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
 	}
-	defaults, _, err := sessionDefaults(
+	defaults, _, _, err := sessionDefaults(
 		map[string]*publicconfig.EnvironmentPreset{"work": {SessionPreset: proto.String("central")}},
 		map[string]*publicconfig.SessionPreset{"central": {Harness: sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.Enum()}},
 		environment, false, nil,
