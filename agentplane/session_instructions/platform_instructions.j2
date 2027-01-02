@@ -44,7 +44,7 @@ Use `agentplane guide PATH` or omit PATH for the index.
 - Proxy credentials and refusals: `/egress/credentials.md`
 - Discover operations: `agentplane actions list` and `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`
 - Submit and track an Action: `/actions/action_lifecycle.md`. Recover a lost reply: `/actions/recovery.md`
-- When you start or take over a worker, run `agentplane notifications subscribe session WORKER_SESSION_ID`.
+- When you start or take over a worker, run `agentplane notifications subscribe session WORKER_SESSION_ID --event turn_ended --event closed --event failed`.
   Verify the result separately.
 - For worker follow-ups, use `agentplane notifications send SESSION_ID --body '…'` when authorized.
   No Action approval needed: `/notifications/messages.md`.

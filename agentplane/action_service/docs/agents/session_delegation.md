@@ -41,7 +41,7 @@ From a workload Session, subscribe as soon as you create or take over a worker. 
 worker's Session ID so status changes arrive in your own inbox:
 
 ```bash
-agentplane notifications subscribe session WORKER_SESSION_ID
+agentplane notifications subscribe session WORKER_SESSION_ID --event turn_ended --event closed --event failed
 agentplane notifications subscription SUBSCRIPTION_ID
 ```
 

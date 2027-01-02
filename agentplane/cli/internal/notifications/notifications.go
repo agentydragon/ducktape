@@ -29,8 +29,9 @@ another Session's inbox. Inbox reads are non-destructive; acknowledgement advanc
 No command here reports an Action outcome; cancel removes a subscription and never cancels an Action.`
 
 const (
-	githubEventPrefix = "GITHUB_EVENT_NAME_"
-	failureKindPrefix = "SOURCE_FAILURE_KIND_"
+	githubEventPrefix  = "GITHUB_EVENT_NAME_"
+	sessionEventPrefix = "SESSION_EVENT_NAME_"
+	failureKindPrefix  = "SOURCE_FAILURE_KIND_"
 )
 
 var notificationJSONOptions = protojson.MarshalOptions{EmitUnpopulated: true}
@@ -258,21 +259,42 @@ func (a *commands) createGitHubSubscription(ctx context.Context, svc dispatcherp
 func (a *commands) subscribeSessionCommand() *cobra.Command {
 	var key, recipient string
 	var lifetime optionalInt
+	var events []string
+	var interests []notificationspb.SessionEventName
 	command := &cobra.Command{
-		Use:   "session SESSION_ID [--session INBOX_SESSION_ID] [--key KEY] [--lifetime-days N]",
-		Short: "Follow another Session's current status in your inbox",
-		Long: `Receive an initial Session snapshot and coalesced status changes, including active turn,
-setup, failures and admission. Short turns may be missed. Requires read access to the watched
-Session and ownership of a different receiving Session. No History or conversation content is sent.`,
-		Args: cobra.ExactArgs(1),
+		Use:   "session SESSION_ID --event EVENT [--event EVENT]... [--session INBOX_SESSION_ID] [--key KEY] [--lifetime-days N]",
+		Short: "Follow selected events on another Session in your inbox",
+		Long: `Select turn_started, turn_ended, closed, failed or status_changed. Status_changed includes
+the initial snapshot. Observations may coalesce, so short turns may be missed. Requires read
+access to the watched Session and ownership of a different receiving Session.`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
+				return err
+			}
+			if len(events) == 0 {
+				return invocation.UsageFailure("at least one --event is required")
+			}
+			interests = nil
+			for _, name := range events {
+				event := notificationspb.SessionEventName(notificationspb.SessionEventName_value[sessionEventPrefix+strings.ToUpper(name)])
+				if name != strings.ToLower(name) || event == notificationspb.SessionEventName_SESSION_EVENT_NAME_UNSPECIFIED {
+					return invocation.UsageFailure("unknown Session event %q: choose turn_started, turn_ended, closed, failed or status_changed", name)
+				}
+				interests = append(interests, event)
+			}
+			return nil
+		},
 		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			if key == "" {
 				key = "session:" + args[0]
 			}
-			source := &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{SessionId: args[0]}}}
+			source := &notificationspb.Source{Provider: &notificationspb.Source_Session{
+				Session: &notificationspb.SessionSource{SessionId: args[0], Events: interests},
+			}}
 			return a.createSubscription(ctx, svc, source, key, recipient, lifetime)
 		}),
 	}
+	command.Flags().StringArrayVar(&events, "event", nil, "Session event to follow (required, repeatable)")
 	command.Flags().Var(&lifetime, "lifetime-days", "subscription lifetime in days (service default 7)")
 	command.Flags().StringVar(&key, "key", "", "idempotency key (default session:SESSION_ID)")
 	command.Flags().StringVar(&recipient, "session", "", "receiving Session ID (default AGENTPLANE_SESSION_ID)")

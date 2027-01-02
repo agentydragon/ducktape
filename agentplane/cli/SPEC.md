@@ -46,7 +46,7 @@ group, so another service joins as one more group under them.
 | `session-dispatcher create SESSION_UUID [--environment NAME \| --environment-uid ENVIRONMENT_UID] --spec JSON\|@FILE\|- --identity-uid IDENTITY_UID [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcherService.CreateSession` and optional Environment discovery |
 | `environments get {NAME \| --uid UID}`                                                                                                                                                                                | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`               |
 | `environments resume UID --resume-token TOKEN`                                                                                                                                                                        | `EnvironmentService.ResumeEnvironment`                                      |
-| `notifications subscribe session SESSION_ID [--lifetime-days N] [--key KEY] [--session INBOX_SESSION_ID]`                                                                                                             | `SessionDispatcherService.CreateSubscription`                               |
+| `notifications subscribe session SESSION_ID --event EVENT [--event EVENT]... [--lifetime-days N] [--key KEY] [--session INBOX_SESSION_ID]`                                                                            | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe github pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                          | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                        | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe github commit OWNER/REPO SHA [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                                  | `SessionDispatcherService.CreateSubscription`                               |
@@ -346,7 +346,9 @@ that selected group.
 
 `notifications subscribe session` follows one exact Session. The positional ID is the target.
 `--session` chooses the receiving inbox and defaults to `AGENTPLANE_SESSION_ID`. The key defaults
-to `session:SESSION_ID`. See [Session status subscriptions](../controlplane/session_dispatcher/README.md#session-status-subscriptions)
+to `session:SESSION_ID`. Pass one or more `--event` flags: `turn_started`, `turn_ended`, `closed`,
+`failed` or `status_changed`. Order and repeats do not change a subscription. Use a different key
+to follow the same Session with different interests. See [Session status subscriptions](../controlplane/session_dispatcher/README.md#session-status-subscriptions)
 for permissions and the coalesced snapshot contract.
 
 The GitHub `pr` command keeps the service defaults when no interest flag is given. `--feedback`,

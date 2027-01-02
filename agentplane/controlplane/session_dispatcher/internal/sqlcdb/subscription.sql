@@ -75,8 +75,8 @@ WHERE w.provider = 'sessions' AND w.provider_spiffe_id = sqlc.arg(principal)
 ORDER BY w.subscription_id LIMIT sqlc.arg(row_limit);
 
 -- name: LockSessionSubscription :one
-SELECT w.accepted, p.watched_session_id, p.observed_version, p.observed_status,
-       recipient.execution_identity_uid
+SELECT w.accepted, w.source_spec, p.watched_session_id, p.observed_version, p.observed_status,
+       p.last_observed_turn_id, recipient.execution_identity_uid
 FROM session_subscription p JOIN mailbox_subscription w USING (subscription_id)
 JOIN session_record recipient ON recipient.session_id = w.session_id
 WHERE w.provider = 'sessions' AND w.provider_spiffe_id = sqlc.arg(principal)
@@ -85,4 +85,7 @@ WHERE w.provider = 'sessions' AND w.provider_spiffe_id = sqlc.arg(principal)
 FOR UPDATE OF w, p;
 
 -- name: ObserveSessionSubscription :exec
-UPDATE session_subscription SET observed_version = $2, observed_status = $3 WHERE subscription_id = $1;
+UPDATE session_subscription
+SET observed_version = sqlc.arg(observed_version), observed_status = sqlc.arg(observed_status),
+    last_observed_turn_id = sqlc.narg(last_observed_turn_id)
+WHERE subscription_id = sqlc.arg(subscription_id);

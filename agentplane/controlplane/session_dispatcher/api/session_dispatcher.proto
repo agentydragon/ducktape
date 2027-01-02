@@ -691,6 +691,12 @@ message Session {
   SessionOptions options = 19;
 }
 
+// Protobuf JSON payload for a Session watch's matching observation.
+message SessionSubscriptionSnapshot {
+  Session session = 1;
+  repeated agentplane.notification_service.SessionEventName events = 2;
+}
+
 message SessionHandoff {
   enum Phase {
     PHASE_UNSPECIFIED = 0;

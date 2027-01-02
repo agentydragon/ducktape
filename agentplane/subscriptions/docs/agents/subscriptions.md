@@ -39,23 +39,38 @@ To cancel, call `sessions__CancelSubscription` with top-level `session_id` and
 
 ## Follow another Session
 
-Run `agentplane notifications subscribe session WATCHED_SESSION_ID` to receive status in the
-current Session's inbox. Use `--session INBOX_SESSION_ID` to choose another inbox you own.
+For a worker, follow completed turns, closure and failures in your current Session's inbox:
+
+```bash
+agentplane notifications subscribe session WATCHED_SESSION_ID --event turn_ended --event closed --event failed
+```
+
+Declare at least one interest. Repeat `--event` to select more:
+
+- `turn_started`: a new active turn is observed.
+- `turn_ended`: a previously active turn is gone from observed activity.
+- `closed`: the Session closes or is archived.
+- `failed`: a new materialization or setup failure, Central Sampler block, native harness launch
+  failure or unexpected exit, or deletion of a required Environment.
+- `status_changed`: the initial snapshot and every meaningful status change. This can be noisy.
+
+Use `--session INBOX_SESSION_ID` to choose another inbox you own.
 The two Session IDs must differ. You can follow a Session with your Identity UID automatically.
 For another Identity, you need `session_access.read` on that Identity. A read grant never lets
 you manage its inbox.
 
 Keep the subscription ID for renewal or cancellation. The default key is `session:WATCHED_SESSION_ID`.
-Retry the same command after an uncertain response. Pass a fresh `--key` after cancellation.
+Retry the same command after an uncertain response. Pass a fresh `--key` for different interests
+or after cancellation.
 The default lifetime is seven days. Use `--lifetime-days N` for one to thirty days.
 
-The `sessions` provider appends the subscription decision and an initial Session snapshot together.
-Later snapshots report current status, including setup, failure, admission, and the active turn ID.
-The payload is the same Session protobuf JSON as a Dispatcher read. It excludes History, conversation
-content and setup scripts. Closely spaced changes can coalesce. A short turn may begin and end between
-observations. An empty active turn ID alone cannot establish success, especially if activity is unknown.
-Check the current Session before acting. A revoked read grant stops new snapshots. Earlier inbox
-entries remain readable.
+The provider records a subscription decision once. After that, it appends a snapshot only when
+one of your interests matches. A new payload contains `events` (matching enum names) and `session`
+(the same protobuf JSON record as a Dispatcher read). Earlier entries may contain the bare Session.
+These snapshots exclude History, conversation content and setup scripts. The first observation can
+report an already closed or failed Session. Turn events skip gaps in activity observations. Closely
+spaced changes can coalesce, including whole turns. A turn ending alone does not establish success. Check the
+current Session before acting. Revoking read access stops new snapshots; past entries remain.
 
 ## Follow an Action
 

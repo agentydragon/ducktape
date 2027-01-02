@@ -594,15 +594,32 @@ func TestSubscribeSession(t *testing.T) {
 		SubscriptionId: subscriptionID, Source: &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{SessionId: watched}}},
 	}}
 	env := notificationsEnv(serveNotifications(t, server))
+	for _, bad := range []struct {
+		flags []string
+		want  string
+	}{
+		{nil, "at least one --event is required"},
+		{[]string{"--event", "TURN_ENDED"}, "unknown Session event"},
+	} {
+		code, _, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched}, bad.flags...)...)
+		if code != 2 || !strings.Contains(stderr, bad.want) {
+			t.Fatalf("flags %v: exit %d: %s", bad.flags, code, stderr)
+		}
+	}
 	for _, extra := range [][]string{nil, {"--key", "follow", "--session", "recipient", "--lifetime-days", "3"}} {
-		code, out, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched}, extra...)...)
+		code, out, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched, "--event", "turn_ended", "--event", "failed"}, extra...)...)
 		if code != 0 || !strings.Contains(out, "session "+watched) {
 			t.Fatalf("exit %d: %s %s", code, out, stderr)
 		}
 	}
 	calls := received[*notificationspb.CreateSubscriptionRequest](&server.unaryLog)
+	wantEvents := []notificationspb.SessionEventName{
+		notificationspb.SessionEventName_SESSION_EVENT_NAME_TURN_ENDED,
+		notificationspb.SessionEventName_SESSION_EVENT_NAME_FAILED,
+	}
 	if len(calls) != 2 || calls[0].SessionId != "test-session" || calls[0].IdempotencyKey != "session:"+watched ||
-		!proto.Equal(calls[0].Source, server.subscription.Source) || calls[0].LifetimeDays != nil ||
+		calls[0].Source.GetSession().GetSessionId() != watched ||
+		!slices.Equal(calls[0].Source.GetSession().GetEvents(), wantEvents) || calls[0].LifetimeDays != nil ||
 		calls[1].SessionId != "recipient" || calls[1].IdempotencyKey != "follow" || calls[1].GetLifetimeDays() != 3 {
 		t.Fatalf("requests: %v", calls)
 	}
