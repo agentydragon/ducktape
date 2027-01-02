@@ -98,9 +98,10 @@ async def _owned_native_environment(
     *,
     retain_identity_for_sessions: bool = False,
 ) -> AsyncIterator[tuple[EnvironmentTarget, Identity]]:
-    """Own the acknowledged native Environment before readiness work and release its Identity last.
+    """Own the acknowledged native Environment before readiness work.
 
-    Yields the Environment and the exact Identity incarnation it runs as."""
+    Yields the Environment and the exact Identity incarnation it runs as.
+    Delete the Identity after releasing the Environment unless Sessions retain it."""
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
         request = CreateEnvironmentRequest(
@@ -134,10 +135,9 @@ async def _owned_native_environment(
             await cleanup_without_masking(exc, lambda: delete_scenario_identity(cluster, identity))
             return False
 
-        # Register only after create returned the exact Environment UID. An unknown create outcome
-        # leaves the Identity for recovery because that Environment may already reference it.
-        # Environmentless Sessions can reopen after the Environment is deleted, so their
-        # Identity claims survive closure. Keep those test Identities until stack teardown.
+        # An unknown create outcome leaves the Identity for recovery. With an acknowledged
+        # Environment, delete its Identity last unless a Session still claims it.
+        # Retained Identities stay in the disposable fixture database; there is no later DeleteIdentity call.
         if not retain_identity_for_sessions:
             cleanup.push_async_exit(delete_identity)
         cleanup.push_async_exit(release_owned)
