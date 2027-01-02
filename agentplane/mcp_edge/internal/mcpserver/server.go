@@ -104,6 +104,7 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 		Logger:       options.Logger,
 		SchemaCache:  schemaCache,
 	})
+	server.AddReceivingMiddleware(advertiseCompatibleSchemas)
 	var definitions []toolDefinition
 	if err := json.Unmarshal(toolsJSON, &definitions); err != nil {
 		panic(fmt.Sprintf("mcpserver: tools.json: %v", err))
@@ -113,6 +114,7 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 		known[definition.Name] = definition
 	}
 	logger := options.Logger
+	t.addWaitForAction(server)
 	addTool(server, known["list_actions"], logger, func(ctx context.Context, input listActionsInput) (*mcp.CallToolResult, error) {
 		// Reuse this request's snapshot. If tool registration couldn't fetch it, let the generic tool retry.
 		groups := catalog
@@ -141,6 +143,38 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 	}
 	server.AddReceivingMiddleware(t.directTools(logger, direct))
 	return server, nil
+}
+
+// advertiseCompatibleSchemas removes the root composition keywords that Claude rejects in
+// tool definitions. The registered schemas and server-side argument validation are unchanged.
+func advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+		result, err := next(ctx, method, request)
+		list, ok := result.(*mcp.ListToolsResult)
+		if err != nil || !ok || list == nil {
+			return result, err
+		}
+		for i, tool := range list.Tools {
+			raw, err := json.Marshal(tool.InputSchema)
+			if err != nil {
+				return nil, fmt.Errorf("encode input schema of %q: %w", tool.Name, err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				return nil, fmt.Errorf("read input schema of %q: %w", tool.Name, err)
+			}
+			count := len(fields)
+			delete(fields, "oneOf")
+			delete(fields, "anyOf")
+			delete(fields, "allOf")
+			if len(fields) != count {
+				listed := *tool
+				listed.InputSchema = fields
+				list.Tools[i] = &listed
+			}
+		}
+		return result, nil
+	}
 }
 
 // addTool registers one tool. The tool runs on a context a disconnect does not cancel, so a call that changes state

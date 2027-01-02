@@ -339,13 +339,13 @@ func TestAWaitAnswersTheReceiptThatSatisfiesIt(t *testing.T) {
 		}
 		return nil
 	}), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
-	terminal := callTool(t, session, "get_action_request", `{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": 10}}`)
-	decided := callTool(t, session, "get_action_request",
-		`{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": 10, "wait_until": "decision"}}`)
-	if got := receiptState(t, terminal); got != "cancelled" {
+	terminal := callTool(t, session, waitForActionName, `{"request_id": "`+testRequestID+`", "wait_seconds": 10}`)
+	decided := callTool(t, session, waitForActionName,
+		`{"request_id": "`+testRequestID+`", "wait_seconds": 10, "until": "WATCH_UNTIL_DECISION"}`)
+	if got := waitReply(t, terminal); got.GetState() != pb.ActionState_ACTION_STATE_CANCELLED {
 		t.Errorf("state = %q, want the last frame's", got)
 	}
-	receiptState(t, decided)
+	waitReply(t, decided)
 	want := []*pb.WatchActionRequestRequest{
 		{RequestId: testRequestID, Until: pb.WatchUntil_WATCH_UNTIL_TERMINAL},
 		{RequestId: testRequestID, Until: pb.WatchUntil_WATCH_UNTIL_DECISION},
@@ -489,16 +489,13 @@ func TestAWatchTheCoreEndsEarlyReturnsTheDefinedToolError(t *testing.T) {
 func TestADisconnectEndsTheWaitWithoutCancellingTheRequest(t *testing.T) {
 	watching, ended := make(chan struct{}), make(chan struct{})
 	recorder := &recordingCore{}
-	h := newHarness(t, recorder.core(map[string]proto.Message{
-		"SubmitActionRequest": &pb.SubmitActionRequestResponse{ActionRequest: testRequest(pb.ActionState_ACTION_STATE_DECISION_PENDING)},
-	}, func(request *pb.WatchActionRequestRequest, stream grpc.ServerStreamingServer[pb.WatchActionRequestResponse]) error {
+	h := newHarness(t, recorder.core(nil, func(request *pb.WatchActionRequestRequest, stream grpc.ServerStreamingServer[pb.WatchActionRequestResponse]) error {
 		close(watching)
 		return blockUntilDone(ended)(request, stream)
 	}), Options{MaxWaitSeconds: 30})
 	ctx, disconnect := context.WithCancel(t.Context())
-	call := `{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "request_action", "arguments": ` +
-		`{"request": {"idempotency_key": "test-disconnect", "title": "test title", "action": {"group": "test-mcp", ` +
-		`"name": "alpha"}, "arguments": {}}, "wait": {"wait_seconds": 30}}}}`
+	call := `{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "` + waitForActionName +
+		`", "arguments": {"request_id": "` + testRequestID + `", "wait_seconds": 30}}}`
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url(), bytes.NewReader([]byte(call)))
 	if err != nil {
 		t.Fatal(err)
@@ -518,8 +515,8 @@ func TestADisconnectEndsTheWaitWithoutCancellingTheRequest(t *testing.T) {
 	<-ended
 	<-answered
 	rpcs, callers := recorder.recorded()
-	if operations, _ := withoutCatalogRPC(rpcs, callers); !slices.Equal(operations, []string{"SubmitActionRequest", "WatchActionRequest"}) {
-		t.Errorf("core saw %v, want the submission and its watch apart from catalog snapshots", rpcs)
+	if operations, _ := withoutCatalogRPC(rpcs, callers); !slices.Equal(operations, []string{"WatchActionRequest"}) {
+		t.Errorf("core saw %v, want only the watch apart from catalog snapshots", rpcs)
 	}
 }
 
