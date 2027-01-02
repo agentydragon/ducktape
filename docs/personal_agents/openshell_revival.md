@@ -1,27 +1,28 @@
 # Reviving OpenShell for an experiment
 
-> **Reference, not a current plan.** OpenShell is ruled out for unattended use
-> ([verdicts.md](verdicts.md) § Isolation and sandboxing) and revisiting it is
-> gated on two upstream milestones that have not landed. Nothing here is scheduled;
-> this is the recovery guide should that gate ever open. One precondition on any
-> revival is still unmet: production wedged on 2026-07-28 by a route nobody has
-> identified — `kubectl exec` reproduces the wedge but is not what happened, and the
-> `process` tool, ordinary `exec`, six abandoned yielding background sessions and a
-> `gh`/`git` probe have each been ruled out since. Until the trigger is known an
-> OpenShell-backed agent cannot be trusted unattended; the failure is silent,
-> permanent, and reachable by something ordinary. Write-up:
-> <findings/openshell.md> F1.
+The [2026-07-31 removal](https://github.com/agentydragon/ducktape/pull/3607)
+retired the global `openshell-system` gateway and its only consumer, OpenClaw.
+**Do not restore a global install or use OpenShell unattended.**
 
-OpenShell was deleted from the cluster on 2026-07-31 (#3607) along with the
-OpenClaw gateway that was its only consumer. This is what you need to bring it
-back, and — more importantly — what to do differently.
+[Revisit the operator](../../plans/personal_agents/TODO.md#conditional-experiments)
+only with custom startup and authenticated ingress. The Docker driver reached
+startup locally; the Kubernetes operator blocked the whole harness (F11, F13).
+See [the decision](verdicts.md#isolation-and-sandboxing) and
+[measured failures](findings/openshell.md):
 
-**Do not reinstate the global `openshell-system` install.** That shape is what
-made the teardown necessary: a cluster-wide stateful gateway, owned by Flux,
-serving exactly one agent, left running and wedged for days because nothing
-depended on it noticing. Scope the revival to the experiment that needs it and
-delete it with the experiment. The decision record is
-[verdicts.md](verdicts.md) § Isolation and sandboxing.
+- F1: a second supervisor invocation permanently breaks the sandbox SSH relay.
+  Never run `kubectl exec` into a sandbox pod. It reproduces the failure but
+  did not cause the silent 2026-07-28 production wedge. The trigger remains
+  unknown; ordinary `exec`, the `process` tool alone, six abandoned yielding
+  background sessions and a `gh`/`git` probe were ruled out.
+- F2: egress controls cover only processes under the supervisor. Keep a
+  NetworkPolicy for pod isolation.
+
+Start with `k3d` for plugin, policy and startup tests. Use production only
+for questions requiring cluster identity or cluster-only services. Like
+`agent-lab`, scope the gateway, namespace, policy and sandboxes to one
+experiment Kustomization. Set an expiry in a `CLEANUP` tombstone and prepare
+the revert PR before starting.
 
 ## What it was
 
@@ -37,9 +38,7 @@ independent of the Lens one. The cluster used Lens's.
 
 Everything is recoverable from git: `git show 63aa2a1d7^:cluster/k8s/agents/openshell/<path>`.
 
-## Five things that will bite you again
-
-These cost days the first time. None is obvious from upstream docs.
+## Deployment constraints
 
 1. **The sandbox namespace needs privileged Pod Security.** OpenShell's
    supervisor requires an Unconfined AppArmor profile plus `SYS_ADMIN`,
@@ -68,72 +67,24 @@ These cost days the first time. None is obvious from upstream docs.
 
 If you pair it with OpenClaw again, you also need the CLI name-length shim
 (`openshell-cli-compat`, mounted over the plugin's `command`), which tracks
-`openclaw/openclaw#114177` — a draft blocked because the new naming scheme has
-no migration for existing sandboxes.
+`openclaw/openclaw#114177` — a draft at the time of the trial. Check for a migration for existing sandbox names.
 
-## Why the global install was the wrong shape
+## Teardown
 
-Measured, not assumed:
+Follow [Retire a CRD operator](../../cluster/docs/runbooks/crd_operator_retirement.md).
+Pruning the controller and custom resources in one GitOps commit stranded all
+five CRDs and left `openshell-system` in `Terminating`. An `OpenShellProvider`
+still had its `openshell.lenshq.io/provider-cleanup` finalizer.
 
-- **F1** — a second supervisor invocation permanently breaks the sandbox's SSH
-  relay. `kubectl exec` into a sandbox pod reproduces it exactly and
-  irreversibly, which is why that is a standing prohibition.
-- **F2** — egress policy is enforced **per process**, not per pod. A process
-  launched outside the supervisor bypasses the policy entirely, so OpenShell is
-  not a substitute for a NetworkPolicy.
-- **F11** — the whole harness cannot run under OpenShell on the k8s operator.
-- **F13** — OpenClaw _does_ run inside an OpenShell sandbox on the Docker
-  driver, so the idea is sound; the k8s operator path is where it fails.
-- **The wedge trigger was never identified.** Production wedged on 2026-07-28
-  with nobody exec'ing into it. Ruled out since: the `process` tool alone,
-  ordinary `exec` use, six abandoned yielding background sessions, and a
-  `gh`/`git` probe. Until that is known, an OpenShell-backed agent cannot be
-  trusted unattended — which is the single strongest argument for scoping any
-  revival to a supervised experiment with a deletion date.
-
-## The shape to revive into
-
-Put the gateway, its namespace, its policy and its sandboxes under one
-experiment-scoped kustomization with an explicit expiry, the way `agent-lab`
-was run — a `CLEANUP` tombstone naming the date and a revert PR prepared
-alongside it, so the teardown is written before the experiment starts rather
-than reconstructed months later from a wedged deployment.
-
-Prefer `k3d` first. Most OpenShell questions that mattered here — does the
-plugin work, does the policy apply, does the harness come up — are answerable
-on a local cluster without production RBAC, and only the questions that
-genuinely need cluster identity or cluster-only services justify the real one.
-
-## Leftovers from the teardown
-
-`cluster/docs/troubleshooting.md` § "Removing a CRD Operator (Uninstall Runbook)"
-already covers this ground — Helm not removing CRDs, finalizers stalling once the
-controller is gone, the clear-the-finalizer patch, and a final verification
-checklist. #3607 did not follow it, and paid for all three: `kubectl delete ns
-openshell-system` hung in `Terminating` on an `OpenShellProvider` whose
-`openshell.lenshq.io/provider-cleanup` finalizer had no controller left, and the
-five CRDs outlived the uninstall.
-
-Read the runbook rather than this section. It had one gap, which is why I read
-it as not applying: it attributed the stall to deleting controller pods by hand,
-and a pure GitOps removal hits it just as reliably when the operator and its
-custom resources are pruned in the same commit — the shape this project used.
-That correction and the later `openclaw-gateway` cleanup shipped separately as
-operational changes.
-
-For the record, what unstuck it:
+The historical patch was safe **only** because the controller was gone and the
+gateway no longer existed, so deregistration had become a no-op:
 
 ```bash
 kubectl -n openshell-system patch openshellprovider agentydragon-github \
   --type=merge -p '{"metadata":{"finalizers":[]}}'
 ```
 
-Safe **only because** the controller was gone and its cleanup — deregistering a
-provider from a gateway that no longer exists — had become a no-op. Never reach
-for the namespace's own `spec.finalizers` via the `/finalize` subresource; that
-deletes the namespace object while orphaning its contents in etcd.
-
-The same cleanup was later required for `openclaw-gateway`: a stuck
-`OpenClawInstance`, the StatefulSet it owned, 21 GiB of PVCs, and three
-`openclaw.rocks` CRDs. The completed teardown is recorded in
-<../../cluster/archive/2026_08_openclaw_namespace_retirement.md>.
+Never clear the namespace’s own `spec.finalizers` via `/finalize`: that orphans
+its contents in etcd. The [later OpenClaw cleanup](../../cluster/archive/2026_08_openclaw_namespace_retirement.md)
+covered a stuck `OpenClawInstance`, its StatefulSet, 21 GiB of PVCs and three
+`openclaw.rocks` CRDs.
