@@ -1,7 +1,7 @@
 import { create, fromJsonString, toJson, toJsonString, type JsonObject } from "@bufbuild/protobuf";
 import { Button, Group, Stack, Text, Textarea } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
-import { type JSX, type ReactNode, useState } from "react";
+import { type JSX, useState } from "react";
 import {
   SessionOptionsSchema,
   type SessionOptions,
@@ -41,19 +41,30 @@ function changedPaths(previous: SessionOptions, draft: SessionOptions): string[]
     .map((field) => field.name);
 }
 
-export function SessionOptionsDisclosure({
-  text,
-  onChange,
-  parsed,
-  disabled,
-  children,
-}: {
+interface SessionOptionsFieldProps {
   text: string;
   onChange: (text: string) => void;
   parsed: ParsedOptions;
   disabled?: boolean;
-  children?: ReactNode;
-}): JSX.Element {
+}
+
+function SessionOptionsField({ text, onChange, parsed, disabled }: SessionOptionsFieldProps): JSX.Element {
+  return (
+    <Textarea
+      label="Options (protobuf JSON)"
+      spellCheck={false}
+      autosize
+      minRows={2}
+      value={text}
+      disabled={disabled}
+      error={parsed.error}
+      onChange={(event) => onChange(event.currentTarget.value)}
+    />
+  );
+}
+
+export function SessionOptionsDisclosure(props: SessionOptionsFieldProps): JSX.Element {
+  const { parsed } = props;
   const names = parsed.value ? Object.keys(jsonFields(parsed.value)) : [];
   const summary = parsed.error ? "invalid options" : names.length ? names.join(", ") : "none set";
   return (
@@ -66,19 +77,7 @@ export function SessionOptionsDisclosure({
       }
     >
       <DisclosureBody>
-        <Stack gap="sm">
-          <Textarea
-            label="Options (protobuf JSON)"
-            spellCheck={false}
-            autosize
-            minRows={2}
-            value={text}
-            disabled={disabled}
-            error={parsed.error}
-            onChange={(event) => onChange(event.currentTarget.value)}
-          />
-          {children}
-        </Stack>
+        <SessionOptionsField {...props} />
       </DisclosureBody>
     </Disclosure>
   );
@@ -109,7 +108,8 @@ export function StoredSessionOptions({
   });
   const progress = useMutationProgress(change.mutationKey);
   return (
-    <SessionOptionsDisclosure text={text} onChange={setDraft} parsed={parsed} disabled={!editable || progress.pending}>
+    <Stack gap="sm">
+      <SessionOptionsField text={text} onChange={setDraft} parsed={parsed} disabled={!editable || progress.pending} />
       <Group>
         <Button
           size="compact-sm"
@@ -127,6 +127,6 @@ export function StoredSessionOptions({
           </Text>
         )}
       </Group>
-    </SessionOptionsDisclosure>
+    </Stack>
   );
 }
