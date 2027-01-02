@@ -256,6 +256,14 @@ http_file(
     urls = ["https://raw.githubusercontent.com/openai/codex/219674a394f68f29af6b2a10225c5bd176c9b74c/codex-rs/models-manager/models.json"],
 )
 
+# The models CLIProxyAPI accepts requests for; cluster/cdk8s/cli_proxy_api mounts it.
+http_file(
+    name = "cli_proxy_api_models",
+    downloaded_file_path = "models.json",
+    sha256 = "7600bd8c3c3d9051621460a3f5f0b7e981e4eaeb51a3a1a585930f89c93ed8a2",
+    urls = ["https://raw.githubusercontent.com/router-for-me/models/2261ebd4ecc24848fea201af67a76f152286f3c1/models.json"],
+)
+
 # The one browser every Playwright test drives: Chrome for Testing's headless shell. `:executable`
 # is a single-file target, so `$(rootpath ...)` of it is a path a test can be handed (the grafana skill
 # takes it as CHROMIUM_HEADLESS_SHELL); the visual tests find the binary in the runfiles of

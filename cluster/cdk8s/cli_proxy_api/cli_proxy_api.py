@@ -51,12 +51,15 @@ _ADMIN_OIDC = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-admin-oidc")
 MANAGEMENT_PASSWORD = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-management").key("management-password")
 KEY_FILES = ("cluster/cdk8s/cli_proxy_api/client-key.sops.yaml", "cluster/cdk8s/cli_proxy_api/management-key.sops.yaml")
 
-_FILES = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/cli_proxy_api"
+_RUNFILES = Runfiles.CreateOrRaise().root()
+_FILES = _RUNFILES / "ducktape/cluster/cdk8s/cli_proxy_api"
 _CONFIG = (_FILES / "config.yaml").read_text()
 
 
 def _models() -> str:
-    return json.dumps(json.loads((_FILES / "upstream-models.json").read_text()), separators=(",", ":"))
+    return json.dumps(
+        json.loads((_RUNFILES / "cli_proxy_api_models/file/models.json").read_text()), separators=(",", ":")
+    )
 
 
 def _namespace(scope: Construct) -> None:

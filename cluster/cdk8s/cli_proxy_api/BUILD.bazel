@@ -7,7 +7,7 @@ py_library(
         "client-key.sops.yaml",
         "config.yaml",
         "management-key.sops.yaml",
-        "upstream-models.json",
+        "@cli_proxy_api_models//file",
     ],
     visibility = [
         "//cluster/cdk8s:__pkg__",
