@@ -1,0 +1,47 @@
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//devinfra/python:grpc.bzl", "py_grpc_service_library")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+proto_library(
+    name = "docs_proto",
+    srcs = ["docs.proto"],
+    deps = [
+        "//agentplane/proto:action_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "docs_go_proto",
+    compilers = [
+        "@io_bazel_rules_go//proto:go_proto",
+        "@io_bazel_rules_go//proto:go_grpc_v2",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/docs/api/docspb",
+    proto = ":docs_proto",
+    deps = [
+        "//agentplane/proto:action_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "docs_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        ":docs_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+py_grpc_service_library(
+    name = "docs_pb2_grpc",
+    proto = ":docs_proto",
+    py_proto = ":docs_pb2",
+)
