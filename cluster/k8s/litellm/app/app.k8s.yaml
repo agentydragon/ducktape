@@ -311,9 +311,9 @@ data:
           api_key: os.environ/GROQ_API_KEY
         model_info:
           mode: audio_transcription
-      - model_name: google/goog-generate/gemini-4-hydrogen
+      - model_name: google/goog-generate/gemini-helium
         litellm_params:
-          model: gemini/gemini-4-hydrogen
+          model: gemini/gemini-helium
           api_key: os.environ/GEMINI_API_KEY
         model_info:
           mode: chat

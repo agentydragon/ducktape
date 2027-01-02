@@ -187,7 +187,7 @@ spec:
       - antigravity/ant-messages/gemini-3.1-flash-image
       - whisper-large-v3
       - whisper-large-v3-turbo
-      - google/goog-generate/gemini-4-hydrogen
+      - google/goog-generate/gemini-helium
       - google/goog-generate/gemini-3.5-flash-lite
       - google/goog-embed/gemini-embedding-2
       - google/goog-embed/gemini-embedding-001
@@ -293,7 +293,7 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-cheap-experiments
     models:
-      - google/goog-generate/gemini-4-hydrogen
+      - google/goog-generate/gemini-helium
       - google/goog-generate/gemini-3.5-flash-lite
       - google/goog-embed/gemini-embedding-2
       - google/goog-embed/gemini-embedding-001
@@ -403,7 +403,7 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-buildbuddy-live-tests
     models:
-      - google/goog-generate/gemini-4-hydrogen
+      - google/goog-generate/gemini-helium
       - google/goog-generate/gemini-3.5-flash-lite
       - google/goog-embed/gemini-embedding-2
       - google/goog-embed/gemini-embedding-001
@@ -637,7 +637,7 @@ spec:
       - chatgpt-sub/oai-responses/gpt-6.2-sol
       - chatgpt-sub/oai-responses/gpt-6.1-terra
       - chatgpt-sub/oai-responses/gpt-6.3-astra
-      - google/goog-generate/gemini-4-hydrogen
+      - google/goog-generate/gemini-helium
       - google/goog-generate/gemini-3.5-flash-lite
       - antigravity/ant-messages/claude-sonnet-4-6
       - antigravity/ant-messages/gemini-3.8-flash-tiered
@@ -820,7 +820,7 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-gemini-clients
     models:
-      - google/goog-generate/gemini-4-hydrogen
+      - google/goog-generate/gemini-helium
       - google/goog-generate/gemini-3.5-flash-lite
     teamIdRef:
       name: team-gemini-clients
