@@ -16,8 +16,6 @@
       Measure [wyrm2](nix/home/hosts/wyrm2.nix) hits (100G mount, age-only GC) and
       test [Bazel 9 output-base symlinks](devinfra/docs/bazel_worktree_cache_sharing.md)
       before configuring other developer machines.
-- [ ] Move `aspect_bazel_lib` 2.x to its renamed successor `bazel_lib` 3.x. Check the tar,
-      file staging, OCI, proto and manifest callers against the new API.
 - [ ] Once the Bazel registry has `rules_distroless` 0.11.2 or later, retest without the explicit
       `mawk` packages in [oci.MODULE.bazel](devinfra/bazel/oci.MODULE.bazel). Compare the APT locks.
 - [ ] Release `hetzner-vnc-screenshot` with its skill as a standalone tool.
