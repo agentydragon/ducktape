@@ -10,7 +10,7 @@ Find operations with `agentplane actions list GROUP | jq -c '{group,name,title}'
 `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`. Check `agentplane rpc actions GetActionPolicy '{}'` for your current
 bindings, expiry, and exact argument constraints. A catalog entry alone grants nothing.
 `agentplane actions --help` lists every command. Use `agentplane guide /actions/index.md` or
-`get_guide(path="/actions/index.md")` for this page. Pass a workflow path below unchanged to either
+`docs__GetGuide(path="/actions/index.md")` for this page. Pass a workflow path below unchanged to either
 client. Read current Action descriptions and schemas with `get_action`.
 
 Execution-profile Actions show their accepted IDs in `agentplane rpc actions GetAction` or MCP `get_action`.

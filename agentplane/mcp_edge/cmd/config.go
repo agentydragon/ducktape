@@ -52,10 +52,6 @@ func (c config) upstreamTimeout() time.Duration {
 	return 10 * time.Second
 }
 
-func (c config) docsTimeout() time.Duration {
-	return c.settings.GetDocsTimeout().AsDuration()
-}
-
 // defaultWait is max_wait's and direct_wait's when absent.
 const defaultWait = 30 * time.Second
 
@@ -113,10 +109,6 @@ func (c config) validate() error {
 	s := c.settings
 	if strings.TrimSpace(c.databaseURL) == "" {
 		return errors.New("database_url is required")
-	}
-	guideURL, err := url.Parse(s.GetDocsUrl())
-	if err != nil || guideURL.Host == "" || guideURL.User != nil || guideURL.RawQuery != "" || guideURL.Fragment != "" || (guideURL.Scheme != "http" && guideURL.Scheme != "https") {
-		return errors.New("docs_url must be an HTTP origin without credentials, query, or fragment")
 	}
 	if err := c.policyService().Validate(peertls.MCPEdgeURI); err != nil {
 		return err

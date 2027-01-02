@@ -39,8 +39,6 @@ type toolDefinition struct {
 type Options struct {
 	Reflected   *directtools.Hosts
 	ToolContext func(context.Context) (context.Context, error)
-	DocsURL     string
-	DocsTimeout time.Duration
 	// ToolListTimeout bounds tools/list's wait for the Action Service's group list.
 	ToolListTimeout time.Duration
 	// MaxWaitSeconds bounds wait.wait_seconds.
@@ -62,8 +60,6 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 	t := &tools{
 		core:              core,
 		logger:            options.Logger,
-		docsURL:           options.DocsURL,
-		docsTimeout:       options.DocsTimeout,
 		maxWaitSeconds:    options.MaxWaitSeconds,
 		directWaitSeconds: options.DirectWaitSeconds,
 	}
@@ -99,7 +95,7 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 }
 
 func instructions(maxWaitSeconds float64) string {
-	return "For workflow help, call get_guide with a path, e.g. get_guide(path=\"/actions/session_delegation.md\") for delegation. Omit the path for the index. " +
+	return "For workflow help, call docs__GetGuide with a path such as /actions/session_delegation.md, or omit the path for the index. " +
 		"Discover Action identifiers, fetch details only when needed, then submit each request once under a fresh " +
 		"idempotency key. A pending receipt is not execution success. A repeated key is refused; recover a lost " +
 		"response with get_action_request(idempotency_key=...), never with a replacement key. This instance allows " +
@@ -121,7 +117,6 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 		known[definition.Name] = definition
 	}
 	logger := options.Logger
-	addTool(server, known["get_guide"], logger, t.getGuide)
 	addTool(server, known["list_actions"], logger, func(ctx context.Context, input listActionsInput) (*mcp.CallToolResult, error) {
 		// Reuse this request's snapshot. If tool registration couldn't fetch it, let the generic tool retry.
 		groups := catalog

@@ -35,11 +35,9 @@ Never infer an identity UID from the current occupant of a historical name.
 
 ## Agent guides
 
-`get_guide()` reads the workflow index; request `/actions/session_delegation.md` before launching
-child Sessions, or another path only when needed. This generic read-only tool needs no shell,
-HTTP client or execution environment and remains available when the Action catalogue cannot be read.
-It creates no Action request and grants no authority. The guide is returned as `{path, markdown}`
-in structured content with the same JSON text fallback.
+`docs__GetGuide` reads the workflow index when called without a path. Request
+`/actions/session_delegation.md` before launching child Sessions. The reflected tool calls
+DocsService as the connected Identity. It creates no Action request and returns `{path, markdown}`.
 
 The edge and CLI read the shared docs service. Use `list_actions`, `get_action` and
 `get_action_policy` for current operations, schemas and permissions.
@@ -91,7 +89,7 @@ A named Action requires a login Identity, which cannot hold that binding.
 `AGENTPLANE_MCP_EDGE_CONFIG_FILE` names the complete YAML settings file. It is the only environment
 input for static settings; `AGENTPLANE_MCP_EDGE_DATABASE_URL` is read explicitly from the PostgreSQL
 Secret and is not part of the file model. `actions_target` is the internal Action Service gRPC
-endpoint; `docs_url` is the internal static docs service HTTP base URL, and `docs_timeout` bounds reads. `policy_service` is required: the PolicyService
+endpoint. The DocsService entry in `tool_peers` supplies the guide tool. `policy_service` is required: the PolicyService
 endpoint and mutual-TLS caller (the edge's SVID) that supply live Identities. `actions_tls` verifies the Action Service SVID and presents the edge's service SVID, which OAuth
 requires; there is no bearer fallback if the certificate is unavailable.
 `operator_oidc` requires the

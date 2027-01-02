@@ -1,7 +1,7 @@
 # Agentplane guides
 
-Run `agentplane guide` or call `get_guide()` to read this index. Pass any path below unchanged,
-for example `agentplane guide /egress/credentials.md` or `get_guide(path="/egress/credentials.md")`.
+Run `agentplane guide` or call `docs__GetGuide()` to read this index. Pass any path below unchanged,
+for example `agentplane guide /egress/credentials.md` or `docs__GetGuide(path="/egress/credentials.md")`.
 Live APIs describe current operations, permissions and deployment settings.
 
 - `/platform.md` — operating guidance and permissions.

@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
+	"github.com/agentydragon/ducktape/agentplane/docs/api/docspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc/credentials"
@@ -397,8 +398,17 @@ func (p *writePeer) PostThreadMessage(context.Context, *threadspb.PostThreadMess
 	return nil, status.Error(codes.PermissionDenied, "not a participant")
 }
 
+type guidePeer struct {
+	docspb.UnimplementedDocsServiceServer
+}
+
+func (guidePeer) GetGuide(_ context.Context, req *docspb.GetGuideRequest) (*docspb.GetGuideResponse, error) {
+	return &docspb.GetGuideResponse{Path: req.GetPath(), Markdown: "# Example guide"}, nil
+}
+
 func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	server := grpc.NewServer()
+	docspb.RegisterDocsServiceServer(server, guidePeer{})
 	pb.RegisterActionServiceServer(server, readPeer{})
 	writer := new(writePeer)
 	threadspb.RegisterThreadServiceServer(server, writer)
@@ -412,6 +422,7 @@ func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	}
 	hosts, err := directtools.Open(t.Context(), []*peertlsconfig.ToolPeer{
 		peer("actions", "Test actions", pb.ActionService_ServiceDesc.ServiceName),
+		peer("test_docs", "Test guides", docspb.DocsService_ServiceDesc.ServiceName),
 		peer("threads", "Test threads", threadspb.ThreadService_ServiceDesc.ServiceName),
 	}, func(string) (credentials.TransportCredentials, error) { return insecure.NewCredentials(), nil })
 	if err != nil {
@@ -425,7 +436,9 @@ func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	}}
 	session := newHarness(t, core, Options{MaxWaitSeconds: 30, Reflected: hosts, ToolContext: func(ctx context.Context) (context.Context, error) { return ctx, nil }}).connect(t, callerToken)
 	deadline := time.Now().Add(10 * time.Second)
-	for len(hosts.Bindings()) < 6 {
+	for len(hosts.Bindings()) < 7 || !slices.ContainsFunc(hosts.Bindings(), func(b *directtools.Binding) bool {
+		return b.Name == "GetGuide"
+	}) {
 		if time.Now().After(deadline) {
 			t.Fatal("reflection did not populate the cold catalog")
 		}
@@ -446,6 +459,23 @@ func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{}})
 	if err != nil || result.IsError || before == 0 || calls.Load() != before {
 		t.Fatalf("result=%v err=%v catalog calls %d -> %d", result, err, before, calls.Load())
+	}
+	const guideName = "test_docs__GetGuide"
+	if !slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == guideName }) ||
+		slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == "get_guide" }) {
+		t.Fatal("expected only the generated guide tool")
+	}
+	result, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: guideName, Arguments: map[string]any{"path": "/test_page.md"}})
+	if err != nil || result.IsError || calls.Load() != before {
+		t.Fatalf("read guide: result=%v err=%v catalog calls %d -> %d", result, err, before, calls.Load())
+	}
+	encoded, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var guide docspb.GetGuideResponse
+	if err := json.Unmarshal(encoded, &guide); err != nil || guide.GetPath() != "/test_page.md" || guide.GetMarkdown() != "# Example guide" {
+		t.Fatalf("guide = %s, decode error = %v", encoded, err)
 	}
 
 	const post = "threads__PostThreadMessage"
