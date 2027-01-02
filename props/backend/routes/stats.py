@@ -277,24 +277,19 @@ def get_example_detail(
 
         # Compute aggregate stats across all definitions for this example
         credit_stats: StatsWithCI | None = None
-        if definitions and any(d.credit_stats for d in definitions):
-            # Aggregate credit_stats across all definitions
-            all_credits = [d.credit_stats for d in definitions if d.credit_stats]
-            if all_credits:
-                # Simple mean aggregation (could be more sophisticated)
-                total_n = sum(c.n for c in all_credits)
-                if total_n > 0:
-                    weighted_mean = sum(c.mean * c.n for c in all_credits) / total_n
-                    all_mins = [c.min for c in all_credits]
-                    all_maxs = [c.max for c in all_credits]
-                    credit_stats = StatsWithCI(
-                        n=total_n,
-                        mean=weighted_mean,
-                        min=min(all_mins),
-                        max=max(all_maxs),
-                        lcb95=None,  # Would need proper variance pooling
-                        ucb95=None,
-                    )
+        # Aggregate credit_stats across definitions, weighting each mean by its run count.
+        all_credits = [d.credit_stats for d in definitions if d.credit_stats is not None]
+        total_n = sum(c.n for c in all_credits)
+        if total_n > 0:
+            weighted_mean = sum(c.mean * c.n for c in all_credits) / total_n
+            credit_stats = StatsWithCI(
+                n=total_n,
+                mean=weighted_mean,
+                min=min(c.min for c in all_credits),
+                max=max(c.max for c in all_credits),
+                lcb95=None,  # Would need proper variance pooling
+                ucb95=None,
+            )
 
         return ExampleDetailResponse(
             snapshot_slug=snapshot_slug,
