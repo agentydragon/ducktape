@@ -753,10 +753,7 @@ const listSummary = definePreview(listArguments, ({ args, requestId }) => (
   </Stack>
 ));
 const instanceSummary = definePreview(instanceArguments, ({ args, requestId }) => (
-  <Stack gap={4}>
-    <Target id={args.recurring_event_id} calendarId={args.calendar_id} requestId={requestId} kind="series" compact />
-    {pageScope(args)}
-  </Stack>
+  <Target id={args.recurring_event_id} calendarId={args.calendar_id} requestId={requestId} kind="series" compact />
 ));
 
 const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, ActionPresentation>([
@@ -799,6 +796,7 @@ const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = new Map
       call: getEventCall,
       pane: { collapsed: eventSummary, opened: eventDetails },
       details: { arguments: eventDetails, result: eventResult, pendingPreviewOnly: true },
+      offersCardDecisionButtons: (args) => eventTarget.safeParse(args).success,
     },
   ],
   [
@@ -818,6 +816,7 @@ const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = new Map
       call: listInstancesCall,
       pane: { collapsed: instanceSummary, opened: instanceDetails },
       details: { arguments: instanceDetails, result: agendaResult, pendingPreviewOnly: true },
+      offersCardDecisionButtons: (args) => instanceArguments.safeParse(args).success,
     },
   ],
 ]);
