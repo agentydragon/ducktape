@@ -41,7 +41,7 @@ spec:
     name: finance-agent-gitlab-webhook
   type: gitlab
 ---
-apiVersion: notification.toolkit.fluxcd.io/v1beta3
+apiVersion: notification.toolkit.fluxcd.io/v1
 kind: Provider
 metadata:
   name: grafana
@@ -52,7 +52,7 @@ spec:
     name: grafana-flux-token
   type: grafana
 ---
-apiVersion: notification.toolkit.fluxcd.io/v1beta3
+apiVersion: notification.toolkit.fluxcd.io/v1
 kind: Alert
 metadata:
   name: grafana-annotations
@@ -72,7 +72,7 @@ spec:
   providerRef:
     name: grafana
 ---
-apiVersion: notification.toolkit.fluxcd.io/v1beta3
+apiVersion: notification.toolkit.fluxcd.io/v1
 kind: Provider
 metadata:
   name: ntfy
@@ -82,7 +82,7 @@ spec:
     name: ntfy-webhook
   type: generic
 ---
-apiVersion: notification.toolkit.fluxcd.io/v1beta3
+apiVersion: notification.toolkit.fluxcd.io/v1
 kind: Alert
 metadata:
   name: on-call

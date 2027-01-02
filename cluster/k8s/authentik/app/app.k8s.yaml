@@ -454,7 +454,7 @@ spec:
         kind: HelmRepository
         name: authentik
         namespace: authentik
-      version: 2026.8.7
+      version: 2026.11.1
   install:
     strategy:
       name: RetryOnFailure
@@ -601,6 +601,7 @@ metadata:
 data:
   AUTHENTIK_HOST: https://auth.allegedly.works
   AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: 10.42.0.0/24,10.244.0.0/16
+  AUTHENTIK_WEB__BASE_URL: https://auth.allegedly.works
 immutable: false
 ---
 apiVersion: gateway.networking.k8s.io/v1

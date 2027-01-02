@@ -11492,26 +11492,6 @@ data:
           service: agentplane.policy.v1.PolicyService
         available: true
         caller_profile_id: caller_identity
-      sandbox:
-        title: Sandbox
-        description: Sandboxes that run as the calling ServiceAccount, and bounded commands in them. A sandbox reaches what its caller's egress bindings allow and is admitted back to this service as that same caller, so it confers no authority the caller did not hold.
-        executor:
-          description: Created and exec'd by this service, as the caller, in its own namespace.
-          namespace: agentplane-staging
-          templates:
-            sandbox: "A box to run commands in: bash and coreutils, git, curl, ripgrep, jq, openssl, kubectl (Kubernetes access follows the caller Identity's reviewed egress rules), grpcurl and python3 (install packages into a `python3 -m venv`). 1 core and 2Gi, and no volume: files last as long as the box's Pod."
-            sandbox-build: "The sandbox box sized for a build: the same tools plus bazel (bazelisk, which runs the version a workspace's `.bazelversion` names) and gcc, 2 cores and 4Gi, and a home directory that survives the container being killed for running out of memory, though not the box's Pod."
-          max_output_bytes: 200000
-          max_timeout: 1800s
-          executor_kind: EXECUTOR_KIND_POD
-        available: true
-        direct_tools:
-          - create
-          - dispose
-          - exec
-          - get
-          - get_template
-          - list
       sessions:
         title: Sessions
         description: Create and control Sessions, their mailboxes and inbox subscriptions. Submit input after creation.
