@@ -583,6 +583,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_history",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { entity_ids: ["sensor.study_temperature"], start_time: "2026-10-12T00:00:00Z" },
     result: {
       success: true,
@@ -595,6 +597,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_logs",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { source: "error_log", level: "warning", search: "retry", limit: 10 },
     result: {
       success: true,
@@ -607,6 +611,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_automation_traces",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { automation_id: "automation.evening_lighting", limit: 2 },
     result: {
       success: true,
@@ -642,6 +648,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_system_health",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { include: "config_check" },
     result: {
       success: true,
@@ -679,6 +687,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_integration",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { query: "weather", limit: 10 },
     result: {
       success: true,
@@ -689,6 +699,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_todo",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { entity_id: "todo.maintenance", status: "needs_action" },
     result: {
       success: true,
@@ -720,6 +732,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_get_calendar_events",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { entity_id: "calendar.maintenance", start: "2026-10-12", end: "2026-10-14" },
     result: {
       success: true,

@@ -36,6 +36,19 @@ export const homeAssistantHistoryRenderers: readonly [string, ActionPresentation
   [
     "ha_get_history",
     {
+      compactRead: [
+        "end_time",
+        "fields",
+        "limit",
+        "minimal_response",
+        "offset",
+        "order",
+        "period",
+        "significant_changes_only",
+        "source",
+        "start_time",
+        "statistic_types",
+      ],
       target: ["entity_ids"],
       fields: [
         "end_time",
@@ -58,7 +71,8 @@ export const homeAssistantHistoryRenderers: readonly [string, ActionPresentation
   [
     "ha_get_logs",
     {
-      target: ["entity_id", "slug"],
+      compactRead: ["compact", "end_time", "hours_back", "level", "limit", "offset", "order", "structured", "top_n"],
+      target: ["source", "entity_id", "slug", "search"],
       fields: [
         "compact",
         "end_time",
@@ -84,7 +98,8 @@ export const homeAssistantHistoryRenderers: readonly [string, ActionPresentation
   [
     "ha_get_automation_traces",
     {
-      target: ["automation_id"],
+      compactRead: ["deduplicate", "detailed", "limit", "offset", "order", "sections"],
+      target: ["automation_id", "run_id"],
       fields: ["automation_id", "deduplicate", "detailed", "limit", "offset", "order", "run_id", "sections"],
       required: ["automation_id"],
       result: {
@@ -106,7 +121,15 @@ export const homeAssistantHistoryRenderers: readonly [string, ActionPresentation
   [
     "ha_get_system_health",
     {
-      target: ["config_entry_id", "device_id"],
+      compactRead: [
+        "diagnostics_data_limit",
+        "diagnostics_data_offset",
+        "diagnostics_data_path",
+        "diagnostics_fields",
+        "diagnostics_truncate_at_bytes",
+        "include_dismissed_repairs",
+      ],
+      target: ["config_entry_id", "device_id", "include"],
       fields: [
         "config_entry_id",
         "device_id",
@@ -164,7 +187,8 @@ export const homeAssistantHistoryRenderers: readonly [string, ActionPresentation
   [
     "ha_get_integration",
     {
-      target: ["domain", "entry_id"],
+      compactRead: ["exact_match", "limit", "offset"],
+      target: ["domain", "entry_id", "query"],
       fields: [
         "device_id",
         "diagnostics_data_limit",
@@ -198,6 +222,7 @@ export const homeAssistantHistoryRenderers: readonly [string, ActionPresentation
   [
     "ha_get_todo",
     {
+      compactRead: ["status"],
       target: ["entity_id"],
       fields: ["entity_id", "status"],
       result: { fields: ["status_filter"], rows: ["items", "todo_lists"] },
@@ -226,6 +251,7 @@ export const homeAssistantHistoryRenderers: readonly [string, ActionPresentation
   [
     "ha_config_get_calendar_events",
     {
+      compactRead: ["start", "end", "max_results"],
       target: ["entity_id"],
       fields: ["end", "entity_id", "max_results", "start"],
       required: ["entity_id"],

@@ -423,11 +423,23 @@ function haAction(title: string, spec: HaActionSpec): ActionPresentation {
   const schema = record.refine(
     (value) => Object.keys(value).every((key) => known.has(key)) && required.every((key) => value[key] != null)
   );
+  const targetText = (value: unknown) =>
+    spec.compactRead !== undefined && Array.isArray(value) && value.every((part) => typeof part === "string")
+      ? value.join(", ")
+      : printable(value);
   const requestFields = (args: HaRecord) =>
-    spec.fields.filter((field) => field in args && (!target.includes(field) || printable(args[field]) === undefined));
+    spec.fields.filter((field) => field in args && (!target.includes(field) || targetText(args[field]) === undefined));
   const canDecide = (args: HaRecord) =>
     spec.compactRead !== undefined &&
-    target.every((field) => !(field in args) || (typeof args[field] === "string" && args[field].trim() !== "")) &&
+    target.every((field) => {
+      if (!(field in args)) return true;
+      const value = args[field];
+      return typeof value === "string"
+        ? value.trim() !== ""
+        : Array.isArray(value) &&
+            value.length > 0 &&
+            value.every((part) => typeof part === "string" && part.trim() !== "");
+    }) &&
     requestFields(args).every((field) => spec.compactRead?.includes(field));
   const preview = definePreview(schema, ({ args }) => {
     const fields = requestFields(args);
@@ -442,7 +454,7 @@ function haAction(title: string, spec: HaActionSpec): ActionPresentation {
   return {
     fallbackLabel: title,
     label: definePreview(schema, ({ args }) => {
-      const targets = target.flatMap((key) => printable(args[key]) ?? []).filter(Boolean);
+      const targets = target.flatMap((key) => targetText(args[key]) ?? []).filter(Boolean);
       return (
         <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>
           {spec.modeTitle?.(args) ?? title}
