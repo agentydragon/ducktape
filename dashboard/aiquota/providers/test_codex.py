@@ -206,11 +206,16 @@ def test_paid_credit_balance_is_distinct_from_banked_resets() -> None:
     assert result.available_reset_credits == 2
 
 
-async def test_refreshes_expired_access_token_before_usage(tmp_path: Path) -> None:
-    expired = _jwt(datetime.now(UTC) - timedelta(minutes=5))
+@pytest.mark.parametrize("stale_refresh", [False, True], ids=["expired-jwt", "old-refresh-with-opaque-token"])
+async def test_refreshes_stale_auth_before_usage(tmp_path: Path, stale_refresh: bool) -> None:
+    auth = _auth(
+        "opaque" if stale_refresh else _jwt(datetime.now(UTC) - timedelta(minutes=5)), refresh_token="old-refresh"
+    )
+    if stale_refresh:
+        auth["last_refresh"] = "2020-01-02T03:04:05.123456789Z"
     fresh = _jwt(datetime.now(UTC) + timedelta(days=10))
     path = tmp_path / "auth.json"
-    path.write_text(json.dumps(_auth(expired, refresh_token="old-refresh")))
+    path.write_text(json.dumps(auth))
     seen_get_tokens: list[str] = []
 
     def usage_side_effect(request: httpx.Request) -> httpx.Response:
