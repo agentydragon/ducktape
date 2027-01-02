@@ -130,14 +130,23 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract(staging_manifests:
     expected_policies = {GITHUB_AGENTYDRAGON_AGENT_POLICY, BASELINE_POLICY, BUILDBUDDY_POLICY}
     for name in ("public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"):
         assert expected_policies <= set(launches[name]), name
-    for name in ("public-coder-ducktape", "public-coder-ducktape-ssd"):
+    for name in ("public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"):
         session = cfg.session_presets[environment_preset_named(cfg, name).session_preset]
-        assert "agent-fork" in session.setup_script, name
-        assert "remote.pushDefault" in session.setup_script, name
-        assert "buildbuddy.remote-bazel-remote-name" in session.setup_script, name
+        assert "agent-fork" in session.instructions, name
+        assert "remote.pushDefault" in session.instructions, name
+        assert "buildbuddy.remote-bazel-remote-name" in session.instructions, name
+        assert "pre-commit install" in session.instructions, name
     assert environment_preset_named(cfg, "public-coder-ducktape").workspace.pool_name == "hdd-local"
     ssd = environment_preset_named(cfg, "public-coder-ducktape-ssd")
     assert ssd.workspace.pool_name == ssd.harness_store.pool_name == "ssd-local"
+
+
+def test_staging_session_presets_use_instructions_not_setup_fields() -> None:
+    assert staging.ENV.app is not None
+    for name, preset in staging.ENV.app.config.session_presets.items():
+        assert not preset.HasField("cwd"), name
+        assert not preset.HasField("setup_script"), name
+        assert "<Session ID>" in preset.instructions, name
 
 
 def test_staging_grants_no_organization_haiku_route(staging_manifests: list[dict[str, Any]]) -> None:

@@ -2625,8 +2625,8 @@ environment-ran harness". Both drop setup for Sampler Sessions, Haku's preset in
 Sessions, which stays the operator's call and blocks nothing in the Sampler chain. Dropping it also ends the case where a Sampler Session
 opened before its Environment is Ready fails setup and stays blocked (11:06 UTC: "Tbd").
 
-The ducktape presets' setup script ([`ducktape_session_setup.sh`](../../cluster/cdk8s/agentplane/ducktape_session_setup.sh))
-clones the repository and sets the fork remote. **Decided:** a short instruction replaces it, with no clone helper
+The Ducktape presets used a setup script to clone the repository and set the fork remote.
+**Decided:** [short instructions](../../cluster/cdk8s/agentplane/public_coder_instructions.md) replace it, with no clone helper
 in the image. Rai, 2026-12-31 20:36 UTC: "I would not even have a clone helper in the image I would just give a
 short instruction to agents on where they should work / possibly by default", "Like how public coder by default
 assumes ducktape".

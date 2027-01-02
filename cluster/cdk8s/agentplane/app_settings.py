@@ -147,23 +147,10 @@ PRESET_POD = environment_service_pb2.KubernetesPod(
 
 
 def session_preset(
-    *,
-    title: str,
-    harness: session_pb2.Harness,
-    model: str,
-    cwd: str = f"{WORKSPACE_ROOT}/{{session_id}}",
-    reasoning_effort: str | None = None,
-    instructions: str = "",
-    setup_script: str = "",
+    *, title: str, harness: session_pb2.Harness, model: str, reasoning_effort: str | None = None, instructions: str = ""
 ) -> public_config_pb2.SessionPreset:
     return public_config_pb2.SessionPreset(
-        title=title,
-        harness=harness,
-        model=model,
-        cwd=cwd,
-        reasoning_effort=reasoning_effort,
-        instructions=instructions,
-        setup_script=setup_script,
+        title=title, harness=harness, model=model, reasoning_effort=reasoning_effort, instructions=instructions
     )
 
 
