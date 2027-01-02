@@ -17,6 +17,21 @@ type ExportBacklog struct {
 	PendingEntries  int64
 }
 
+// PendingSessionsByID checks only the committed Sessions named by wakeups.
+func (s *Store) PendingSessionsByID(ctx context.Context, target string, ids []string) ([]historyexport.PendingSession, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	rows, err := sqlcdb.New(s.db).PendingExportSessionsByID(ctx, target, ids)
+	if err != nil {
+		return nil, err
+	}
+	sessions := make([]historyexport.PendingSession, 0, len(rows))
+	for _, row := range rows {
+		sessions = append(sessions, historyexport.PendingSession{ID: row.ID, Entries: int(row.Entries), CoalesceTurn: row.CoalesceTurn})
+	}
+	return sessions, nil
+}
+
 // HistoryExportBacklog returns aggregate journal backlog without exposing
 // Session IDs as metric labels. Each Sampler replica reads the same database,
 // so consumers must deduplicate these gauges across replicas.

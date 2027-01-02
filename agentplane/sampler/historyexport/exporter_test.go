@@ -50,6 +50,10 @@ func (acknowledgementOutbox) PendingSessions(context.Context, string, string, in
 	return nil, errors.New("unexpected pending-session read")
 }
 
+func (acknowledgementOutbox) PendingSessionsByID(context.Context, string, []string) ([]PendingSession, error) {
+	return nil, errors.New("unexpected keyed pending-session read")
+}
+
 // Force the ordering where History rejects the caller before the first Send.
 type rejectedAnnouncementConn struct{ grpc.ClientConnInterface }
 
@@ -180,7 +184,7 @@ func TestPendingScanSurvivesTransientErrors(t *testing.T) {
 	})
 	defer queue.queue.ShutDown()
 	queue.scanBackoff = workqueue.NewTypedItemExponentialFailureRateLimiter[string](time.Millisecond, time.Millisecond)
-	if err := queue.scanPending(ctx, outbox, "history", make(chan struct{}), nil, func() uint64 { return 0 }, Paging{}); !errors.Is(err, context.Canceled) {
+	if err := queue.scanPending(ctx, outbox, "history", nil, nil, Paging{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("scanPending err=%v, expected context.Canceled", err)
 	}
 	if outbox.scans != 3 || queue.queue.Len() != 1 {
@@ -199,7 +203,7 @@ func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
 	defer queue.queue.ShutDown()
 	done := make(chan error, 1)
 	go func() {
-		done <- queue.scanPending(ctx, outbox, "history", make(chan struct{}), ticks, func() uint64 { return 0 }, Paging{})
+		done <- queue.scanPending(ctx, outbox, "history", nil, ticks, Paging{})
 	}()
 
 	for scan := 0; scan < 2; scan++ {
@@ -215,6 +219,60 @@ func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
 	if queue.queue.Len() != 1 {
 		t.Fatalf("periodic scan did not enqueue the pending Session: queue length=%d", queue.queue.Len())
 	}
+}
+
+type observedScan struct {
+	ids       []string
+	reconcile bool
+}
+
+type hintOutbox struct {
+	acknowledgementOutbox
+	scans chan observedScan
+}
+
+func (o hintOutbox) PendingSessions(_ context.Context, _ string, _ string, _ int, reconcile bool) ([]PendingSession, error) {
+	o.scans <- observedScan{reconcile: reconcile}
+	return nil, nil
+}
+
+func (o hintOutbox) PendingSessionsByID(_ context.Context, _ string, ids []string) ([]PendingSession, error) {
+	o.scans <- observedScan{ids: ids}
+	return []PendingSession{{ID: ids[0]}}, nil
+}
+
+func TestPendingScanHandlesKeyedLegacyAndGapWakeups(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	outbox := hintOutbox{scans: make(chan observedScan, 8)}
+	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, nil)
+	defer queue.queue.ShutDown()
+	gap := make(chan struct{}, 1)
+	for _, id := range []string{"second", "first", "second"} {
+		queue.hint(id)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- queue.scanPending(ctx, outbox, "history", gap, nil, Paging{})
+	}()
+	defer func() {
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("scanPending: %v", err)
+		}
+	}()
+	expect := func(ids []string, reconcile bool) {
+		t.Helper()
+		scan := channeltest.ReceiveWithin(t, time.Second, outbox.scans, "pending outbox read")
+		if !slices.Equal(scan.ids, ids) || scan.reconcile != reconcile {
+			t.Fatalf("scan = %+v, want ids=%v reconcile=%v", scan, ids, reconcile)
+		}
+	}
+	expect(nil, true)
+	expect([]string{"first", "second"}, false)
+	queue.hint("")
+	expect(nil, false)
+	gap <- struct{}{}
+	expect(nil, true)
 }
 
 type pageRecorder struct {
