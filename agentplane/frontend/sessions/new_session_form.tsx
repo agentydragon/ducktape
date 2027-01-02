@@ -26,6 +26,8 @@ import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../proto/session_pb";
 import type { EnvironmentRef } from "../environments/client";
 import { EnvironmentIdentity } from "./environment_identity";
+import type { SessionOptions } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { parseSessionOptions, sessionOptionsText, SessionOptionsDisclosure } from "./session_options";
 
 /**
  * What a new Session is created with. It starts from the Environment's preset and the operator edits it
@@ -57,7 +59,7 @@ export function NewSessionForm({
   creating: boolean;
   offerAuthored?: boolean;
   launch?: string | null;
-  onCreate: (spec: SessionSpec, setupScript: string, authored: boolean) => void;
+  onCreate: (spec: SessionSpec, setupScript: string, authored: boolean, options: SessionOptions) => void;
   onClose: () => void;
   onError: (message: string) => void;
 }): JSX.Element {
@@ -67,6 +69,8 @@ export function NewSessionForm({
   const [instructions, setInstructions] = useState("");
   const [cwdTemplate, setCwdTemplate] = useState("/state/workspaces/{session_id}");
   const [setupScript, setSetupScript] = useState("");
+  const [optionsText, setOptionsText] = useState(() => sessionOptionsText());
+  const parsedOptions = parseSessionOptions(optionsText);
   const [inheritsDefaults, setInheritsDefaults] = useState(false);
   const appliedPreset = useRef<string | null | undefined>(undefined);
   // Create-form offerings; existing Sessions retain their harness and model.
@@ -103,6 +107,7 @@ export function NewSessionForm({
     setInstructions(defaults.instructions ?? "");
     setCwdTemplate(defaults.cwd ?? "/state/workspaces/{session_id}");
     setSetupScript(defaults.setupScript ?? "");
+    setOptionsText(sessionOptionsText(defaults.options));
   });
 
   useEffect(() => {
@@ -158,6 +163,7 @@ export function NewSessionForm({
   const disabledReason = creating
     ? "A session is being created. Wait for this attempt to finish."
     : (unavailableReason ??
+      (parsedOptions.error ? "Correct the Session options before creating a session." : null) ??
       (!model
         ? modelCatalog === null
           ? "Waiting for the model catalog to load."
@@ -230,6 +236,12 @@ export function NewSessionForm({
             value={cwdTemplate}
             onChange={(event) => setCwdTemplate(event.currentTarget.value)}
           />
+          <SessionOptionsDisclosure
+            text={optionsText}
+            onChange={setOptionsText}
+            parsed={parsedOptions}
+            disabled={creating}
+          />
           <Disclosure summary="Session setup script" keepMounted>
             <DisclosureBody>
               <Textarea
@@ -277,6 +289,7 @@ export function NewSessionForm({
                 onClick={() =>
                   model &&
                   target &&
+                  parsedOptions.value &&
                   onCreate(
                     create(SessionSpecSchema, {
                       placement: {
@@ -297,7 +310,8 @@ export function NewSessionForm({
                       instructions,
                     }),
                     setupScript,
-                    Boolean(offerAuthored && harness === Harness.CENTRAL_SAMPLER && authored)
+                    Boolean(offerAuthored && harness === Harness.CENTRAL_SAMPLER && authored),
+                    parsedOptions.value
                   )
                 }
               >

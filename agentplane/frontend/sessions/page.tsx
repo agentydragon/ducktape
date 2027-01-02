@@ -11,6 +11,7 @@ import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
 import { type SessionListItem, getSessionListItem } from "./inventory";
 import { attachSession } from "./dispatcher_client";
+import { StoredSessionOptions } from "./session_options";
 import { sessionEnvironmentUid } from "./placement";
 import { Harness } from "../../proto/session_pb";
 import {
@@ -333,6 +334,15 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         )}
         {/* The rename in the header and the composer's Resume Environment report here. */}
         <SessionRenameFailure sessionId={sessionId} />
+        {session?.options && (
+          <LastSeen status={sessionsLive.stream}>
+            <StoredSessionOptions
+              sessionId={sessionId}
+              options={session.options}
+              editable={sessionActivityFresh(sessionsLive)}
+            />
+          </LastSeen>
+        )}
         {environment && <LifecycleFailure environment={environment} />}
         {sessionItem && materializationUnconfirmed && (
           <Text role="alert" c="red">

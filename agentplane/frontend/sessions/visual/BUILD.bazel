@@ -212,9 +212,11 @@ agentplane_ts_visual_test(
     title = "session dispatcher",
     deps = [
         "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/sessions/testing:session_fixtures",
         "//agentplane/frontend/sessions/testing:session_ids",
         "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
+        "//agentplane/frontend/testing:fetch_mock",
         "//agentplane/frontend/testing:network",
         "//agentplane/frontend/testing:visual_app",
     ],

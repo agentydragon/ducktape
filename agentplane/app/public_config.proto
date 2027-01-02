@@ -6,6 +6,7 @@ edition = "2023";
 package agentplane.app.config;
 
 import "agentplane/controlplane/environments/api/environment_service.proto";
+import "agentplane/controlplane/session_dispatcher/api/session_dispatcher.proto";
 import "agentplane/proto/session.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -26,6 +27,7 @@ message SessionPreset {
   string reasoning_effort = 5;
   string instructions = 6;
   string setup_script = 7 [(buf.validate.field).string.max_len = 65536];
+  agentplane.runner_gateway.dispatcher.SessionOptions options = 8;
 }
 
 // The app resolves the pool name to a UID before allocation.

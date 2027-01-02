@@ -3,7 +3,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { appServiceClient } from "../transport/app_service_client";
 import { required } from "../transport/response_fields";
 import { type SessionMetadata, type SessionOverridesSchema } from "../../app/api/app_service_pb";
-import { type Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { type Session, type SessionOptions } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type EnvironmentRef } from "../environments/client";
 import type { SessionSpec } from "../../proto/session_pb";
 import { sessionEnvironmentUid } from "./placement";
@@ -14,7 +14,8 @@ export async function createSession(
   identityUid: string,
   sessionId: string,
   spec: SessionSpec,
-  setupScript?: string | null
+  setupScript?: string | null,
+  options?: SessionOptions
 ): Promise<Session> {
   const setupScriptOverride: MessageInitShape<typeof SessionOverridesSchema>["setupScriptOverride"] =
     setupScript === undefined
@@ -26,6 +27,7 @@ export async function createSession(
     sessionId,
     environmentUid: target.uid,
     identityUid,
+    options,
     overrides: {
       // The form owns all the scalar fields. Send an empty value explicitly to clear a preset value.
       cwd: spec.cwd,

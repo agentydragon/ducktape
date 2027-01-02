@@ -86,6 +86,18 @@ visual("test_environment", "both", async (page, capture) => {
   await expect(page.getByRole("combobox", { name: "Model" })).not.toHaveValue("");
   await expect(page.getByRole("button", { name: "Create session" })).toBeEnabled();
   await capture({ target: page.locator("#app"), checkpoint: "new_session" });
+  const options = page.getByRole("button", { name: "Session options", exact: true });
+  const optionsEditor = page.getByRole("textbox", { name: "Options (protobuf JSON)" });
+  await expect(options).toHaveAttribute("aria-expanded", "false");
+  await options.click();
+  await expect(optionsEditor).toHaveValue("{}");
+  await optionsEditor.fill("{");
+  await expect(page.getByRole("button", { name: "Create session" })).toBeDisabled();
+  await scrollIntoView(optionsEditor);
+  await capture({ target: page.locator("#app"), checkpoint: "options_validation" });
+  await optionsEditor.fill("{}");
+  await expect(page.getByRole("button", { name: "Create session" })).toBeEnabled();
+  await options.click();
   for (const [label, checkpoint] of [
     ["Standing instructions", "standing_instructions"],
     ["Session setup script", "session_setup_script"],
