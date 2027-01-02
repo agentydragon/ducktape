@@ -367,13 +367,16 @@ func TestForwardRuntimeBackpressuresExecutorOutputBurst(t *testing.T) {
 	if err != nil || opened.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("execution session readiness = %v, %v", opened, err)
 	}
+	if got := opened.GetWorkspaceRoot(); got == "" || got != r.config.WorkspaceRoot {
+		t.Fatalf("workspace root = %q, want %q", got, r.config.WorkspaceRoot)
+	}
 	var transferred int
 	for i := range burst {
 		response, err := stream.Recv()
 		if err != nil {
 			t.Fatalf("receive notification %d: %v", i, err)
 		}
-		if len(response.GetNativeFrames()) != 1 {
+		if response.GetWorkspaceRoot() != "" || len(response.GetNativeFrames()) != 1 {
 			t.Fatalf("notification response %d = %v", i, response)
 		}
 		frame := response.GetNativeFrames()[0]

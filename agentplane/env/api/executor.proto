@@ -87,6 +87,8 @@ message OpenSessionResponse {
   string incarnation_uid = 4;
   // Coalesced wakeup: clients read process cursors for authoritative state.
   bool process_changed = 5;
+  // Runtime's absolute workspace directory on a successful open or resume.
+  string workspace_root = 6;
   repeated ExecutionNativeFrame native_frames = 20;
 }
 // Caller-selected IDs correlate requests and evidence; they are not retry or admission receipts.
