@@ -17,7 +17,7 @@ func fixtureConfig() *samplerconfig.Settings {
 }
 
 func fixtureSettings() Settings {
-	return Settings{fixtureConfig()}
+	return Settings{Settings: fixtureConfig()}
 }
 
 func anthropicModel() *samplerconfig.Model {

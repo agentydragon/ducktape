@@ -133,10 +133,8 @@ message Settings {
   string platform_instructions = 11 [(buf.validate.field).string.pattern = "\\S"];
   reserved 12, 13;
   reserved service_callers, admin_service_callers;
-  string code_mode_host = 14 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.min_len = 1
-  ];
+  // CLEANUP(added 2027-01-02): accept this old key until all pinned staging settings omit it.
+  string code_mode_host = 14;
   string executor_inherit = 101 [
     (buf.validate.field).required = true,
     (buf.validate.field).string = {in: ["all", "core", "none"]}
@@ -337,7 +335,7 @@ message Settings {
   CodeModePoolReaderLimits code_mode_pool_reader = 95;
   // Direct service grants for the HarnessHost and SamplerAdminService RPCs this server implements.
   ServiceCallerMethods service_caller_methods = 96;
-  // Selects where new exec calls run. Omission retains the legacy stdio backend.
+  // CLEANUP(added 2027-01-02): accept this old key until all pinned staging settings omit it.
   CodeModeBackend code_mode_backend = 97 [(buf.validate.field).enum.defined_only = true];
   // Keep these limits and the pool reader during rollback while pool handles remain live.
   agentplane.code_mode.CellLimits code_mode_cell_limits = 98;

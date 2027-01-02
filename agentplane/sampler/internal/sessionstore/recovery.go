@@ -172,6 +172,16 @@ func readCodeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (codeHostSt
 // With nothing lost, the stale host marker is cleared with the notice as before; unrelated
 // (non-model) tool calls stay with their ordinary dispatcher and the notice follows once they settle.
 func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instanceID string, encoding protocol.ExecEncoding) (bool, error) {
+	return s.reconcileCodeHostLoss(ctx, owner, instanceID, encoding, false)
+}
+
+// ReconcileRetiredCodeHost also treats any legacy live cell as lost when no stdio host can run.
+// CLEANUP(added 2027-01-02): remove with legacy intent recovery after staging has no pending legacy cells.
+func (s *Store) ReconcileRetiredCodeHost(ctx context.Context, owner Owner, encoding protocol.ExecEncoding) (bool, error) {
+	return s.reconcileCodeHostLoss(ctx, owner, uuid.Nil.String(), encoding, true)
+}
+
+func (s *Store) reconcileCodeHostLoss(ctx context.Context, owner Owner, instanceID string, encoding protocol.ExecEncoding, retired bool) (bool, error) {
 	if _, err := uuid.Parse(instanceID); err != nil {
 		recordRecoveryOperationFailure(ctx, samplermetrics.ReconcileCodeHostLoss, protocol.ErrInvalid)
 		return false, protocol.ErrInvalid
@@ -188,6 +198,13 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		}
 		previous, staleWork := state.previous, state.staleWork
 		hostLost := previous != nil && *previous != instanceID
+		if retired && !hostLost && !staleWork {
+			// Even a same-generation cell with no stamped host cannot resume on the pool.
+			hostLost, err = sqlcdb.New(tx).HasLiveCell(ctx, conversation.ID)
+			if err != nil {
+				return err
+			}
+		}
 		if !hostLost && !staleWork && !state.settleableBlock {
 			return nil
 		}

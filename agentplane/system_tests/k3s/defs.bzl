@@ -143,6 +143,7 @@ CODEX_HARNESSES_IMAGES = {
 }
 CENTRAL_IMAGES = {
     "//agentplane/sampler/cmd:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler:unset",
+    "//agentplane/sampler/supervisor_image:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-code-mode-supervisor:unset",
 }
 PKI_IMAGES = {
     "@cert_manager_controller_linux_amd64": CERT_MANAGER_CONTROLLER_REFERENCE,

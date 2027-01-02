@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
@@ -719,6 +720,61 @@ func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
 	}
 	if _, err := clients.Client("unconfigured"); err == nil {
 		t.Fatal("returned a client for an unconfigured connection")
+	}
+}
+
+func TestServiceSettingsAcceptLegacyKeysBeforeTheRenderStopsWritingThem(t *testing.T) {
+	for _, withLegacyKeys := range []bool{true, false} {
+		name := "no_legacy_keys"
+		if withLegacyKeys {
+			name = "legacy_keys"
+		}
+		t.Run(name, func(t *testing.T) {
+			config := fixtureConfig()
+			config.CodeModePoolReader = &samplerconfig.CodeModePoolReaderLimits{
+				RecoveryBatch: proto.Int32(4), MaxEventWindow: proto.Int32(8),
+			}
+			config.CodeModePoolCalls = &samplerconfig.CodeModePoolCallLimits{
+				MaxInFlight: proto.Int32(4), RescanInterval: durationpb.New(time.Second),
+			}
+			config.CodeModeCellLimits = &codemodepb.CellLimits{
+				HeapBytes: 16 << 20, ExternalBytes: 1 << 20, RunTime: durationpb.New(time.Minute),
+				UnreadOutputBytes: 512, StoreValueBytes: 64, StoreSessionKeys: 4, StoreSessionBytes: 128, CallResultBytes: 512,
+			}
+			if withLegacyKeys {
+				config.CodeModeHost = proto.String("/fixture/unused-host")
+				config.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL.Enum()
+			} else {
+				config.CodeModeHost, config.CodeModeBackend = nil, nil
+			}
+			path := filepath.Join(t.TempDir(), "settings.json")
+			write := func(config *samplerconfig.Settings) {
+				t.Helper()
+				encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(config)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, encoded, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(config)
+			if s, err := LoadServiceSettings(path); err != nil || !s.PoolOnly() {
+				t.Fatalf("serving settings = %+v, %v; want the pool enabled", s, err)
+			}
+			var invalid *ValidationError
+			config.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_CODEX_STDIO.Enum()
+			write(config)
+			if _, err := LoadServiceSettings(path); !errors.As(err, &invalid) || invalid.Field() != "code_mode_backend" {
+				t.Fatalf("explicit stdio backend: got %v, want settings validation failure", err)
+			}
+			config.CodeModeBackend = nil
+			config.CodeModePoolCalls = nil
+			write(config)
+			if _, err := LoadServiceSettings(path); !errors.As(err, &invalid) || !strings.Contains(invalid.Error(), "code_mode_pool_calls") {
+				t.Fatalf("missing pool callback limits: got %v, want settings validation failure", err)
+			}
+		})
 	}
 }
 
