@@ -445,6 +445,7 @@ data:
               - /agentplane.executor.Executor/CloseFile
           process_delegation:
             tool_hosts: true
+        liveness_timeout: 30s
       resource_metrics:
         url: http://mimir-gateway.monitoring.svc.cluster.local/prometheus
         request_timeout: 3s
