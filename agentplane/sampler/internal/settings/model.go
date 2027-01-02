@@ -63,6 +63,14 @@ func API(model *samplerconfig.Model) protocol.APIStyle {
 	return protocol.APIStyle(model.GetApi())
 }
 
+// ProviderEffort returns the provider's value for the Session effort.
+func ProviderEffort(model *samplerconfig.Model, effort string) string {
+	if value, ok := model.GetProviderReasoningEfforts()[effort]; ok {
+		return value
+	}
+	return effort
+}
+
 // ExecEncoding is the model route's exec tool encoding, or "" when exec_tool_encoding is unset.
 func ExecEncoding(model *samplerconfig.Model) protocol.ExecEncoding {
 	switch model.GetExecToolEncoding() {

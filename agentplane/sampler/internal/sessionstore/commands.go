@@ -11,6 +11,7 @@ import (
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
@@ -333,7 +334,8 @@ func (s *Store) DrainSteeringCommands(ctx context.Context, owner Owner, sessionI
 func (s *Store) applyEffortChange(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, commandID, effort string) error {
 	previous := session.Effort
 	session.Effort = effort
-	if err := conversation.apply(func(state protocol.Context) error { return state.ChangeEffort(effort) }); err != nil {
+	providerEffort := samplersettings.ProviderEffort(s.models[session.Model], effort)
+	if err := conversation.apply(func(state protocol.Context) error { return state.ChangeEffort(providerEffort) }); err != nil {
 		return err
 	}
 	if err := setCommandOutcome(ctx, tx, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {

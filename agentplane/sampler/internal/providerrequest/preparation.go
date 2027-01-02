@@ -103,7 +103,7 @@ func AnthropicParams(p Preparation, instructions *string) (anthropic.RequestPara
 	if err != nil {
 		return anthropic.RequestParams{}, err
 	}
-	return anthropic.RequestParams{Model: p.Model.GetProviderModel(), Effort: effort, Instructions: instructions, Tools: tools}, nil
+	return anthropic.RequestParams{Model: p.Model.GetProviderModel(), Effort: samplersettings.ProviderEffort(p.Model, effort), Instructions: instructions, Tools: tools}, nil
 }
 
 func Prepare(store content.ReadWriter, snapshot Snapshot, preparation Preparation) (Recipe, error) {
@@ -120,18 +120,19 @@ func Prepare(store content.ReadWriter, snapshot Snapshot, preparation Preparatio
 func (chatNative) prepare(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
 	profile, system := snapshot.PreviousProfileID, snapshot.PreviousFirstID
 	sampling := chatcompletions.SamplingFromConfig(p.Model.GetChatSampling())
+	effort := samplersettings.ProviderEffort(p.Model, p.SessionEffort)
 	if profile == "" {
 		tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets)
 		if err != nil {
 			return Recipe{}, err
 		}
-		profile, system, err = chatcompletions.PrepareRequest(store, p.Model.GetProviderModel(), p.SessionEffort, sampling, snapshot.Instructions, tools)
+		profile, system, err = chatcompletions.PrepareRequest(store, p.Model.GetProviderModel(), effort, sampling, snapshot.Instructions, tools)
 		if err != nil {
 			return Recipe{}, err
 		}
 	} else {
 		var err error
-		profile, err = chatcompletions.PrepareNextProfile(store, profile, p.Model.GetProviderModel(), p.SessionEffort, sampling)
+		profile, err = chatcompletions.PrepareNextProfile(store, profile, p.Model.GetProviderModel(), effort, sampling)
 		if err != nil {
 			return Recipe{}, err
 		}
@@ -160,7 +161,7 @@ func (responsesNative) prepare(store content.ReadWriter, snapshot Snapshot, p Pr
 		return Recipe{}, err
 	}
 	params := responses.RequestParams{
-		Model: p.Model.GetProviderModel(), Effort: p.SessionEffort,
+		Model: p.Model.GetProviderModel(), Effort: samplersettings.ProviderEffort(p.Model, p.SessionEffort),
 		Attribution: p.Attribution, Instructions: snapshot.Instructions, Tools: tools,
 		Store: p.Model.GetResponses().GetStore(),
 	}

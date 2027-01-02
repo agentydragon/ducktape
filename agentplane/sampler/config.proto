@@ -603,6 +603,11 @@ message Model {
     message: "anthropic_messages reasoning efforts must be low, medium, high, xhigh or max"
     expression: "this.api != 'anthropic_messages' || this.reasoning_efforts.all(effort, effort in ['low', 'medium', 'high', 'xhigh', 'max'])"
   };
+  option (buf.validate.message).cel = {
+    id: "model.provider_reasoning_efforts"
+    message: "provider_reasoning_efforts keys must be listed in reasoning_efforts"
+    expression: "this.provider_reasoning_efforts.all(effort, effort in this.reasoning_efforts)"
+  };
   // api_dialect 1 = RESPONSES_DIALECT_LITE (integer literal: see the enum-name TODO on Settings).
   option (buf.validate.message).cel = {
     id: "model.auto_compact_tokens"
@@ -651,6 +656,8 @@ message Model {
     min_items: 1
     unique: true
   }];
+  // Maps Session effort names to provider request values. Unmapped names pass through unchanged.
+  map<string, string> provider_reasoning_efforts = 15 [(buf.validate.field).map.values.string.min_len = 1];
 }
 
 // How the model receives the exec tool.

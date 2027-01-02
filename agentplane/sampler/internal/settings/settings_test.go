@@ -182,6 +182,14 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.Models["test-model"].ExecToolEncoding = samplerconfig.ExecEncoding(99).Enum()
 		}, "models.exec_tool_encoding", "enum.defined_only"},
 		{"no efforts", func(c *samplerconfig.Settings) { c.Models["test-model"].ReasoningEfforts = nil }, "models.reasoning_efforts", "repeated.min_items"},
+		{"provider effort alias outside route efforts", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].ReasoningEfforts = []string{"high"}
+			c.Models["test-model"].ProviderReasoningEfforts = map[string]string{"persistent": "disabled"}
+		}, "", "model.provider_reasoning_efforts"},
+		{"empty provider effort alias", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].ReasoningEfforts = []string{"high"}
+			c.Models["test-model"].ProviderReasoningEfforts = map[string]string{"high": ""}
+		}, "", "string.min_len"},
 		{"missing provider model", func(c *samplerconfig.Settings) { c.Models["test-model"].ProviderModel = nil }, "models.provider_model", "required"},
 		{"missing base URL", func(c *samplerconfig.Settings) { c.Connections["provider"].BaseUrl = nil }, "connections.base_url", "required"},
 		{"prompt cache TTL", func(c *samplerconfig.Settings) {

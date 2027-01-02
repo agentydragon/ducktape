@@ -281,7 +281,7 @@ func (a anthropicAdapter) PrepareCompaction(c *sessionstore.Conversation, s *ses
 		return nil, err
 	}
 	params.Context = c.Context().(*anthropic.Context)
-	plan, err := anthropic.PrepareCompaction(params, a.config.GetAnthropicMessages(), "", s.Effort)
+	plan, err := anthropic.PrepareCompaction(params, a.config.GetAnthropicMessages(), "", samplersettings.ProviderEffort(a.config, s.Effort))
 	if err != nil {
 		return nil, err
 	}

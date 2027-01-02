@@ -125,6 +125,48 @@ func TestResponsesCompactionFollowsProjectedHistory(t *testing.T) {
 	}
 }
 
+func TestResponsesProviderEffort(t *testing.T) {
+	config := &samplerconfig.Model{
+		Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(),
+		Responses:                &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()},
+		ReasoningEfforts:         []string{"persistent", "high"},
+		ProviderReasoningEfforts: map[string]string{"persistent": "disabled"},
+	}
+	for _, test := range []struct {
+		name, sessionEffort, providerEffort string
+		compaction                          bool
+	}{
+		{name: "mapped", sessionEffort: "persistent", providerEffort: "disabled"},
+		{name: "unmapped", sessionEffort: "high", providerEffort: "high"},
+		{name: "compaction", sessionEffort: "persistent", providerEffort: "disabled", compaction: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			memory := providertest.MemoryContent{}
+			preparation := Preparation{Model: config, SessionEffort: test.sessionEffort, Compaction: test.compaction}
+			recipe, err := Prepare(memory, Snapshot{API: protocol.APIStyleResponses}, preparation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wire, err := Render(memory, protocol.APIStyleResponses, recipe.ProfileID, append(recipe.PrefixIDs, recipe.SuffixIDs...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var request struct {
+				Reasoning *responses.ReasoningConfig `json:"reasoning"`
+			}
+			if err := json.Unmarshal(wire, &request); err != nil {
+				t.Fatal(err)
+			}
+			if request.Reasoning == nil || request.Reasoning.Effort != test.providerEffort {
+				t.Fatalf("request reasoning = %+v, want effort %q", request.Reasoning, test.providerEffort)
+			}
+			if preparation.SessionEffort != test.sessionEffort {
+				t.Fatalf("Session effort = %q, want %q", preparation.SessionEffort, test.sessionEffort)
+			}
+		})
+	}
+}
+
 func TestResponsesRouteStoreReachesSamplingAndCompactionRequests(t *testing.T) {
 	for _, test := range []struct {
 		dialect    string

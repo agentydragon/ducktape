@@ -40,6 +40,7 @@ const (
 // Store owns the central sampler's durable conversation, Session and evidence records.
 type Store struct {
 	db                         *sql.DB
+	models                     map[string]*samplerconfig.Model
 	operationTimeout           time.Duration
 	providerProgressCoalescing time.Duration
 	providerRetry              providerRetryPolicy
@@ -61,6 +62,7 @@ func NewReader(db *sql.DB, operationTimeout time.Duration) *Store {
 func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.Settings) *Store {
 	return &Store{
 		db: db, operationTimeout: operationTimeout, now: time.Now,
+		models:                     settings.GetModels(),
 		workingSetBytes:            settings.Buffers().WorkingSetBytes,
 		workingSetEntries:          settings.Buffers().WorkingSetEntries,
 		providerProgressCoalescing: settings.ProviderProgressLeaseCoalescing(),
