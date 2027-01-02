@@ -404,7 +404,7 @@ message ListActionGroupsRequest {
       message: "field_mask must contain at least one path when present"
       expression: "this.paths.size() > 0"
     },
-    (agentplane.proto.agent_field_description) = "The fields of each ActionGroup to return, as comma-separated lowerCamelCase paths such as actions,available or health.state. Omit for all visible fields; key is always returned. A repeated field must be the last part of a path."
+    (agentplane.proto.agent_field_description) = "The fields of each ActionGroup to return, as comma-separated lowerCamelCase paths such as actions.name,available or health.state. Omit for all visible fields; key is always returned."
   ];
 }
 

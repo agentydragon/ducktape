@@ -194,13 +194,29 @@ func TestListActionGroupsProjectsTheAuthorizedCatalog(t *testing.T) {
 	}
 }
 
+func TestListActionGroupsProjectsEachActionName(t *testing.T) {
+	s := serveWith(t, testCatalog(t))
+	got, err := s.client.ListActionGroups(as(t, callerCertificate), &action_servicepb.ListActionGroupsRequest{
+		FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"actions.name"}},
+	})
+	want := []*action_servicepb.ActionGroup{
+		{Key: "test-mcp", Actions: []*action_servicepb.Action{{Name: "test-delete"}, {Name: "test-list"}, {Name: "test-read"}}},
+		{Key: "test-offline"},
+		{Key: "test-wait"},
+	}
+	if err != nil || !equalGroups(got.GetActionGroups(), want) {
+		t.Fatalf("masked catalog = %v, %v; want keys and Action names only", got, err)
+	}
+}
+
 func TestListActionGroupsRejectsTheSameInvalidPathsAsWatch(t *testing.T) {
 	s := serveWith(t, testCatalog(t))
 	ctx := as(t, callerCertificate)
 	for name, paths := range map[string][]string{
-		"empty mask":      {},
-		"unknown path":    {"unknown"},
-		"repeated prefix": {"actions.name"},
+		"empty mask":             {},
+		"unknown path":           {"unknown"},
+		"repeated scalar prefix": {"direct_tools.name"},
+		"map prefix":             {"actions.input_schema.fields.name"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := s.client.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{
@@ -419,13 +435,17 @@ func TestGroupWatchDefaultsToAllKindsAndComparesSelectedFields(t *testing.T) {
 	groups := testCatalog(t)
 	s := serveWith(t, groups)
 	stream, err := s.client.WatchActionGroups(as(t, callerCertificate), &action_servicepb.WatchActionGroupsRequest{
-		FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"available"}},
+		FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"available", "actions.name"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	opening := grpcstream.Opening(t, stream)
-	want := []*action_servicepb.ActionGroup{{Key: "test-mcp", Available: true}, {Key: "test-offline"}, {Key: "test-wait", Available: true}}
+	want := []*action_servicepb.ActionGroup{
+		{Key: "test-mcp", Available: true, Actions: []*action_servicepb.Action{{Name: "test-delete"}, {Name: "test-list"}, {Name: "test-read"}}},
+		{Key: "test-offline"},
+		{Key: "test-wait", Available: true},
+	}
 	if !equalGroups(opening, want) {
 		t.Fatalf("projected groups = %v", opening)
 	}
@@ -440,7 +460,7 @@ func TestGroupWatchRejectsInvalidSelectors(t *testing.T) {
 		{ExecutorKinds: []action_servicepb.ExecutorKind{0}},
 		{ExecutorKinds: []action_servicepb.ExecutorKind{999}},
 		{FieldMask: &fieldmaskpb.FieldMask{}},
-		{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"actions.name"}}},
+		{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"direct_tools.name"}}},
 		{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"unknown"}}},
 	} {
 		stream, err := s.client.WatchActionGroups(as(t, callerCertificate), request)
