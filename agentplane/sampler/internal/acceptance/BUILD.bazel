@@ -80,11 +80,16 @@ _X_DEFS = {
     "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance.codexRlocation": "$(rlocationpath @agentplane_codex_cli_linux_x64//:codex_binary)",
 }
 
+# The worker requires Landlock ABI 6. Boot a fresh guest so a saved snapshot
+# from before the hosted kernel upgrade cannot supply the old syscall table.
+_POOL_EXEC_PROPERTIES = {"test.recycle-runner": "false"}
+
 go_test(
     name = "acceptance_test",
     size = "medium",
     srcs = _ACCEPTANCE_SRCS,
     data = _DATA,
+    exec_properties = _POOL_EXEC_PROPERTIES,
     # No library to embed, so name the test package's import path for x_defs to match.
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance",
     race = "on",
@@ -107,7 +112,7 @@ go_test(
         args = ["-test.run=^" + prefix],
         data = _DATA,
         env_inherit = env_inherit,
-        exec_properties = {"test.env-secrets": secret},
+        exec_properties = _POOL_EXEC_PROPERTIES | {"test.env-secrets": secret},
         importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance",
         race = "on",
         tags = [
