@@ -193,9 +193,7 @@ recovery or continuation depends on those bytes.
 ## Code Mode backend
 
 The serving Sampler starts new cells in the PostgreSQL pool. It requires the
-pool reader, callback and cell limits. Staging settings may still contain
-`code_mode_host` and `code_mode_backend` during rollout; the serving Sampler
-does not use either value.
+pool reader, callback and cell limits.
 
 ## Code Mode host frames
 
