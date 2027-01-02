@@ -23,7 +23,7 @@ from pathlib import Path
 from devinfra.buildbuddy.ci.bes import BuildBuddyError, Invocation, Output, fetch_blob
 from devinfra.ci import publication_cli
 from devinfra.ci.image_registry import DIGEST_SUFFIX, Registry, registry_digest, repo_for
-from devinfra.ci.publication_test_verdicts import TestEvidence, TestGate
+from devinfra.ci.publication_test_verdicts import TestEvidence
 from devinfra.oci.crane import Crane
 
 
@@ -174,18 +174,14 @@ def matrix_include(decisions: list[Decision], tests: TestEvidence) -> list[dict[
     for decision in decisions:
         if not decision.needs_push:
             continue
-        gate = tests.publication_gate(decision.image.name, decision.image.test, action="pushed")
-        if gate is TestGate.BLOCK:
-            continue
         row = {
             "image_name": decision.image.name,
             "image": decision.image.target,
             "test_target": decision.image.test or "",
             "registry": decision.image.registry,
         }
-        if gate is TestGate.REUSE:
-            row["reuse_test_verdict"] = "true"
-        rows.append(row)
+        if row := tests.apply_publication_gate(row, decision.image.name, decision.image.test, action="pushed"):
+            rows.append(row)
     return rows
 
 

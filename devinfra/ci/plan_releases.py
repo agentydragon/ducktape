@@ -39,7 +39,7 @@ from pathlib import Path
 
 from devinfra.buildbuddy.ci.bes import Output
 from devinfra.ci import publication_cli
-from devinfra.ci.publication_test_verdicts import TestEvidence, TestGate
+from devinfra.ci.publication_test_verdicts import TestEvidence
 from devinfra.ci.release_assets import Release, load_releases, resolve_asset_output
 from devinfra.ci.release_content_hash import content_tag, release_content_hash_from_digests
 from devinfra.ci.release_lookup import ReleaseLookupError, release_exists
@@ -101,13 +101,9 @@ def matrix_include(decided: list[tuple[Release, bool]], tests: TestEvidence) -> 
     for release, published in decided:
         if published:
             continue
-        gate = tests.publication_gate(release.pkg, release.tests, action="released")
-        if gate is TestGate.BLOCK:
-            continue
         row = release.as_matrix_row()
-        if gate is TestGate.REUSE:
-            row["reuse_test_verdict"] = "true"
-        rows.append(row)
+        if row := tests.apply_publication_gate(row, release.pkg, release.tests, action="released"):
+            rows.append(row)
     return rows
 
 

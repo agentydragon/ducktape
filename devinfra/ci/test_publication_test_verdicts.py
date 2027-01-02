@@ -100,6 +100,22 @@ def test_a_selector_is_blocked_by_any_of_its_failed_labels() -> None:
     assert not evidence.already_failed("//a:test")[0]
 
 
+def test_apply_publication_gate_to_matrix_metadata() -> None:
+    row = {"pkg": "app"}
+
+    blocked = TestEvidence(problem=None, failed_labels=frozenset({"//a:test"}))
+    assert blocked.apply_publication_gate(row, "app", "//a:test", action="released") is None
+
+    unknown = TestEvidence(problem="test evidence is unavailable")
+    assert unknown.apply_publication_gate(row, "app", "//a:test", action="released") == row
+
+    reusable = evidence_for(push_sweep([summary("//a:test", "PASSED")]))
+    assert reusable.apply_publication_gate(row, "app", "//a:test", action="released") == {
+        "pkg": "app",
+        "reuse_test_verdict": "true",
+    }
+
+
 @pytest.mark.parametrize(
     "summaries", [[summary("//a:test", "PASSED")], [dataclasses.replace(summary("//a:test", "PASSED"), cached_count=1)]]
 )
