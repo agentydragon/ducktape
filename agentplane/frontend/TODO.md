@@ -99,3 +99,14 @@ tool's JSON); decide whether they also need inline markers or an approval-card w
 The System page does not probe the Kubernetes API, whose reachability the app has but does not probe
 (the live views show only the watch's freshness). Consider a Kubernetes API probe beside the others in `app/internal/server/runtime.go` if an
 operator wants to see it there.
+
+## Environment preset UX
+
+The Environment list selector and the Session form's Environment-derived starting values are
+implemented. These workflow additions remain proposals:
+
+- Add a combined **Create Environment and Launch Session** action for the common case. Creating only
+  an Environment should continue to store its live preset binding and edited Environment defaults;
+  a later Session should use the current Session defaults, with Session edits remaining local.
+- Show the Environment's bound preset and whether Session defaults are inherited or overridden on
+  its page.

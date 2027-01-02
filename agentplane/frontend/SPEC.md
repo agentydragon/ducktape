@@ -201,7 +201,7 @@ Identity's UID and link to the Identity when its name resolves. The requester re
 audit details. A push for a single named request shows the selected UID and opens the card for review;
 it does not offer notification decision buttons.
 
-## Changes in progress
+## Mutation progress and errors
 
 Approve and Deny show their own request's decision in progress, and its failure beside them, on
 every view of that request: the Actions pane, the attention strip, the Actions page and the details
@@ -333,6 +333,16 @@ Session alone watches model activity and idle timestamps.
 The sidebar keeps Search sessions and its filter menu above the scrolling list.
 The chevron to the right of Search sessions expands the Show archived switch inline, above the results.
 
+The shared [status map](ui/status_mark.ts) defines marks and colors. A running turn uses moving green
+chevrons; a live harness waiting for input uses a blue dot; a last completed turn error uses a red
+warning triangle (interrupts do not count); a down harness uses a gray power mark; setup, harness
+attachment failure or a blocked central launch uses a red dot; and deleted or detached Sessions use a gray dot. Unknown activity
+uses an amber question mark; pending work or setup uses an amber dot. Suspended Sessions use a gray
+pause mark, and archived Sessions an archive mark. Environment marks use a blue play icon when ready,
+a yellow clock while starting, gray pause while suspended, a red cross when failed, and a gray cross
+when deleted or ended. The favicon and tab title use static equivalents from the same status table
+and update on status changes.
+
 The Session page uses Dispatcher placement to identify the exact Environment before History exists.
 A detached native Session shows “Detached” separately from suspension. Its Environment
 address identifies the previous host; it does not establish that a harness is running.
@@ -397,6 +407,13 @@ harness, or Session from the record. If a live Session later appears for the sam
 row takes precedence.
 
 ## Session creation
+
+The Environment list's optional **Launch preset** selector fills editable Environment fields and
+keeps the choice in the URL as `/#/environments?preset=<name>`. The Session form loads the current SessionPreset
+associated with that Environment's EnvironmentPreset as its starting values for harness, model,
+reasoning effort, standing instructions, working directory, setup script and native options. The
+standing-instructions field identifies its preset source while remaining editable; there is no
+separate SessionPreset selector in the form.
 
 When Create session is disabled, the phone form shows the reason beside the action. On desktop,
 hovering the button or focusing its wrapper shows the reason:
@@ -467,10 +484,26 @@ Environments using it. A verified binding enables the watch even after the bound
 
 ## Langfuse trace links
 
-Environment and Session menus label the link **Identity LLM traces Langfuse** and filter by the
-Environment's bound Identity name and UID. The
-Session menu's Session trace link remains filtered by Session ID. An Environment trace link is hidden
-when the descriptor does not include both Identity fields.
+`AppService.GetFrontendConfig` publishes only explicitly whitelisted browser-safe settings. An
+absent setting becomes `null` in the browser and hides its link.
+
+### Grafana and Headlamp links
+
+When Grafana base URL, Tempo datasource UID and deployment environment are configured, Environment
+and Session menus link to Grafana Explore with a TraceQL search scoped to the deployment environment.
+Environment searches match the exact Environment UID, so a same-name replacement stays out;
+Session searches match the public Session ID.
+
+When Langfuse base URL, project ID, Environment namespace and ServiceAccount metadata keys are
+configured, Environment and Session menus label the link **Identity LLM traces Langfuse** and search
+the project's last 24 hours by the Environment's bound Identity name and UID. Native Session and
+Environment links may include other Sessions and older same-name Environment instances. Central
+Session links instead filter by public Session ID through the configured `session_metadata_key`.
+That attribution depends on a trusted sampler, LLM ingress and LiteLLM metadata promotion. An
+Environment trace link is hidden when its descriptor lacks either Identity field.
+
+When a Headlamp base URL and cluster name are configured, the Environment page links its Kubernetes
+objects to Headlamp; opening them requires the operator's Headlamp login.
 
 ### Session options
 
@@ -500,6 +533,17 @@ match the saved record. A missing live Dispatch allows the browser to retry a Se
 with its original ID and payload. An incomplete or contradictory receipt, or a lookup error, leaves
 the command unconfirmed. Older commands with uncertain or Environment-addressed destinations offer
 Check status and retain their original input.
+
+A failed model turn keeps partial output and shows its terminal diagnostic at the completion
+position. It does not unconfirm input or create a delivery retry. A later input can still go to an
+eligible dormant Session, which Dispatcher wakes as needed. After interruption or harness loss,
+streamed text, tool arguments and any harness-reported tool output remain visible; items without
+terminal native results stay incomplete. Unfinished tool results remain unknown and are not retried
+automatically. A resumed native session can revise continuation content. The view
+marks revised or unknown continuation state separately from execution outcomes; retained content
+and successful tools carry no badge. Missing content is labeled **not retained in model context**
+and stays expandable. Revised tool content is labeled **Continuation output**. An interrupted item
+does not become streaming again when a later turn starts.
 
 ## Composer drafts
 
@@ -540,11 +584,21 @@ in that toolbar; Resume Environment replaces the two send controls when needed.
 
 ## Composer activity
 
-The composer shows the controller's next idle-suspension deadline from the current live Environment
-snapshot, with a client-side countdown and the full deadline on hover. A stale snapshot reports the
-timing as unavailable; an Environment that has not appeared yet shows no autosuspend state. Model activity
-and turn completion remain separate signals; when Dispatcher confirms idle and their relative ages
-match within a minute, the composer combines them while keeping the exact idle timestamp on hover.
+The composer shows the age of the Session's latest model-originated activity beside Send on wide
+screens and at the history tail on phones. The folded summary derives it from assistant/reasoning
+output and generated tool calls/arguments, excluding tool output, user input, harness bookkeeping and
+turn completion. It is a proxy for model-request recency, not a provider request time or cache hit;
+without a qualifying event the age is unknown. Model activity and turn completion remain separate
+signals; when Dispatcher confirms idle and their ages match within a minute, the composer combines
+them while keeping the exact idle timestamp on hover.
+
+The next idle-suspension deadline comes from the current Environment snapshot and counts down on the
+browser clock. Stale inventory makes it unavailable; an Environment not yet observed has no deadline.
+Runner busy reasons take precedence. Details link to every responsible Session, including siblings
+outside the current list; when a sibling keeps the Environment busy, the hint links to it. Busy
+reasons include active turns, pending commands, setup, activation and
+command admission; terminals and background processes do not count. During startup, the hint says
+the Environment is starting and the countdown waits for readiness. Countdown ticks send no requests.
 
 History sync failures appear in the conversation with the error and automatic retry status. Saved
 messages remain visible while synchronization recovers. The warning clears when the failed sync
@@ -679,7 +733,8 @@ changes to the result, with the next step in the body.
 
 ## System status
 
-The System page watches health checks and journal samples independently. It lists every
+The System page refreshes App component health every 15 seconds and watches health checks and journal
+samples independently. It lists every
 component's health check first. Each service with a journal then gets
 its own section, headed by its name and status, holding that service's tables. History's and
 Sampler's sections each show the service's journal storage (Session count, PostgreSQL's estimate of
