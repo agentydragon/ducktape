@@ -66,7 +66,7 @@ func TestRemoveUnusedExecutorBindings(t *testing.T) {
 					VALUES ($1,'test-env','test-boot')`, conversation)
 			}
 
-			_, err = provider.UpTo(t.Context(), 112)
+			_, err = provider.UpTo(t.Context(), 113)
 			if targeted {
 				var refusal *pq.Error
 				if !errors.As(err, &refusal) || refusal.Code != "55000" {
