@@ -163,6 +163,10 @@ Left out on purpose:
 
 ## Output
 
+The `agentplane` CLI prints API responses as ProtoJSON, as the protos define them, and never reshapes
+them (Rai, 2027-01-02). Preserve the full response, including wrappers and pagination fields.
+The command descriptions record current behavior, including existing departures from this rule.
+
 - **API output** is compact ProtoJSON: one value for a unary command and one value per line for a
   CLI list, in the service's order. `rpc sessions ListSessions '{"limit":50}'` returns the page object, including `nextPageToken`, so scripts can resume.
   `jq` reads either form, and `jq -s` collects line-oriented lists. Action and Session
