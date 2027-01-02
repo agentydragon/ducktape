@@ -4,7 +4,6 @@
 package mcpserver
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -106,8 +105,7 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 		SchemaCache:  schemaCache,
 	})
 	var definitions []toolDefinition
-	encoded := bytes.ReplaceAll(toolsJSON, []byte("{{MAX_WAIT_SECONDS}}"), fmt.Appendf(nil, "%g", options.MaxWaitSeconds))
-	if err := json.Unmarshal(encoded, &definitions); err != nil {
+	if err := json.Unmarshal(toolsJSON, &definitions); err != nil {
 		panic(fmt.Sprintf("mcpserver: tools.json: %v", err))
 	}
 	known := map[string]toolDefinition{}

@@ -332,7 +332,7 @@
      "properties": {
       "wait_seconds": {
        "default": 0,
-       "description": "Maximum wait: {{MAX_WAIT_SECONDS}} seconds.",
+       "description": "Capped by this instance's max_wait setting.",
        "minimum": 0,
        "type": "number"
       },
@@ -437,7 +437,7 @@
      "properties": {
       "wait_seconds": {
        "default": 0,
-       "description": "Maximum wait: {{MAX_WAIT_SECONDS}} seconds.",
+       "description": "Capped by this instance's max_wait setting.",
        "minimum": 0,
        "type": "number"
       },
@@ -529,7 +529,7 @@
      "properties": {
       "wait_seconds": {
        "default": 0,
-       "description": "Maximum wait: {{MAX_WAIT_SECONDS}} seconds.",
+       "description": "Capped by this instance's max_wait setting.",
        "minimum": 0,
        "type": "number"
       },
