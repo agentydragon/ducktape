@@ -293,7 +293,6 @@ func TestStoreRequiresDirectExecutorOnCreateAndRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct.PerCommandEnvironment = true
 	retry, err := create(direct)
 	if err != nil || !bytes.Equal(retry.Configuration, first.Configuration) {
 		t.Fatalf("direct retry changed durable admission: %v", err)
@@ -3579,109 +3578,4 @@ func TestRecoverBlockedSessionWithoutRemainingHandles(t *testing.T) {
 		t.Fatalf("recovered=%+v err=%v", recovered, err)
 	}
 	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{})
-}
-
-func TestExecutorRetirementIsScopedToEnvironment(t *testing.T) {
-	for _, change := range []string{"lost session", "incarnation change"} {
-		t.Run(change, func(t *testing.T) {
-			store, _, owner := claimedSession(t)
-			ctx := t.Context()
-			start := func(uid string, modelID int) Owner {
-				t.Helper()
-				target, err := owner.ForEnvironment(uid)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := store.BindInitialExecutorSession(ctx, target, uid, "inc-"+uid, "native-"+uid, new("shell-"+uid)); err != nil {
-					t.Fatal(err)
-				}
-				if err := store.RegisterModelProcess(ctx, target, "process-"+uid, modelID, false); err != nil {
-					t.Fatal(err)
-				}
-				return target
-			}
-			a := start("test-a", 11)
-			b := start("test-b", 12)
-			if _, err := store.ProcessByModelSession(ctx, a, 12); !errors.Is(err, protocol.ErrMissing) {
-				t.Fatalf("cross-target lookup: %v", err)
-			}
-			if err := store.RetainProcessOutput(ctx, a, "process-test-b", 1, []byte("wrong"), false, nil); !errors.Is(err, protocol.ErrMissing) {
-				t.Fatalf("cross-target write: %v", err)
-			}
-			if id, err := store.ExecutorSessionToResume(ctx, owner); err != nil || id != "" {
-				t.Fatalf("fixed target: id=%q err=%v", id, err)
-			}
-			fence := "inc-test-a"
-			if change == "lost session" {
-				if err := store.RetireLostExecutorSession(ctx, a, "native-test-a", ""); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				fence = "replacement"
-				if err := store.RebindExecutorIncarnation(ctx, a, "test-a", "inc-test-a", fence, ""); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if got, err := store.ExecutorIncarnation(ctx, a); err != nil || got != fence {
-				t.Fatalf("fence=%q err=%v", got, err)
-			}
-			if _, found, err := store.ExecutorSession(ctx, a); err != nil || found {
-				t.Fatalf("retired session: found=%t err=%v", found, err)
-			}
-			if p, err := store.Process(ctx, a, "process-test-a"); err != nil || p.Status != executionstate.ProcessAbandoned {
-				t.Fatalf("retired process=%+v err=%v", p, err)
-			}
-			if id, err := store.ExecutorSessionToResume(ctx, b); err != nil || id != "native-test-b" {
-				t.Fatalf("other binding: id=%q err=%v", id, err)
-			}
-			if err := store.RetainProcessOutput(ctx, b, "process-test-b", 1, []byte("still live"), false, nil); err != nil {
-				t.Fatal(err)
-			}
-			if p, err := store.ProcessByModelSession(ctx, b, 12); err != nil || string(p.BufferedOutput) != "still live" || deref(p.EnvironmentUID) != "test-b" {
-				t.Fatalf("other process=%+v err=%v", p, err)
-			}
-		})
-	}
-}
-
-func TestTargetedHandlesSurviveOwnerChange(t *testing.T) {
-	store, session, owner := claimedSession(t)
-	ctx := t.Context()
-	targets := []string{"test-a", "test-b"}
-	for _, uid := range targets {
-		scoped, err := owner.ForEnvironment(uid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := store.BindInitialExecutorSession(ctx, scoped, uid, "inc-"+uid, "native-"+uid, nil); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.RegisterProcess(ctx, scoped, uid, false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	expireLease(t, store, session)
-	next := claim(t, store, session)
-	for _, uid := range targets {
-		old, err := owner.ForEnvironment(uid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		scoped, err := next.ForEnvironment(uid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if p, err := store.Process(ctx, scoped, uid); err != nil || p.Generation != owner.Generation {
-			t.Fatalf("handle adopted before its binding: %+v, %v", p, err)
-		}
-		if id, err := store.ExecutorSessionToResume(ctx, scoped); err != nil || id != "native-"+uid {
-			t.Fatalf("resume %s: id=%q err=%v", uid, id, err)
-		}
-		if err := store.RetainProcessOutput(ctx, old, uid, 1, []byte("late"), false, nil); !errors.As(err, new(*LostOwnershipError)) {
-			t.Fatalf("expired owner: %v", err)
-		}
-		if err := store.RetainProcessOutput(ctx, scoped, uid, 1, []byte("recovered"), false, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
 }

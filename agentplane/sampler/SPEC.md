@@ -79,10 +79,9 @@ When the journal has live process handles, the Sampler resumes the retained nati
 session under the same Identity. It never replaces a session in response to an ownership
 denial or replays a start to recover from it.
 
-The [binding schema](migrations/00111_executor_binding.sql) keys a native session, shell and
-incarnation fence by the Session's unique conversation and the Environment UID. A targeted
-process references that same pair. A null process target belongs to the fixed-Environment
-contract, whose binding stays on the conversation and stored Session configuration.
+The fixed Environment's native session and shell stay on the conversation, and its
+incarnation fence stays in the stored Session configuration. The nested command tools use
+that binding.
 
 Reusing an identifier with a different payload conflicts. The integration app owns neither this
 admission nor the continuation database.

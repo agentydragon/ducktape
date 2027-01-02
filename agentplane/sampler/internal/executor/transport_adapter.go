@@ -24,14 +24,10 @@ func operationValue[T any](operation transport.Operation[T], err error) (T, erro
 }
 
 func (e *Executor) close() error {
-	var err error
-	if e.targets != nil {
-		err = e.targets.close()
-	}
 	if e.transport == nil {
-		return err
+		return nil
 	}
-	return errors.Join(err, e.transport.Close())
+	return e.transport.Close()
 }
 
 func (e *Executor) ProcessChanges() <-chan struct{} {

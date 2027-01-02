@@ -3,7 +3,6 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -16,66 +15,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// executorBinding requires the conversation owner lock. A missing targeted
-// binding has no fence until the first authenticated Open.
-func executorBinding(ctx context.Context, tx *sql.Tx, owner Owner, fixed *string) (sqlcdb.SamplerExecutorBinding, error) {
-	if owner.executorEnvironment == nil {
-		return sqlcdb.SamplerExecutorBinding{ExecutorSession: fixed}, nil
-	}
-	row, err := sqlcdb.New(tx).ExecutorBinding(ctx, owner.ConversationID, *owner.executorEnvironment)
-	if errors.Is(err, sql.ErrNoRows) {
-		return sqlcdb.SamplerExecutorBinding{}, nil
-	}
-	return row, err
-}
-
-func lockExecutorBinding(ctx context.Context, tx *sql.Tx, owner Owner) (sqlcdb.SamplerExecutorBinding, error) {
-	var retained sql.NullString
-	if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
-		return sqlcdb.SamplerExecutorBinding{}, err
-	}
-	return executorBinding(ctx, tx, owner, optionalString(retained))
-}
-
-func saveExecutorBinding(ctx context.Context, tx *sql.Tx, owner Owner, incarnation string, id, shell *string) error {
-	q := sqlcdb.New(tx)
-	if owner.executorEnvironment == nil {
-		return q.SetExecutorSession(ctx, id, shell, owner.ConversationID)
-	}
-	if incarnation == "" {
-		return protocol.ErrPrecondition
-	}
-	return q.SaveExecutorBinding(ctx, sqlcdb.SaveExecutorBindingParams{
-		ConversationID: owner.ConversationID, EnvironmentUID: *owner.executorEnvironment,
-		IncarnationUID: incarnation, ExecutorSession: id, ExecutorShell: shell,
-	})
-}
-
-// ExecutorIncarnation reads the last verified fence even after the native session was lost.
-// Fixed Sessions retain the fence in their Session configuration.
-func (s *Store) ExecutorIncarnation(ctx context.Context, owner Owner) (string, error) {
-	if owner.executorEnvironment == nil {
-		return "", protocol.ErrInvalid
-	}
-	var incarnation string
-	err := s.transaction(ctx, "sampler.executor_incarnation", func(ctx context.Context, tx *sql.Tx) error {
-		b, err := lockExecutorBinding(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		incarnation = b.IncarnationUID
-		return nil
-	})
-	return incarnation, err
-}
-
 // ExecutorSession returns the retained executor session under the current owner's lease fence.
 func (s *Store) ExecutorSession(ctx context.Context, owner Owner) (string, bool, error) {
 	var retained sql.NullString
 	err := s.transaction(ctx, "sampler.executor_session", func(ctx context.Context, tx *sql.Tx) error {
-		b, err := lockExecutorBinding(ctx, tx, owner)
-		retained = nullString(b.ExecutorSession)
-		return err
+		return lockOwnerField(ctx, tx, owner, "executor_session", &retained)
 	})
 	if err != nil {
 		return "", false, err
@@ -87,12 +31,11 @@ func (s *Store) ExecutorSession(ctx context.Context, owner Owner) (string, bool,
 // Check both under the same owner lock. Unread output from exited processes is local.
 func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (sessionID string, err error) {
 	err = s.transaction(ctx, "sampler.executor_session_to_resume", func(ctx context.Context, tx *sql.Tx) error {
-		binding, err := lockExecutorBinding(ctx, tx, owner)
-		if err != nil {
+		var retained sql.NullString
+		if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
 			return err
 		}
-		retained := nullString(binding.ExecutorSession)
-		live, err := sqlcdb.New(tx).ExecutorHasLiveProcess(ctx, owner.ConversationID, owner.executorEnvironment)
+		live, err := hasLiveProcess(ctx, tx, owner.ConversationID)
 		if err != nil || !live {
 			return err
 		}
@@ -100,11 +43,6 @@ func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (sessi
 			return &protocol.UnknownEffectError{Reason: "live execution handles have no retained execution session; session substitution is unsafe"}
 		}
 		sessionID = retained.String
-		// The new lease fences writes by the previous sampler. Adopt only
-		// handles pinned to this retained native session, without replaying calls.
-		if owner.executorEnvironment != nil {
-			return sqlcdb.New(tx).AdoptExecutorProcesses(ctx, int32(owner.Generation), owner.ConversationID, *owner.executorEnvironment)
-		}
 		return nil
 	})
 	return sessionID, err
@@ -117,25 +55,13 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, env
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.bind_initial_executor_session", func(ctx context.Context, tx *sql.Tx) error {
-		binding, err := lockExecutorBinding(ctx, tx, owner)
-		if err != nil {
+		var retained sql.NullString
+		if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
 			return err
 		}
-		retained := nullString(binding.ExecutorSession)
 		session, err := sessionForConversation(ctx, tx, owner.ConversationID)
 		if err != nil {
 			return err
-		}
-		if owner.executorEnvironment != nil {
-			if *owner.executorEnvironment != environmentUID || binding.IncarnationUID != "" && binding.IncarnationUID != incarnationUID || retained.Valid && retained.String != sessionID {
-				return protocol.ErrPrecondition
-			}
-			if err := saveExecutorBinding(ctx, tx, owner, incarnationUID, &sessionID, shell); err != nil {
-				return err
-			}
-			return s.appendProgress(ctx, tx, session, &eventpb.ExecutionProgress{
-				OperationId: sessionID, Kind: eventpb.ExecutionProgress_KIND_EXECUTOR, Phase: eventpb.ExecutionProgress_PHASE_OPENED,
-			})
 		}
 		configuration := new(sessionconfig.Configuration)
 		if err := proto.Unmarshal(session.Configuration, configuration); err != nil {
@@ -168,13 +94,12 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, env
 // SetExecutorSession records the exec-server session and the shell it reported, if any.
 func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID string, shell *string) error {
 	return s.transaction(ctx, "sampler.set_executor_session", func(ctx context.Context, tx *sql.Tx) error {
-		binding, err := lockExecutorBinding(ctx, tx, owner)
-		if err != nil {
+		var retained sql.NullString
+		if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
 			return err
 		}
-		retained := nullString(binding.ExecutorSession)
 		if retained.Valid && retained.String != sessionID {
-			liveProcess, err := sqlcdb.New(tx).ExecutorHasLiveProcess(ctx, owner.ConversationID, owner.executorEnvironment)
+			liveProcess, err := hasLiveProcess(ctx, tx, owner.ConversationID)
 			if err != nil {
 				return err
 			}
@@ -185,7 +110,7 @@ func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID s
 				return &protocol.UnknownEffectError{Reason: "executor returned another session; existing handles cannot be replaced"}
 			}
 		}
-		return saveExecutorBinding(ctx, tx, owner, binding.IncarnationUID, &sessionID, shell)
+		return sqlcdb.New(tx).SetExecutorSession(ctx, &sessionID, shell, owner.ConversationID)
 	})
 }
 

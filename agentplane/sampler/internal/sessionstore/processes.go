@@ -26,7 +26,7 @@ func (s *Store) RegisterProcess(ctx context.Context, owner Owner, processID stri
 			return err
 		}
 		return s.pgError(sqlcdb.New(tx).InsertProcess(ctx, sqlcdb.InsertProcessParams{
-			ProcessID: processID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Tty: tty, EnvironmentUID: owner.executorEnvironment,
+			ProcessID: processID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Tty: tty,
 		}))
 	})
 }
@@ -43,7 +43,7 @@ func (s *Store) RegisterModelProcess(ctx context.Context, owner Owner, processID
 			return err
 		}
 		return s.pgError(sqlcdb.New(tx).InsertProcess(ctx, sqlcdb.InsertProcessParams{
-			ProcessID: processID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Tty: tty, EnvironmentUID: owner.executorEnvironment,
+			ProcessID: processID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Tty: tty,
 			ModelSessionID: nullInt(&sessionID),
 		}))
 	})
@@ -56,7 +56,7 @@ func (s *Store) Process(ctx context.Context, owner Owner, processID string) (*Re
 			return err
 		}
 		var err error
-		process, err = processResult(sqlcdb.New(tx).GetProcess(ctx, processID, owner.ConversationID, owner.executorEnvironment))
+		process, err = processResult(sqlcdb.New(tx).GetProcess(ctx, processID, owner.ConversationID))
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
@@ -73,7 +73,7 @@ func (s *Store) ProcessByModelSession(ctx context.Context, owner Owner, sessionI
 			return err
 		}
 		var err error
-		process, err = processResult(sqlcdb.New(tx).ProcessByModelSession(ctx, owner.ConversationID, int32(sessionID), owner.executorEnvironment))
+		process, err = processResult(sqlcdb.New(tx).ProcessByModelSession(ctx, owner.ConversationID, int32(sessionID)))
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
@@ -82,7 +82,21 @@ func (s *Store) ProcessByModelSession(ctx context.Context, owner Owner, sessionI
 	return process, err
 }
 
-func processResult(row sqlcdb.SamplerProcess, err error) (*RemoteProcess, error) {
+// CLEANUP(added 2027-01-02): Use sqlcdb.SamplerProcess once the migration
+// drops sampler_process.environment_uid and sqlc generates one shared row.
+func processResult(row struct {
+	ID             string
+	ConversationID string
+	Generation     int32
+	AfterSeq       sql.NullInt32
+	Status         string
+	Tty            bool
+	ExitCode       sql.NullInt32
+	BufferedOutput []byte
+	ModelSessionID sql.NullInt32
+	OmittedBytes   int64
+}, err error,
+) (*RemoteProcess, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +107,7 @@ func processResult(row sqlcdb.SamplerProcess, err error) (*RemoteProcess, error)
 	process := RemoteProcess{
 		ID: row.ID, ConversationID: row.ConversationID, Generation: int(row.Generation), Status: status, TTY: row.Tty,
 		ExitCode: optionalInt(row.ExitCode), BufferedOutput: row.BufferedOutput, OmittedBytes: int(row.OmittedBytes),
-		ModelSessionID: optionalInt(row.ModelSessionID), EnvironmentUID: row.EnvironmentUID,
+		ModelSessionID: optionalInt(row.ModelSessionID),
 	}
 	if row.AfterSeq.Valid {
 		value := uint64(row.AfterSeq.Int32)
@@ -137,7 +151,7 @@ func lockOwnedProcess(ctx context.Context, tx *sql.Tx, owner Owner, processID st
 	if err != nil {
 		return nil, nil, err
 	}
-	process, err := processResult(sqlcdb.New(tx).LockProcess(ctx, processID, owner.ConversationID, owner.executorEnvironment))
+	process, err := processResult(sqlcdb.New(tx).LockProcess(ctx, processID, owner.ConversationID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, protocol.ErrMissing
 	}
@@ -308,7 +322,7 @@ func readExecutionState(ctx context.Context, tx *sql.Tx, conversationID string) 
 			return nil, err
 		}
 		state.Processes = append(state.Processes, ExecutionProcess{
-			ID: row.ID, Status: status, TTY: row.Tty, ExitCode: optionalInt(row.ExitCode), ModelSessionID: optionalInt(row.ModelSessionID), EnvironmentUID: row.EnvironmentUID,
+			ID: row.ID, Status: status, TTY: row.Tty, ExitCode: optionalInt(row.ExitCode), ModelSessionID: optionalInt(row.ModelSessionID),
 		})
 	}
 	cells, err := q.LiveCells(ctx, conversationID)

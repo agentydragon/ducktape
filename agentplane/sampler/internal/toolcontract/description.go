@@ -50,7 +50,7 @@ const (
 func templateText(text string) string { return strings.TrimSuffix(text, "\n") }
 
 // ExecToolDescription describes the selected exec input and the nested tools.
-func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding protocol.ExecEncoding, defaultOutputTokens int, perCommandEnvironment bool) (string, error) {
+func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding protocol.ExecEncoding, defaultOutputTokens int) (string, error) {
 	inputContract := "- Accepts raw JavaScript source text, not JSON, quoted strings, or markdown code fences.\n" +
 		"- You may optionally start the tool input with a first-line pragma like `// @exec: {\"yield_time_ms\": 10000, \"max_output_tokens\": 1000}`."
 	if encoding == protocol.ExecEncodingJSON {
@@ -58,12 +58,7 @@ func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding pro
 			"- After `Script running with cell ID ...`, pass that ID as `cell_id` to fetch unread output and the cell status. On resume, set `yield_time_ms` (default " + strconv.Itoa(defaultWaitYieldTimeMS) + " ms) or `max_output_tokens` (default {{ default_output_tokens }}) as needed.\n" +
 			"- Pass exactly one of `code` or `cell_id`. Use `terminate: true` with `cell_id` to request a stop."
 	}
-	commandExample := "for example `await tools.exec_command({cmd: \"pwd\"})`."
-	if perCommandEnvironment {
-		commandExample = "Call `ListEnvironments` to find a UID, then use it on every command, for example `await tools.exec_command({environment_uid: uid, cmd: \"pwd\"})`. Other Sessions may share the Environment. Work under `workspace/<Session ID>` using `sessionId`."
-	}
 	description := strings.NewReplacer(
-		"{{ command_example }}", commandExample,
 		"{{ default_exec_yield_time_ms }}", strconv.Itoa(defaultExecYieldTimeMS),
 		"{{ image_helper }}", templateText(imageHelperDescription),
 		"{{ input_contract }}", inputContract,
