@@ -15,15 +15,15 @@ let
   # Must equal the `bazel_dep` versions in MODULE.bazel; the hook checks. URLs and hashes are the
   # Bazel Central Registry's `source.json` for each version.
   protovalidateVersion = "1.3.0";
-  googleapisVersion = "0.0.0-20261103-57aa4dbc";
-  googleapisCommit = "57aa4dbce5d23b2115b2732b10dcb7ddc8e8698d";
+  googleapisVersion = "0.0.0-20261126-fc38bc19";
+  googleapisCommit = "fc38bc195c0db21fbf363f2b6d824b191e7496d1";
   protovalidate = fetchurl {
     url = "https://github.com/bufbuild/protovalidate/releases/download/v${protovalidateVersion}/protovalidate-${protovalidateVersion}.tar.gz";
     hash = "sha256-BXuP7HmJl75djzy5DXWOpphhWQwf//pnHSNxCxlymJ8=";
   };
   googleapis = fetchurl {
     url = "https://github.com/googleapis/googleapis/archive/${googleapisCommit}.zip";
-    hash = "sha256-UWuRBHj4aSAg2YSdWoUTk1RZR9Aohyp8kXuG/qszOtc=";
+    hash = "sha256-Vcp07/3g7pYbkmyPHh8I506ArN+EpX1+6Mw4lnLP8y8=";
   };
   # One buf module root each. googleapis keeps only the top-level `google/{api,rpc}` files Agentplane
   # imports from; its subdirectories import packages outside this subset.
