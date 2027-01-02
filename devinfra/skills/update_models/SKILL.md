@@ -38,6 +38,9 @@ Read the live sources. Don't use memory or search summaries, which are often a v
 A CLIProxyAPI account serves a model only if the proxy's model list has it. Keep that list current as described in
 [CLIProxyAPI's model lists](#cliproxyapis-model-lists).
 
+A provider can also replace a class with one under a new name, which a version check misses. Look for that in the release
+notes and deprecation pages, and treat the successor as the newest version of the class.
+
 Take context and output limits, efforts and capabilities from the model's own page. Unknown facts stay unset.
 
 Skip previews while the class has a stable version, unless the roster already uses one on purpose.
@@ -48,7 +51,7 @@ A published model may still be missing from our account, our gateway or our quot
 from, including Antigravity. Send one small request, and check that it completes and returns the requested model ID. Try
 each reasoning effort you plan to offer.
 
-From outside the cluster, send it from an Agentplane `sandbox` box to
+From outside the cluster, send it from an Agentplane Environment to
 `http://litellm.litellm.svc.cluster.local:4000`. Use the placeholder credential of a PolicySet you hold:
 
 | PolicySet               | Covers                                                                                                                   | Access                                                                                       |
