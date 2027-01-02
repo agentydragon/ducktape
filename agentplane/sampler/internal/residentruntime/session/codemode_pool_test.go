@@ -110,7 +110,7 @@ func TestPoolWaitDoesNotFallBackWhenSessionIsMissing(t *testing.T) {
 	}
 }
 
-func TestPoolExecContinuesThroughOwnerChangeAndDefaultRollback(t *testing.T) {
+func TestPoolExecContinuesThroughOwnerChange(t *testing.T) {
 	ctx := t.Context()
 	original := protocol.ToolInvocation{
 		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "fixture-pool-origin",
@@ -118,7 +118,6 @@ func TestPoolExecContinuesThroughOwnerChangeAndDefaultRollback(t *testing.T) {
 	}
 	store, owner, runtime, _, tools, _ := newCodeModeAdvanceFixture(t, original)
 	runtime.poolRead = &CodeModePoolReader{Observer: codemodepool.NewObserver(store, nil, 4), MaxEventWindow: 8}
-	runtime.settings.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL.Enum()
 	runtime.settings.CodeModeCellLimits = fixturePoolLimits()
 	conversation, err := store.Read(ctx, owner)
 	if err != nil {
@@ -149,7 +148,6 @@ func TestPoolExecContinuesThroughOwnerChangeAndDefaultRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime.settings.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_CODEX_STDIO.Enum()
 	if err := store.CheckRecovery(ctx, successor); err != nil {
 		t.Fatalf("the durable pending origin should be recoverable: %v", err)
 	}

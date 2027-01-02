@@ -26,7 +26,6 @@ import (
 )
 
 func configurePool(config *samplerconfig.Settings) {
-	config.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL.Enum()
 	config.CodeModePoolReader = &samplerconfig.CodeModePoolReaderLimits{RecoveryBatch: proto.Int32(16), MaxEventWindow: proto.Int32(32)}
 	config.CodeModePoolCalls = &samplerconfig.CodeModePoolCallLimits{MaxInFlight: proto.Int32(8), RescanInterval: durationpb.New(100 * time.Millisecond)}
 	config.CodeModeCellLimits = &codemodepb.CellLimits{

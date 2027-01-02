@@ -12,11 +12,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
-// CodeModePoolReader is independent of the default backend for new cells.
-// Existing pool handles must keep working when the default is switched back.
+// CodeModePoolReader observes live cells and recovers their results.
 type CodeModePoolReader struct {
 	Observer       *codemodepool.Observer
 	MaxEventWindow int32
@@ -36,7 +34,7 @@ func (r *Driver) modelCallUsesPool(ctx context.Context, owner sessionstore.Owner
 	if parsed.Wait != nil {
 		return r.store.CodeModeCellExists(ctx, owner, parsed.Wait.CellID)
 	}
-	return r.settings.GetCodeModeBackend() == samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL, nil
+	return r.settings.GetCodeModeCellLimits() != nil, nil
 }
 
 func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, legacy *CodeMode, intentID string, call protocol.ToolInvocation) (sessionstore.ToolResult, error) {
@@ -59,7 +57,7 @@ func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, l
 		if r.settings.PoolOnly() {
 			return rejectCodeModeInput("cell_id is unknown or expired"), nil
 		}
-	} else if r.settings.PoolOnly() || r.settings.GetCodeModeBackend() == samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL {
+	} else if r.settings.GetCodeModeCellLimits() != nil {
 		if r.pool != nil {
 			legacy = r.pool.tools
 		}

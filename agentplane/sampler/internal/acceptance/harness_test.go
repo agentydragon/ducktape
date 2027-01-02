@@ -58,6 +58,8 @@ type harness struct {
 	// stopExecutor ends the native executor and its processes, as losing the Environment would.
 	stopExecutor func()
 	supervisor   *poolSupervisor
+	// CLEANUP(added 2027-01-02): drop this fixture after removing legacy wait recovery.
+	legacyHost string
 }
 
 // replica is one running Sampler: what cmd/main.go wires, without its listeners and History export.
@@ -70,6 +72,11 @@ type replica struct {
 // newHarness starts a replica; configure adjusts the settings first.
 func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harness {
 	t.Helper()
+	return newHarnessWithLegacyHost(t, runfile(t, codeModeHostRlocation), configure...)
+}
+
+func newHarnessWithLegacyHost(t *testing.T, legacyHost string, configure ...func(*samplerconfig.Settings)) *harness {
+	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	provider := newProvider(t)
 	tap := &executorTap{}
@@ -77,7 +84,6 @@ func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harne
 	config := testsupport.Settings()
 	config.Connections["provider"].BaseUrl = proto.String(provider.server.URL)
 	configurePool(config)
-	config.CodeModeHost = proto.String(runfile(t, codeModeHostRlocation))
 	config.ExecutorCodex = proto.String(runfile(t, codexRlocation))
 	config.Logs = proto.String(t.TempDir())
 	config.Executor = &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
@@ -114,6 +120,7 @@ func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harne
 		caller:       transporttesting.PeerContext(t, t.Context(), transporttesting.NewCA(t).Issue(t, peertls.SessionsURI)),
 		executor:     tap,
 		stopExecutor: stopExecutor,
+		legacyHost:   legacyHost,
 	}
 	h.supervisor = newPoolSupervisor(t, dsn, settings.GetCodeModeCellLimits())
 	h.supervisor.start(t)
@@ -126,7 +133,7 @@ func (h *harness) start(t *testing.T) {
 	t.Helper()
 	store := sessionstore.New(postgres.Open(t, h.dsn), h.settings.DatabaseOperationTimeout(), &h.settings)
 	hub := testwakeups.NewHub(t, h.dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel, sessionstore.ActivityChannel, codemodepool.ActivityChannel)
-	manager := codemode.NewManager(context.Background(), h.settings.GetCodeModeHost(), h.settings.GetLogs(),
+	manager := codemode.NewManager(context.Background(), h.legacyHost, h.settings.GetLogs(),
 		h.settings.RPCTimeout(), h.settings.CodeModeMaxYieldTime(), h.settings.Buffers().JournalQueueEvents)
 	runtime := residentruntime.New(store, h.settings, session.NewCodeModeHost(manager, store, nil, h.settings.GetJournalCodeModeFrames(), h.settings.Tools()))
 	ctx, cancel := context.WithCancel(context.Background())
