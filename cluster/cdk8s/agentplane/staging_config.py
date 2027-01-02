@@ -292,7 +292,15 @@ def config(
     messenger.CopyFrom(ducktape_session)
     messenger.title = "Public coder / Threads / Central sampler"
     messenger.harness = session_pb2.HARNESS_CENTRAL_SAMPLER
-    messenger.instructions += "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
+    messenger.ClearField("cwd")
+    messenger.ClearField("setup_script")
+    messenger.existing_identity = threads.existing_identity
+    messenger.instructions += (
+        "\n\nThis Sampler Session has no fixed Environment or automatic checkout. Choose an Environment by name "
+        "that your Identity may use, and specify it when running commands. Work only under `workspace/<Session ID>` "
+        "in that Environment, using your own Session ID. Set up the checkout there before working."
+        "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
+    )
     # A new staging Environment suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
     cfg.new_environment_defaults.CopyFrom(
         public_config_pb2.NewEnvironmentDefaults(wake_on_send=True, idle_suspend_after=Duration(seconds=15 * 60))
