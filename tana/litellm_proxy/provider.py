@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Any, Protocol, cast
 
 import httpx
@@ -234,7 +234,12 @@ class TanaLiteLLM(CustomLLM):
     def __init__(self) -> None:
         super().__init__()
         self._base_config = TanaProxyConfig.from_env(include_refresh_token=False)
-        self._clients_by_config: OrderedDict[TanaProxyConfig, _CredentialAwareChatClient] = OrderedDict()
+
+        @lru_cache(maxsize=16)
+        def client_for_config(config: TanaProxyConfig) -> _CredentialAwareChatClient:
+            return self._make_client(config)
+
+        self._client_for_config = client_for_config
 
     def _make_client(self, config: TanaProxyConfig) -> _CredentialAwareChatClient:
         """Build the Tana transport for one resolved model configuration."""
@@ -246,15 +251,7 @@ class TanaLiteLLM(CustomLLM):
         config, provider_options = _litellm_request_config(
             self._base_config, optional_params, api_base=api_base, timeout=timeout
         )
-        client = self._clients_by_config.get(config)
-        if client is None:
-            client = self._make_client(config)
-            self._clients_by_config[config] = client
-            if len(self._clients_by_config) > 16:
-                self._clients_by_config.popitem(last=False)
-        else:
-            self._clients_by_config.move_to_end(config)
-        return client, provider_options
+        return self._client_for_config(config), provider_options
 
     def completion(self, *args: Any, **kwargs: Any) -> ModelResponse:
         try:
