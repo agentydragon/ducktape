@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/study-casino
-    newTag: devel-20270102092111-2df2bfc # {"$imagepolicy": "flux-system:study-casino:tag"}
+    newTag: devel-20270102123815-3cb6334 # {"$imagepolicy": "flux-system:study-casino:tag"}
 replacements:
   - source:
       kind: Deployment
