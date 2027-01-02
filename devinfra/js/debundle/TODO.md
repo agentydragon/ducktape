@@ -54,11 +54,9 @@ Reduce the first difference to a public regression and block the affected path u
 
 ### Maybe: let one row stand for the bundle-file imports
 
-A split file can import hundreds of other bundle files, and its spec names each one. The rows mostly repeat the
-imports of the original file. If keeping them up to date becomes a burden, add a row such as
-`bundle_files: in_source_order`. The author places it in the list, and it stands for the files that the original
-imported, or for those that a module uses. Lists without it must keep their meaning.
-[PR 28061](https://github.com/agentydragon/ducktape/pull/28061) has a tested implementation.
+A split file can import hundreds of bundle files, and its spec names each one. If those rows become a maintenance
+burden, add a row such as `bundle_files: in_source_order` to stand for the original imports or a module's imports.
+Lists without it must keep their meaning. A tested, unmerged prototype is in [PR 28061](https://github.com/agentydragon/ducktape/pull/28061).
 
 ### Selector outcome diagnostics
 
@@ -66,15 +64,10 @@ Resolver outcomes for one exact source/spec pair (<SPEC.md> § Input and spec
 scope), held to the interactive budget in <docs/selector_resolution.md>
 § Interactive budget.
 
-1. **Selector diagnostics.** Sharper first-mismatch reasons for `no_match`'s
-   `nearest_unclaimed`: the first unmatched item of a multi-declaration range,
-   the first incompatible identifier binding or sub-expression, a
-   parameter-pattern mismatch, and list-hole binding spans. Outcomes also do not yet record name-pin debt
-   annotated with `note:`, or `alpha_all` readable names that are free
-   references rather than local binders.
-   Truncated `ambiguous` results should still show useful differentiators;
-   `duplicate_claim` should distinguish binding-group collapse, cross-module
-   group support and genuine ownership conflicts.
+1. **Selector diagnostics.** Extend the bounded `first_mismatch` probe beyond two gaps; add parameter-pattern,
+   nested sub-expression, and list-hole binding-span details. Outcomes still omit `note:` name-pin debt and free
+   references among `alpha_all` readable names. Preserve differentiators for truncated `ambiguous` results, and
+   distinguish binding-group collapse, cross-module groups, and true ownership conflicts in `duplicate_claim`.
 2. **Cross-module binding groups.** All captures listed under one
    `source_matches[]` entry's `bindings[]` list belong to the module containing
    that selector. Declarations present only in its `match:` context are not part

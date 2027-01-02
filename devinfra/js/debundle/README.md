@@ -31,30 +31,11 @@ with the Rust implementation are tracked in [the work queue](TODO.md#retired-rus
 
 ## Getting started
 
-```sh
-debundle --equivalence-only --spec-config spec/spec_config.yaml --modules-root spec/modules main.js OUT
-```
-
-The binary is `//devinfra/js/debundle`, the Bazel rule `lean_debundle` (<cli/materialize.bzl>). To try
-a checked-in example:
-
-```sh
-example="$PWD/devinfra/js/debundle/cli/examples/plain_trust"
-bb run //devinfra/js/debundle -- --equivalence-only \
-  --spec-config "$example/config.yaml" --modules-root "$example/modules" \
-  --chunk main=entry.mjs --chunk provider=provider.mjs --chunk relay=relay.mjs \
-  "$example/input/entry.mjs" "$PWD/split-output"
-```
-
-For real bundles, use [`--equivalence-only`](cli/README.md#equivalence-without-a-startup-witness). It
-checks that every modeled outcome of the split equals that of the input, throws and stops
-included. Both sides use the [output binding names](cli/README.md#renaming-bindings). Run the emitted
-entry in its real host as well: two equivalent programs can both fail to start. Without the flag the CLI
-also requires a [certified startup](cli/STARTUP.md). A `--placement-only` preview is not a verified split.
-
-If a move is refused, leave that code in its original file and reduce the refusal to a
-[minimal example](docs/bug_reproductions.md). Before you change modes, write down the behavior you
-need, what could not be proved, and what the alternative would still guarantee.
+Run the [CLI's YAML split walkthrough](cli/README.md#try-a-yaml-split) for a checked-in example.
+For real bundles, use [`--equivalence-only`](cli/README.md#equivalence-without-a-startup-witness)
+and exercise the emitted entry in its host: equivalence does not establish startup. If a move is
+refused, leave it in its original file and reduce it to a [minimal example](docs/bug_reproductions.md).
+Before changing modes, record the needed behavior, missing proof, and what the alternative guarantees.
 
 ## What is guaranteed
 
