@@ -12,7 +12,8 @@ plane services:
 - `props-llm-proxy` routes supported API shapes, enforces model and budget
   limits, and records requests in PostgreSQL.
 - `props-registry-proxy` enforces OCI access and records pushed image digests as
-  agent definitions. Forgejo is the backing registry.
+  agent definitions. Forgejo is the intended upstream; see [revival prerequisites](../README.md#cluster-deployment)
+  for its retired tenant content and credential wiring.
 - CNPG PostgreSQL stores run state, RLS policy, model metadata and grading work.
 
 `K8sExecutor` starts one bare Pod per run with `restartPolicy: Never` and no

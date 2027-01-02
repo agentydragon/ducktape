@@ -13,6 +13,9 @@ It should NOT be imported by orchestration, backend, or other host-side code.
 - `af/` — Microsoft Agent Framework glue shared by all agents (loop, tools, `exec` tool, middleware, chat client)
 - `docs/` — Agent-facing documentation templates
 
+[`af/exec_tool.py`](af/exec_tool.py) starts subprocesses inside the agent container; there is no
+host-side `docker exec` path.
+
 ## Boundary Enforcement
 
 Bazel tests in `props/BUILD.bazel` verify that host-side code (`orchestration/`,
