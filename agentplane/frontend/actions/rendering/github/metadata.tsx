@@ -25,11 +25,13 @@ const uiMethods = {
   issue_fields: "Issue fields",
   reviewers: "Reviewers",
 } as const;
-const uiArgs = z.strictObject({
-  owner: z.string().min(1),
-  repo: z.string().optional(),
-  method: z.enum(Object.keys(uiMethods) as [keyof typeof uiMethods, ...(keyof typeof uiMethods)[]]),
-});
+const uiArgs = z
+  .strictObject({
+    owner: z.string().min(1),
+    repo: z.string().min(1).optional(),
+    method: z.enum(Object.keys(uiMethods) as [keyof typeof uiMethods, ...(keyof typeof uiMethods)[]]),
+  })
+  .refine(({ method, repo }) => method === "issue_types" || repo !== undefined);
 const named = z.object({ name: z.string(), description: z.string().nullish(), is_enabled: z.boolean().optional() });
 const members = z.object({ login: z.string() });
 const summary = z.object({ totalCount: z.int().optional(), has_more: z.boolean().optional() });
@@ -137,7 +139,17 @@ export const githubMetadataRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: uiArgs,
       result: uiResults,
-      compact: ({ args }) => <Text size="sm">{uiMethods[args.method]}</Text>,
+      staticCard: true,
+      compact: ({ args }) =>
+        args.repo ? (
+          <RepoTarget repo={{ owner: args.owner, repo: args.repo }}>
+            {uiMethods[args.method]} in {args.owner}/{args.repo}
+          </RepoTarget>
+        ) : (
+          <Text size="sm">
+            {uiMethods[args.method]} in the {args.owner} organization
+          </Text>
+        ),
       request: ({ args }) => (
         <Stack gap={4}>
           {args.repo ? (

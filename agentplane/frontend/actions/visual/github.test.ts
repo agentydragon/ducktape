@@ -761,6 +761,10 @@ presentations("github", [
   },
   {
     name: "ui_get",
+    copy: { title: "Find reviewers for the release", description: "Read the repository's reviewer choices." },
+    compact: ["Reviewers in example/service"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { owner: "example", repo: "service", method: "reviewers" },
     result: {
       method: "reviewers",
