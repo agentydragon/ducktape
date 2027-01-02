@@ -25,7 +25,7 @@ with LiteLLM 1.103.0:
 
 An Anthropic-only client still uses this translation even if its model name contains
 `oai-chat`; the inbound endpoint determines the client protocol. The repository now pins
-LiteLLM 1.114.2. Its post-upgrade CI run passed `//tana/litellm_proxy:test_proxy_runtime`
+LiteLLM 1.116.0. The CI run for 1.114.2 passed `//tana/litellm_proxy:test_proxy_runtime`
 with both strict expected-failure cases still active ([BuildBuddy invocation](https://app.buildbuddy.io/invocation/e7e229e5-5951-5d4a-bdeb-3db4a2b27cb2)).
 [Probe details](../debug/2026-10-28-litellm-anthropic-http-contract.md).
 
