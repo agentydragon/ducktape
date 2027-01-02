@@ -65,8 +65,8 @@ func startProviderSamplingRuntimeWithOptions(t *testing.T, store *sessionstore.S
 	cutOnInput func(context.Context, string) bool,
 ) (*Runtime, func()) {
 	t.Helper()
-	manager, _ := newFakeCodeModeManager(t)
-	runtime := New(store, settings, manager)
+	testsupport.WithCodeModePoolLimits(settings.Settings)
+	runtime := NewPool(store, settings, nil)
 	runtime.cutOnInput = cutOnInput
 	cancel, done := startRuntimeForTest(t, runtime)
 	var once sync.Once
@@ -245,7 +245,7 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 		}
 	}
 	var cells, processes int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_cell WHERE conversation_id=$1`, session.ConversationID).Scan(&cells); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM code_mode_cell WHERE session_id=$1`, session.ID).Scan(&cells); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_process WHERE conversation_id=$1`, session.ConversationID).Scan(&processes); err != nil {
@@ -772,11 +772,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	const commandID = "sampling-after-owner-loss"
 	const input = "continue after provider owner loss"
 	storetest.AdmitInput(t, store, session.ID, commandID, input)
-	manager, _ := newFakeCodeModeManager(t)
-	priorHostID := "00000000-0000-4000-8000-000000000001"
-	if manager.InstanceID() == priorHostID {
-		priorHostID = "00000000-0000-4000-8000-000000000002"
-	}
+	const priorHostID = "00000000-0000-4000-8000-000000000001"
 	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, _ *http.Request, _ recordedProviderRequest) {
 		if err := writeSamplingSuccess(w, "host-loss-recovery-response", "fresh context sampled"); err != nil {
 			t.Errorf("write provider success: %v", err)
@@ -820,16 +816,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 
 	// A new deployment may configure a different budget. Recovery keeps the step's durable budget.
 	settings.ProviderAttemptBudget = proto.Int32(5)
-	runtime := New(store, settings, manager)
-	cancel, done := startRuntimeForTest(t, runtime)
-	var stopOnce sync.Once
-	stop := func() {
-		stopOnce.Do(func() {
-			cancel()
-			waitRuntimeDone(t, done)
-		})
-	}
-	t.Cleanup(stop)
+	runtime, stop := startProviderSamplingRuntime(t, store, settings)
 	runtime.Wake(session.ID)
 	freshWire := receiveProviderRequest(t, provider)
 	if bytes.Equal(frozenWire, freshWire) {
@@ -874,7 +861,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 		t.Fatalf("accepted input appears %d times after owner recovery, want once", got)
 	}
 	var cells, processes int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_cell WHERE conversation_id=$1`, session.ConversationID).Scan(&cells); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM code_mode_cell WHERE session_id=$1`, session.ID).Scan(&cells); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_process WHERE conversation_id=$1`, session.ConversationID).Scan(&processes); err != nil {
