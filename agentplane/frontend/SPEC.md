@@ -409,7 +409,7 @@ row takes precedence.
 ## Session creation
 
 The Environment list's optional **Launch preset** selector fills editable Environment fields and
-keeps the choice in the URL as `/#/?preset=<name>`. The Session form loads the current SessionPreset
+keeps the choice in the URL as `/#/environments?preset=<name>`. The Session form loads the current SessionPreset
 associated with that Environment's EnvironmentPreset as its starting values for harness, model,
 reasoning effort, standing instructions, working directory, setup script and native options. The
 standing-instructions field identifies its preset source while remaining editable; there is no

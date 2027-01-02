@@ -116,12 +116,8 @@ configures the upstream and bot-fork remotes and selects the fork for `bbr`.
 
 ## Current UX
 
-The Environment list has an optional **Launch preset** selector that fills editable Environment fields.
-The selection is kept in the URL as `/#/?preset=<name>`. When an operator opens a Session form, its
-settings start from the SessionPreset currently configured by that Environment's EnvironmentPreset;
-the standing-instructions field identifies the preset source and remains editable. Other resolved
-Session fields are editable there too. See the
-[frontend contract](../../frontend/SPEC.md#session-creation) for browser behavior.
+See the [frontend contract](../../frontend/SPEC.md#session-creation) for preset links, editable
+fields and Session defaults.
 
 A combined **Create Environment and Launch Session** action and an existing-Environment display of
 the bound preset and whether Session defaults are inherited or overridden remain proposals in the
