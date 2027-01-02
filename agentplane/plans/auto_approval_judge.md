@@ -222,8 +222,14 @@ docs cover multiple versions, connection types and feature settings.
   through llm-ingress and LiteLLM: a plaintext `agent_message` item in [Codex's shape][ma-plaintext] (`author`,
   `recipient`, `input_text` content) was accepted (HTTP 200). Sol and Astra gave back the author and the exact
   text in 12 of 12 trials, with no refusals. Not shown: that LiteLLM forwards the item unchanged, or that `author`
-  is authenticated, since the caller sets it. The encrypted case was not run. Hosted harnesses keep their own
-  rendering.
+  is authenticated, since the caller sets it. Encrypted case, same route: a tool parameter marked `encrypted`
+  comes back as a Fernet-style token (164–184 characters) inside the sender's `function_call.arguments`, not in an
+  `encrypted_content` field. Passed raw in an `agent_message` item, it was read back verbatim by
+  `gpt-6.2-sol` and `gpt-6.2-astra` (15 of 15 each), across the two models both ways (3 of 3 each), and by
+  `gpt-6.3-astra` on the ChatGPT subscription route (2 of 2). JSON-wrapped, it fails with
+  `invalid_encrypted_content`. Not shown: binding to recipient or organization, long or adversarial payloads.
+  Nothing documents reading it back as supported, so the design shouldn't rely on it: the Sampler's own tools can
+  leave `message` unmarked and send plaintext. Hosted harnesses keep their own rendering.
 - **What it leaves out, and why.** The [post][claude-post]: "we strip out Claude's own messages and tool outputs,
   making it reasoning-blind by design", so the agent can't argue the classifier into a decision, and hostile
   tool output never reaches it. Including them measured worse; tool calls alone lost the user-intent anchor. A
