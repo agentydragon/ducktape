@@ -218,7 +218,8 @@ for (const colorScheme of ["light", "dark"] as const) {
         expect(titleSize).toEqual(previewSize);
         await page.mouse.move(0, 0);
         await capture({ target: page.locator("#app") });
-        await expect(control).toBeInViewport({ ratio: 1 });
+        // Chromium may place a sticky heading a fraction of a pixel outside the scroller.
+        await expect(control).toBeInViewport({ ratio: 0.99 });
         await control.click();
         await expect(control).toHaveAttribute("aria-expanded", "false");
         await page.mouse.move(0, 0);

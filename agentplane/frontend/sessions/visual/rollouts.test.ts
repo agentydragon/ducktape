@@ -275,11 +275,12 @@ for (const colorScheme of ["light", "dark"] as const) {
           await page.mouse.move(0, 0);
           await capture({ checkpoint: "output_preview" });
           const shellControl = callHeading.getByRole("button").first();
-          await expect(shellControl).toBeInViewport({ ratio: 1 });
+          // Chromium may place a sticky heading a fraction of a pixel outside the scroller.
+          await expect(shellControl).toBeInViewport({ ratio: 0.99 });
           await shellControl.click();
           await expect(shellControl).toHaveAttribute("aria-expanded", "false");
           const runControl = runHeading.getByRole("button").first();
-          await expect(runControl).toBeInViewport({ ratio: 1 });
+          await expect(runControl).toBeInViewport({ ratio: 0.99 });
           await runControl.click();
           await expect(runControl).toHaveAttribute("aria-expanded", "false");
         }
