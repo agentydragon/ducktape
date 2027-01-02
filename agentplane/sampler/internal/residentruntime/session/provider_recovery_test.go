@@ -43,3 +43,22 @@ func TestProviderFailureRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestSteeringCannotCancelACompletedOrDifferentAttempt(t *testing.T) {
+	watch := &steeringWatch{armed: make(chan struct{}, 1)}
+	first, cancelFirst := context.WithCancelCause(t.Context())
+	defer cancelFirst(nil)
+	old := watch.arm(cancelFirst)
+	old.complete()
+	second, cancelSecond := context.WithCancelCause(t.Context())
+	defer cancelSecond(nil)
+	current := watch.arm(cancelSecond)
+	old.cut()
+	if first.Err() != nil || second.Err() != nil {
+		t.Fatal("a stale steering observation cancelled a completed or different request")
+	}
+	current.cut()
+	if !errors.Is(context.Cause(second), errProviderSteered) {
+		t.Fatalf("active request did not get the steering cause: %v", context.Cause(second))
+	}
+}

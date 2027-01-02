@@ -8,6 +8,10 @@ type ProviderHooks struct {
 	ReadBufferBytes int
 	// ResponseHeadRecorded starts the semantic-idle phase after HTTP response evidence is durable.
 	ResponseHeadRecorded func()
+	// ResponseComplete fences steering before publishing a complete response.
+	ResponseComplete func()
+	// InterruptedUsage receives usage reports observed during a WebSocket interrupt drain.
+	InterruptedUsage func([]byte)
 	// Progress observes a valid semantic event once it is durably recorded and starts a fresh
 	// semantic-idle window. Keep this separate from the response head.
 	Progress func() error

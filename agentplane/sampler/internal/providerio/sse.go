@@ -65,13 +65,14 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 	// HTTP streams can overlap one transport read with persistence of the previous
 	// parsed batch. Direct transcript readers already own their bytes.
 	if body, ok := reader.(*providerResponseBody); ok && sink != nil {
-		batch.metrics = samplermetrics.NewStream(ctx, newStreamLimitReader(body.ReadCloser, protocol.MaxProviderStreamBytes))
+		bounded := newStreamLimitReader(body.ReadCloser, protocol.MaxProviderStreamBytes)
+		batch.metrics = samplermetrics.NewStream(ctx, watchSSECompletion(bounded, api, hooks.ResponseComplete))
 		defer batch.metrics.Close()
 		stream = &streamBody{Reader: batch.metrics, close: body.Close}
 		defer stream.stop()
 		reader = stream
 	} else {
-		reader = newStreamLimitReader(reader, protocol.MaxProviderStreamBytes)
+		reader = watchSSECompletion(newStreamLimitReader(reader, protocol.MaxProviderStreamBytes), api, hooks.ResponseComplete)
 	}
 	lines := bufio.NewReaderSize(reader, bufferBytes)
 	var data []string
@@ -105,6 +106,9 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 				eventErr := dispatch(strings.Join(data, "\n"), &batch)
 				data = nil
 				if eventErr != nil {
+					if errors.Is(eventErr, ErrComplete) && hooks.ResponseComplete != nil {
+						hooks.ResponseComplete()
+					}
 					batch.terminal = api == protocol.APIStyleResponses && errors.Is(eventErr, ErrComplete)
 					// Preserve the valid prefix on parse failure. A failed write takes precedence.
 					if err := batch.flush(ctx, sink, hooks); err != nil {
@@ -130,6 +134,74 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 			return ProviderTransportError(ctx, err)
 		}
 	}
+}
+
+// Observe complete frames as the transport buffers them, even when the parser is
+// waiting for evidence from the preceding batch to commit.
+func watchSSECompletion(reader io.Reader, api protocol.APIStyle, complete func()) io.Reader {
+	if complete == nil {
+		return reader
+	}
+	return &completionReader{Reader: reader, api: api, complete: complete}
+}
+
+type completionReader struct {
+	io.Reader
+	api        protocol.APIStyle
+	complete   func()
+	line, data []byte
+}
+
+func (r *completionReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	for input := p[:n]; r.complete != nil && len(input) != 0; {
+		line, remaining, more := bytes.Cut(input, []byte{'\n'})
+		input = remaining
+		if !more {
+			r.line = append(r.line, line...)
+			break
+		}
+		if len(r.line) != 0 {
+			line = append(r.line, line...)
+		}
+		line = bytes.TrimSuffix(line, []byte{'\r'})
+		if value, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			if len(r.data) != 0 {
+				r.data = append(r.data, '\n')
+			}
+			r.data = append(r.data, value...)
+		} else if len(line) == 0 {
+			if IsCompletionFrame(r.api, r.data) {
+				r.complete()
+				r.complete = nil
+			}
+			r.data = r.data[:0]
+		}
+		r.line = r.line[:0]
+	}
+	return n, err
+}
+
+// IsCompletionFrame recognizes a terminal success marker without projecting any output.
+func IsCompletionFrame(api protocol.APIStyle, frame []byte) bool {
+	var terminal string
+	switch api {
+	case protocol.APIStyleChatCompletions:
+		return bytes.Equal(bytes.TrimSpace(frame), []byte("[DONE]"))
+	case protocol.APIStyleAnthropicMessages:
+		terminal = "message_stop"
+	case protocol.APIStyleResponses:
+		terminal = "response.completed"
+	default:
+		return false
+	}
+	if !bytes.Contains(frame, []byte(terminal)) {
+		return false
+	}
+	var event struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(frame, &event) == nil && event.Type == terminal
 }
 
 // streamLimitReader fails a stream that exceeds its limit as malformed provider output.

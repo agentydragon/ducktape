@@ -123,6 +123,21 @@ SELECT
 -- name: ProviderCall :one
 SELECT step_id, attempt_no FROM sampler_provider_attempt WHERE intent_id = sqlc.arg(intent_id);
 
+-- A steered step gives its immediate successor an uncuttable request, including retries of that successor.
+-- name: ProviderSteeringReplacement :one
+SELECT COALESCE((
+    SELECT older.result_status = 'steered'
+    FROM sampler_provider_attempt older
+    JOIN sampler_model_step prior ON prior.step_id = older.step_id
+    WHERE older.conversation_id = current_attempt.conversation_id
+        AND prior.command_id = step.command_id AND prior.kind = 'sampling'
+        AND older.step_id <> step.step_id AND older.request_position < current_attempt.request_position
+    ORDER BY older.request_position DESC LIMIT 1
+), FALSE)::bool
+FROM sampler_provider_attempt current_attempt
+JOIN sampler_model_step step ON step.step_id = current_attempt.step_id
+WHERE current_attempt.intent_id = sqlc.arg(intent_id);
+
 -- name: LockAbandonableProviderAttempt :one
 SELECT a.step_id, a.attempt_no, step.budget, step.command_id, step.kind, COALESCE(a.recipe_id::text, '')::text AS recipe_id
 FROM sampler_provider_attempt a

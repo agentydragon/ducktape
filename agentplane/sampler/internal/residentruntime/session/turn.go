@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
@@ -12,7 +13,60 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-type poolYieldKey struct{}
+type (
+	poolYieldKey struct{}
+	steeringKey  struct{}
+)
+
+var errProviderSteered = errors.New("provider request cut by steering input")
+
+// Only the transport context is cancelled by steering. The turn context stays live
+// to finish a buffered response or settle the cut and drain the input.
+type steeringWatch struct {
+	mu     sync.Mutex
+	active *steeringAttempt
+	armed  chan struct{}
+}
+
+type steeringAttempt struct {
+	watch  *steeringWatch
+	cancel context.CancelCauseFunc
+}
+
+func (w *steeringWatch) arm(cancel context.CancelCauseFunc) *steeringAttempt {
+	a := &steeringAttempt{watch: w, cancel: cancel}
+	w.mu.Lock()
+	w.active = a
+	w.mu.Unlock()
+	select {
+	case w.armed <- struct{}{}:
+	default:
+	}
+	return a
+}
+
+func (w *steeringWatch) current() *steeringAttempt {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.active
+}
+
+func (a *steeringAttempt) complete() {
+	a.watch.mu.Lock()
+	defer a.watch.mu.Unlock()
+	if a.watch.active == a {
+		a.watch.active = nil
+	}
+}
+
+func (a *steeringAttempt) cut() {
+	a.watch.mu.Lock()
+	defer a.watch.mu.Unlock()
+	if a.watch.active == a {
+		a.watch.active = nil
+		a.cancel(errProviderSteered)
+	}
+}
 
 func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session) (sessionstore.TurnResult, error) {
 	// Subscribe before reading: a concurrent commit is in the snapshot or queues a wakeup.
@@ -33,6 +87,8 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		return r.applyInterrupt(owner, live, state.Interrupts, state.Pending)
 	}
 	advanceCtx, cancel := context.WithCancel(ctx)
+	steering := &steeringWatch{armed: make(chan struct{}, 1)}
+	advanceCtx = context.WithValue(advanceCtx, steeringKey{}, steering)
 	var poolYield chan struct{}
 	if r.pool != nil {
 		poolYield = make(chan struct{})
@@ -87,6 +143,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 				return "", errors.New("code-mode session detached during advance")
 			case <-changed:
 			case <-foreground:
+			case <-steering.armed:
 			}
 		}
 		checkWake = false
@@ -95,16 +152,20 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 			return "", err
 		}
 		legacyForeground := foreground != nil && live.code.HasForeground()
-		if len(interrupts) == 0 && (poolYield != nil || legacyForeground) {
-			steering, err := r.store.HasSteeringInput(observerCtx, owner, sessionID)
+		attempt := steering.current()
+		if len(interrupts) == 0 && (poolYield != nil || legacyForeground || attempt != nil) {
+			hasInput, err := r.store.HasSteeringInput(observerCtx, owner, sessionID)
 			if err != nil {
 				return "", err
 			}
-			if steering && poolYield != nil {
+			if hasInput && attempt != nil {
+				attempt.cut()
+			}
+			if hasInput && poolYield != nil {
 				close(poolYield)
 				poolYield = nil
 			}
-			if steering && legacyForeground {
+			if hasInput && legacyForeground {
 				if _, err := live.code.YieldForeground(ctx); err != nil {
 					return "", err
 				}
@@ -242,9 +303,6 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 				return sessionstore.TurnNotification, nil
 			}
 		}
-		// TODO: Codex's InstantInterrupt also cuts an in-flight provider stream for new input. Steering
-		// input waits for the prepared provider step (including retries) to settle; cutting that
-		// step to prepare a new steering context remains a separate scheduling change.
 		if state.CommandsQueued || complete {
 			steered, err := r.store.DrainSteeringCommands(ctx, owner, session.ID)
 			if err != nil {
@@ -347,6 +405,9 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 	intentID, wire, snapshot := step.id, step.wire, step.snapshot
 	requestCtx := samplermetrics.WithRequest(ctx, intentID)
 	response, err := r.sampleProvider(requestCtx, owner, session, intentID, adapter, wire, step.extraHeaders, false)
+	if errors.Is(err, errProviderSteered) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

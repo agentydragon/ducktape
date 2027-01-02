@@ -68,6 +68,64 @@ func validateProviderFailure(failure ProviderAttemptFailure) error {
 	return nil
 }
 
+func (s *Store) ProviderSteeringReplacement(ctx context.Context, intentID string) (bool, error) {
+	return sqlcdb.New(s.db).ProviderSteeringReplacement(ctx, intentID)
+}
+
+// SteerProviderAttempt settles a cut sampling request, or supersedes the exact
+// transient predecessor while it is waiting to retry. Neither consumes a retry.
+func (s *Store) SteerProviderAttempt(ctx context.Context, owner Owner, intentID string, duringRetryWait bool, usage [][]byte) error {
+	return s.transaction(ctx, "sampler.steer_provider_attempt", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		if err := checkInterrupt(ctx, tx, owner); err != nil {
+			return err
+		}
+		session, err := sessionForConversation(ctx, tx, conversation.ID)
+		if err != nil {
+			return err
+		}
+		q := sqlcdb.New(tx)
+		if duringRetryWait {
+			if conversation.Pending != nil || session.ActiveTurn == nil || session.ActiveCommand == nil {
+				return protocol.ErrPrecondition
+			}
+			frontier, err := q.LockAbandonedProviderFrontier(ctx, intentID, owner.ConversationID)
+			if err != nil {
+				return err
+			}
+			if PendingIntentKind(frontier.Kind) != PendingIntentSampling || frontier.FailureClass != string(ProviderAttemptTransient) ||
+				!frontier.CommandID.Valid || frontier.CommandID.String != *session.ActiveCommand || frontier.AttemptNo >= frontier.Budget {
+				return protocol.ErrPrecondition
+			}
+			if err := q.ClearProviderRetry(ctx, intentID); err != nil {
+				return err
+			}
+		} else if !pendingMatches(conversation.Pending, intentID, PendingIntentSampling) {
+			return protocol.ErrPrecondition
+		}
+		result := &intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Steered{Steered: &intentrecord.ProviderSteered{
+			DuringRetryWait: duringRetryWait, Usage: usage,
+		}}}
+		if err := writeProviderIntentResult(ctx, tx, intentID, result, duringRetryWait); err != nil {
+			return err
+		}
+		if _, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, IntentSampling.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, result); err != nil {
+			return err
+		}
+		if duringRetryWait {
+			return nil
+		}
+		if err := deleteSamplingRecoveryProjection(ctx, tx, intentID); err != nil {
+			return err
+		}
+		conversation.Pending = nil
+		return persistConversationStatus(ctx, tx, conversation)
+	})
+}
+
 // insertProviderAttempt begins an attempt. A retry passes reuseRecipe to share its predecessor's recipe, and no
 // requestWire; every other attempt records request as a new recipe.
 func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire []byte, request *ProviderRequest, session *Session,
@@ -138,6 +196,8 @@ func writeProviderIntentResult(ctx context.Context, tx *sql.Tx, intentID string,
 		status = IntentResultRejected
 	case *intentrecord.ProviderResult_Interrupted:
 		status = IntentResultInterrupted
+	case *intentrecord.ProviderResult_Steered:
+		status = IntentResultSteered
 	case *intentrecord.ProviderResult_Abandoned:
 		status = IntentResultAbandoned
 		abandoned := outcome.Abandoned

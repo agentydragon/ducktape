@@ -508,6 +508,191 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 	stop()
 }
 
+func TestSteeringCutsHTTPAndLetsTheReplacementFinish(t *testing.T) {
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	const turn, firstInput, nextInput, partial = "fixture-steering-turn", "fixture first steer", "fixture second steer", "fixture discarded output"
+	storetest.AdmitInput(t, store, session.ID, turn, "fixture initial input")
+	firstStreaming := make(chan struct{})
+	firstCancelled := make(chan struct{})
+	releaseReplacement := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseReplacement) }) }
+	provider := newMockProviderServer(t, 3, func(w http.ResponseWriter, req *http.Request, request recordedProviderRequest) {
+		switch request.Number {
+		case 1:
+			w.Header().Set("Content-Type", "text/event-stream")
+			item := responses.Item{
+				Type: responses.ItemMessage, ID: "fixture-discarded-item", Role: "assistant",
+				Content: json.RawMessage(`[{"type":"output_text","text":"` + partial + `"}]`),
+			}
+			if err := writeSamplingEvent(w, map[string]any{"type": responses.EventOutputItemDone, "item": item}); err != nil {
+				t.Error(err)
+			}
+			w.(http.Flusher).Flush()
+			close(firstStreaming)
+			<-req.Context().Done()
+			close(firstCancelled)
+		case 2:
+			select {
+			case <-req.Context().Done():
+				t.Error("steering cut the replacement request")
+				return
+			case <-releaseReplacement:
+			}
+			if err := writeSamplingSuccess(w, "fixture-replacement", "fixture replacement kept"); err != nil {
+				t.Error(err)
+			}
+		case 3:
+			if err := writeSamplingSuccess(w, "fixture-followup", "fixture turn done"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	settings := providerSamplingSettings(provider.URL, 1)
+	settings.ProviderAttemptBudget = proto.Int32(2)
+	runtime, stop := startProviderSamplingRuntime(t, store, settings)
+	t.Cleanup(release)
+	channeltest.ClosedWithin(t, 10*time.Second, firstStreaming, "partial provider response")
+	_ = receiveProviderRequest(t, provider)
+	storetest.AdmitInput(t, store, session.ID, "fixture-steer-first", firstInput)
+	runtime.Wake(session.ID)
+	channeltest.ClosedWithin(t, 10*time.Second, firstCancelled, "steering cancellation")
+	replacement := string(receiveProviderRequest(t, provider))
+	if !strings.Contains(replacement, firstInput) || strings.Contains(replacement, partial) {
+		t.Fatalf("replacement used the wrong context: %s", replacement)
+	}
+	state, err := store.GetSession(t.Context(), session.ID, "")
+	if err != nil || state.ActiveTurn == nil || *state.ActiveTurn != turn {
+		t.Fatalf("steering ended the active turn: %v, %v", state, err)
+	}
+	storetest.AdmitInput(t, store, session.ID, "fixture-steer-second", nextInput)
+	runtime.Wake(session.ID)
+	release()
+	followup := string(receiveProviderRequest(t, provider))
+	if !strings.Contains(followup, nextInput) || !strings.Contains(followup, "fixture replacement kept") || strings.Contains(followup, partial) {
+		t.Fatalf("follow-up did not retain the replacement response: %s", followup)
+	}
+	waitProviderCommandOutcome(t, store, session.ID, turn, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	entries, err := store.Events(t.Context(), session.ID, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.Contains(entry.String(), "fixture-discarded-item") || strings.Contains(entry.String(), partial) {
+			t.Fatalf("discarded assistant item reached the History journal: %v", entry)
+		}
+	}
+	rows, err := store.DB().QueryContext(t.Context(), `SELECT a.attempt_no, s.budget, COALESCE(a.result_status,''), i.result_proto
+		FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE s.command_id=$1 ORDER BY a.request_position`, turn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for n := 0; n < 3; n++ {
+		var attempt, budget int
+		var status string
+		var wire []byte
+		if !rows.Next() {
+			t.Fatalf("missing provider result %d: %v", n, rows.Err())
+		}
+		if err := rows.Scan(&attempt, &budget, &status, &wire); err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if n == 0 {
+			want = string(sessionstore.IntentResultSteered)
+			var result intentrecord.ProviderResult
+			if err := proto.Unmarshal(wire, &result); err != nil || result.GetSteered() == nil || result.GetSteered().GetDuringRetryWait() {
+				t.Fatalf("invalid steering receipt: %v, %v", &result, err)
+			}
+		}
+		if attempt != 1 || budget != 2 || status != want {
+			t.Fatalf("sampling result %d: attempt=%d budget=%d status=%q, want attempt=1 budget=2 status=%q", n, attempt, budget, status, want)
+		}
+	}
+	if rows.Next() || rows.Err() != nil {
+		t.Fatalf("extra provider result or read failure: %v", rows.Err())
+	}
+	stop()
+}
+
+func TestSteeringEndsProviderBackoff(t *testing.T) {
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	const turn = "fixture-steering-backoff"
+	storetest.AdmitInput(t, store, session.ID, turn, "fixture original input")
+	provider := newMockProviderServer(t, 2, func(w http.ResponseWriter, _ *http.Request, request recordedProviderRequest) {
+		if request.Number == 1 {
+			w.Header().Set("Retry-After", "30")
+			http.Error(w, "fixture backoff", http.StatusTooManyRequests)
+			return
+		}
+		if err := writeSamplingSuccess(w, "fixture-backoff-replacement", "fixture turn done"); err != nil {
+			t.Error(err)
+		}
+	})
+	runtime, _ := startProviderSamplingRuntime(t, store, providerSamplingSettings(provider.URL, 1))
+	_ = receiveProviderRequest(t, provider)
+	id := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, turn, 1, string(sessionstore.IntentResultAbandoned))
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET retry_not_before=clock_timestamp()+interval '1 hour' WHERE intent_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	waitProviderTaskReleased(t, runtime, session.ID)
+	storetest.AdmitInput(t, store, session.ID, "fixture-steer-during-backoff", "fixture input during backoff")
+	runtime.Wake(session.ID)
+	if body := string(receiveProviderRequest(t, provider)); !strings.Contains(body, "fixture input during backoff") {
+		t.Fatalf("provider retried the old body: %s", body)
+	}
+	waitProviderCommandOutcome(t, store, session.ID, turn, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	var wire []byte
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_intent WHERE id=$1`, id).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	var result intentrecord.ProviderResult
+	if err := proto.Unmarshal(wire, &result); err != nil || !result.GetSteered().GetDuringRetryWait() {
+		t.Fatalf("backoff did not end by steering: %v, %v", &result, err)
+	}
+}
+
+func TestModelAndEffortChangesAloneLeaveSamplingInFlight(t *testing.T) {
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	const turn = "fixture-non-input-steering"
+	storetest.AdmitInput(t, store, session.ID, turn, "fixture original input")
+	release := make(chan struct{})
+	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, req *http.Request, _ recordedProviderRequest) {
+		select {
+		case <-req.Context().Done():
+			t.Error("model or effort change cut the sampling request")
+		case <-release:
+			if err := writeSamplingSuccess(w, "fixture-non-input-completion", "fixture output kept"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	runtime, _ := startProviderSamplingRuntime(t, store, providerSamplingSettings(provider.URL, 1))
+	_ = receiveProviderRequest(t, provider)
+	for _, command := range []*commandpb.Command{
+		{CommandId: "fixture-model-change", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model"}}},
+		{CommandId: "fixture-effort-change", Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: "high"}}},
+	} {
+		if _, err := store.Admit(t.Context(), session.ID, command, peertls.SessionsURI, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := runtimeOwner(t, runtime, session.ID)
+	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
+		t.Fatalf("model/effort-only queue counted as input: %v, %v", found, err)
+	}
+	close(release)
+	waitProviderCommandOutcome(t, store, session.ID, turn, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	if requests := provider.RequestCount(); requests != 1 {
+		t.Fatalf("provider received %d requests, want one", requests)
+	}
+}
+
 func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)

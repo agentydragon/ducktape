@@ -68,6 +68,9 @@ func ReadMessages(ctx context.Context, messages <-chan Message, sink protocol.Ev
 			batch.metrics.Received(message.At)
 		}
 		if eventErr := dispatch(string(message.Data), &batch); eventErr != nil {
+			if errors.Is(eventErr, ErrComplete) && hooks.ResponseComplete != nil {
+				hooks.ResponseComplete()
+			}
 			batch.terminal = api == protocol.APIStyleResponses && errors.Is(eventErr, ErrComplete)
 			// Preserve the valid prefix on parse failure. A failed write takes precedence.
 			if err := batch.flush(ctx, sink, hooks); err != nil {

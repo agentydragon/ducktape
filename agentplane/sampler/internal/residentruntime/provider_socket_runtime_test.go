@@ -12,17 +12,87 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 // socketFrame is one `response.create` frame as the fake provider read it, with the socket it came on.
 type socketFrame struct {
 	continuationRequest
 	Type           string            `json:"type"`
+	ResponseID     string            `json:"response_id"`
+	Mode           string            `json:"mode"`
 	ClientMetadata map[string]string `json:"client_metadata"`
 	socket         int32
+}
+
+func TestSteeringInterruptsWebSocketAndKeepsUsage(t *testing.T) {
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	const turn, newInput = "fixture-socket-steering", "fixture notice on socket"
+	frames := make(chan socketFrame, 3)
+	var sockets atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			t.Error("steering unexpectedly used the HTTP fallback")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		responded := false
+		acceptSocketFrames(t, w, req, sockets.Add(1), func(conn *websocket.Conn, frame socketFrame) bool {
+			frames <- frame
+			write := func(data string) {
+				if err := conn.Write(t.Context(), websocket.MessageText, []byte(data)); err != nil {
+					t.Error(err)
+				}
+			}
+			switch {
+			case !responded && frame.Type == "response.create":
+				responded = true
+				write(`{"type":"response.created","response":{"id":"fixture-cut-response","status":"in_progress"}}`)
+				write(`{"type":"response.output_item.done","item":{"id":"fixture-cut-item","type":"message","role":"assistant","content":[{"type":"output_text","text":"fixture discarded socket content"}]}}`)
+			case frame.Type == "response.interrupt":
+				write(`{"type":"response.interrupt.accepted","response_id":"fixture-cut-response"}`)
+				write(`{"type":"response.incomplete","response":{"id":"fixture-cut-response","status":"incomplete","incomplete_details":{"reason":"interrupted"},"usage":{"output_tokens":9}}}`)
+			case frame.Type == "response.create":
+				writeSocketSuccess(t, conn, "fixture-steering-replacement", "fixture kept result")
+			}
+			return true
+		})
+	}))
+	t.Cleanup(server.Close)
+	settings := providerSamplingSettings(server.URL, 1)
+	useWebSocket(settings.Settings).Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
+	runtime, _ := startProviderSamplingRuntime(t, store, settings)
+	first := admitAndReceive(t, store, runtime, session.ID, turn, "fixture original input", frames)
+	storetest.AdmitInput(t, store, session.ID, "fixture-new-socket-input", newInput)
+	interrupt := receive(t, frames)
+	if interrupt.Type != "response.interrupt" || interrupt.Mode != "discard_partial_items" || interrupt.ResponseID != "fixture-cut-response" {
+		t.Fatalf("wrong interrupt frame: %+v", interrupt)
+	}
+	second := receive(t, frames)
+	if second.Type != "response.create" || second.socket != first.socket || second.PreviousResponseID != "" ||
+		!strings.Contains(second.input(), newInput) || strings.Contains(second.input(), "fixture discarded socket content") {
+		t.Fatalf("replacement response did not start on the retained socket with full context: %+v", second)
+	}
+	waitProviderCommandOutcome(t, store, session.ID, turn, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	var wire []byte
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT i.result_proto FROM sampler_provider_attempt a
+		JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE s.command_id=$1 AND a.result_status='steered'`, turn).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	var result intentrecord.ProviderResult
+	if err := proto.Unmarshal(wire, &result); err != nil {
+		t.Fatal(err)
+	}
+	usage := result.GetSteered().GetUsage()
+	if len(usage) != 1 || string(usage[0]) != `{"output_tokens":9}` {
+		t.Fatalf("usage in interrupt drain not retained: %q", usage)
+	}
 }
 
 func writeSocketSuccess(t *testing.T, conn *websocket.Conn, responseID, text string) {

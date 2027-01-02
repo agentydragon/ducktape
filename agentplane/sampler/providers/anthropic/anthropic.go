@@ -336,7 +336,13 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				return
 			}
 			semanticProgress = semanticProgress && (eventErr == nil || errors.Is(eventErr, providerio.ErrComplete))
-			batch.Add(protocol.EvidenceRecord{Payload: streamEvent{WireEvent: data}, SemanticProgress: semanticProgress, Observations: observations}, nil)
+			var reportedUsage []byte
+			if event.Type == EventMessageStart {
+				reportedUsage = event.Message["usage"]
+			} else if len(event.Usage) != 0 {
+				reportedUsage, _ = json.Marshal(event.Usage)
+			}
+			batch.Add(protocol.EvidenceRecord{Payload: streamEvent{WireEvent: data}, SemanticProgress: semanticProgress, Observations: observations, Usage: reportedUsage}, nil)
 		}()
 		result.Events = append(result.Events, json.RawMessage(data))
 		if err := json.Unmarshal([]byte(data), &event); err != nil {

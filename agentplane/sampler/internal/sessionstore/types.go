@@ -320,6 +320,7 @@ const (
 	IntentResultRejected    IntentResultStatus = "rejected"
 	IntentResultAbandoned   IntentResultStatus = "abandoned"
 	IntentResultInterrupted IntentResultStatus = "interrupted"
+	IntentResultSteered     IntentResultStatus = "steered"
 )
 
 // Intent is a committed remote-effect request and its acknowledged result, if known.

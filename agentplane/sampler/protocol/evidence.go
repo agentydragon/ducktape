@@ -16,6 +16,7 @@ type EvidenceRecord struct {
 	Payload          ProviderEvidence
 	SemanticProgress bool
 	Observations     []*eventpb.Event
+	Usage            []byte // A provider usage object, retained even if the attempt's output is discarded.
 }
 
 // EvidenceSink persists an ordered nonempty batch and all its observations atomically.

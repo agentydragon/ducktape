@@ -78,8 +78,9 @@ type streamedCall struct {
 }
 
 type frame struct {
-	Data json.RawMessage `json:"data,omitempty"`
-	Done bool            `json:"done,omitempty"`
+	Data  json.RawMessage `json:"data,omitempty"`
+	Done  bool            `json:"done,omitempty"`
+	usage json.RawMessage
 }
 
 func (frame) Kind() eventpb.ExecutionProgress_Kind { return eventpb.ExecutionProgress_KIND_PROVIDER }
@@ -235,7 +236,7 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 		s.audit.FinishReason = choice.FinishReason
 		semanticProgress = d.Content != "" || d.Reasoning != "" || d.Refusal != "" || len(d.ToolCalls) > 0 || choice.FinishReason != ""
 	}
-	s.record(batch, frame{Data: raw}, semanticProgress, observations)
+	s.record(batch, frame{Data: raw, usage: c.Usage}, semanticProgress, observations)
 	return nil
 }
 
@@ -357,7 +358,10 @@ func (s *stream) record(batch *providerio.Batch, frame frame, semanticProgress b
 	if s.compaction {
 		observations = nil
 	}
-	batch.Add(protocol.EvidenceRecord{Payload: frame, SemanticProgress: semanticProgress, Observations: observations}, nil)
+	if string(frame.usage) == "null" {
+		frame.usage = nil
+	}
+	batch.Add(protocol.EvidenceRecord{Payload: frame, SemanticProgress: semanticProgress, Observations: observations, Usage: frame.usage}, nil)
 }
 
 func startItem(id string, kind eventpb.ItemKind, toolName string) *eventpb.Event {

@@ -300,9 +300,19 @@ func (s *responseStream) dispatch(data string, batch *providerio.Batch) error {
 		if event.Type == EventCompleted {
 			terminal = event.ResponseRaw
 		}
-		batch.Add(protocol.EvidenceRecord{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}, terminal)
+		batch.Add(protocol.EvidenceRecord{Payload: payload, SemanticProgress: semanticProgress, Observations: observations, Usage: responseEventUsage(event.ResponseRaw)}, terminal)
 	}
 	return eventErr
+}
+
+func responseEventUsage(response json.RawMessage) []byte {
+	var envelope struct {
+		Usage json.RawMessage `json:"usage"`
+	}
+	if json.Unmarshal(response, &envelope) != nil || string(envelope.Usage) == "null" {
+		return nil
+	}
+	return envelope.Usage
 }
 
 // finish is the response once the reader returns err.
