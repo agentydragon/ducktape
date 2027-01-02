@@ -314,7 +314,7 @@ function SessionGroupSection({
                   className="agentplane-sidebar-list-group-link"
                   aria-current={currentEnvironment ? "page" : undefined}
                   style={suspended ? { color: ENVIRONMENT_STATUS_MARKS.suspended.color } : undefined}
-                  to={environmentPath(group.environment.name)}
+                  to={environmentPath(group.name)}
                   onClick={onNavigate}
                 >
                   {groupLabel}
