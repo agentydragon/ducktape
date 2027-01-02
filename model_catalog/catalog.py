@@ -340,19 +340,18 @@ _ANTIGRAVITY_SONNET = Model(
 )
 # Google AI (Gemini). Key from the GEMINI_API_KEY env var (litellm-gemini-key
 # secret). The newest free-tier model of each class, so the newest Flash and
-# Flash-Lite. Google names Hydrogen as the upgrade from its Flash line, and it
-# has no Flash model in the Gemini 4 family:
-# https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-hydrogen
+# Flash-Lite. Google has no newer Flash model; Helium succeeds Hydrogen, which
+# succeeded Flash: https://aistudio.google.com/docs/whats-new-gemini-helium
 # Carbon and Neon are not on the free tier. `gemini-3.1-pro-preview` returned
 # RESOURCE_EXHAUSTED with a quota of 0 on 2026-08-30. Specialty SKUs (image, tts,
 # live, imagen, veo) are added on demand. Feeds the gemini-clients key
 # (litellm/keys.py) and public-coder-agent's OpenClaw catalog.
 # These are direct Gemini API declarations, not Antigravity or client budgets.
-# Hydrogen shares one 1,048,576-token window between input, thinking and output,
-# so its input allowance leaves room for the 65,536-token synchronous output limit.
+# Helium shares one 1,048,576-token window between input, thinking and output,
+# so its input allowance leaves room for the 65,536-token single-segment output limit.
 _GEMINI_FLASH = Model(
-    id="gemini-4-hydrogen",
-    display_name="Gemini 4 Hydrogen",
+    id="gemini-helium",
+    display_name="Gemini Helium",
     reasoning=True,
     limits=TokenLimits(max_input_tokens=983_040, max_output_tokens=65_536),
 )
