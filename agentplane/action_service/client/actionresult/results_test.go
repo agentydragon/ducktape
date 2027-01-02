@@ -52,6 +52,31 @@ func TestMCPResultIsRelayed(t *testing.T) {
 	}
 }
 
+func TestConfirmedRPCErrorIsRelayedAsAnError(t *testing.T) {
+	stored, err := structpb.NewValue(map[string]any{
+		"rpc_error": map[string]any{"code": "NOT_FOUND", "message": "test rejection"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := Result(&pb.ActionRequest{
+		Id:        testRequestID,
+		RpcMethod: "/test.FixtureService/Read",
+		State:     pb.ActionState_ACTION_STATE_FAILED,
+		Execution: &pb.Execution{
+			Result: stored,
+			Error:  &pb.ExecutionError{Kind: pb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND},
+		},
+	}, pb.ExecutorKind_EXECUTOR_KIND_GRPC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	structured, err := json.Marshal(result.StructuredContent)
+	if err != nil || !result.IsError || string(structured) != `{"rpc_error":{"code":"NOT_FOUND","message":"test rejection"}}` {
+		t.Fatalf("result = %+v, structured content = %s, marshal error = %v", result, structured, err)
+	}
+}
+
 func TestFailedResultRetainsExecutionErrorProtoJSON(t *testing.T) {
 	request := &pb.ActionRequest{
 		Id:    testRequestID,
@@ -108,7 +133,7 @@ func TestServiceExecutorsReturnStructuredResults(t *testing.T) {
 		pb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT,
 		pb.ExecutorKind_EXECUTOR_KIND_GRPC,
 	} {
-		result, err := succeededResult(stored, kind)
+		result, err := storedResult(stored, kind)
 		if err != nil {
 			t.Fatal(err)
 		}

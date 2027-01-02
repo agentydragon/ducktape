@@ -38,7 +38,7 @@ func Result(request *pb.ActionRequest, executor pb.ExecutorKind, pendingHint str
 		if execution.GetResult() == nil {
 			return nil, fmt.Errorf("core answered succeeded request %s without a result", id)
 		}
-		return succeededResult(execution.GetResult(), executor)
+		return storedResult(execution.GetResult(), executor)
 	case pb.ActionState_ACTION_STATE_DECISION_PENDING:
 		return textResult(prefix+"is waiting for the operator's decision; nothing has run yet."+pendingHint, stateView, false)
 	case pb.ActionState_ACTION_STATE_ALLOWED, pb.ActionState_ACTION_STATE_DISPATCHING, pb.ActionState_ACTION_STATE_RUNNING:
@@ -46,6 +46,16 @@ func Result(request *pb.ActionRequest, executor pb.ExecutorKind, pendingHint str
 	case pb.ActionState_ACTION_STATE_FAILED, pb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN:
 		if execution == nil {
 			return nil, fmt.Errorf("core answered %s request %s without an Execution", stateView.State, id)
+		}
+		if request.GetState() == pb.ActionState_ACTION_STATE_FAILED &&
+			request.GetRpcMethod() != "" &&
+			execution.GetResult() != nil {
+			result, err := storedResult(execution.GetResult(), pb.ExecutorKind_EXECUTOR_KIND_GRPC)
+			if err != nil {
+				return nil, err
+			}
+			result.IsError = true
+			return result, nil
 		}
 		stateView.Error = d.ExecutionError(execution.GetError())
 		if d.Err() != nil {
@@ -107,7 +117,7 @@ func StructuredResult(view any) (*mcp.CallToolResult, error) {
 	}, nil
 }
 
-func succeededResult(stored *structpb.Value, executor pb.ExecutorKind) (*mcp.CallToolResult, error) {
+func storedResult(stored *structpb.Value, executor pb.ExecutorKind) (*mcp.CallToolResult, error) {
 	switch executor {
 	case pb.ExecutorKind_EXECUTOR_KIND_MCP:
 		document, err := protojson.Marshal(stored)
