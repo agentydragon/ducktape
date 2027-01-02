@@ -28,6 +28,9 @@ import (
 )
 
 type Executor struct {
+	targets  *targets
+	targeted bool
+
 	perCommandEnvironment bool
 	budgets               samplersettings.ToolBudgets
 	store                 *sessionstore.Store
@@ -90,14 +93,20 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		return nil, nil, err
 	}
 	bindings := &storeBindings{store: store, owner: owner, workspacePrepared: &executor.workspacePrepared}
-	executor.transport = transport.New(transport.Config{
+	config := transport.Config{
 		Client: client, Connection: connection, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
 		SamplerSessionID: session.ID, EnvironmentUID: request.GetExecutor().GetTarget().GetUid(), Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
 		RPCTimeout:           settings.RPCTimeout(),
 		EffectJournalTimeout: settings.EffectJournalTimeout(),
 		CleanupTimeout:       settings.ExecutorCleanupTimeout(),
 		InitializeTimeout:    settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),
-	})
+	}
+	executor.transport = transport.New(config)
+	if executor.perCommandEnvironment {
+		// The fixed transport owns the shared connection and is used only for setup.
+		config.Connection = nil
+		executor.targets = &targets{config: config, byUID: make(map[string]*Executor)}
+	}
 	return executor, executor.close, nil
 }
 
@@ -109,7 +118,7 @@ func (e *Executor) prepareWorkspace(ctx context.Context) error {
 	if _, err := operationValue(e.transport.EnsureSession(ctx)); err != nil {
 		return err
 	}
-	if e.workspacePrepared.Load() {
+	if e.targeted || e.workspacePrepared.Load() {
 		return nil
 	}
 	processID, sessionID, unlock, err := e.startProcess(ctx, []string{"/bin/sh", "-c", "mkdir -p -- " + shellQuote(e.cwd)}, "/", e.environment, false)
@@ -132,6 +141,14 @@ func (e *Executor) prepareWorkspace(ctx context.Context) error {
 }
 
 func (e *Executor) Invoke(ctx context.Context, name string, arguments json.RawMessage) (any, error) {
+	target, args, err := e.commandTarget(ctx, name, arguments)
+	if err != nil {
+		return nil, err
+	}
+	return target.invoke(ctx, name, args)
+}
+
+func (e *Executor) invoke(ctx context.Context, name string, arguments json.RawMessage) (any, error) {
 	var result any
 	var err error
 	switch name {
@@ -302,7 +319,7 @@ func (e *Executor) execCommand(ctx context.Context, arguments json.RawMessage) (
 	}
 	ctx = transport.WithExpectedIncarnationUID(ctx, args.ExpectedIncarnationUID)
 	shell := e.transport.ShellSnapshot()
-	if shell != nil {
+	if shell != nil && !e.targeted {
 		if _, err := args.plan(e.cwd, shell, e.budgets); err != nil {
 			return nil, err
 		}
@@ -310,7 +327,11 @@ func (e *Executor) execCommand(ctx context.Context, arguments json.RawMessage) (
 	if err := e.prepareWorkspace(ctx); err != nil {
 		return nil, err
 	}
-	plan, err := planExecCommand(arguments, e.cwd, e.transport.ShellSnapshot(), e.budgets)
+	cwd, err := e.commandDirectory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := planExecCommand(arguments, cwd, e.transport.ShellSnapshot(), e.budgets)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +364,11 @@ func (e *Executor) applyPatch(ctx context.Context, arguments json.RawMessage) (*
 	if err := e.prepareWorkspace(ctx); err != nil {
 		return nil, err
 	}
-	processID, sessionID, unlock, err := e.startProcess(ctx, []string{e.codexPath, "--codex-run-as-apply-patch", patch}, e.cwd, e.environment, false)
+	cwd, err := e.commandDirectory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	processID, sessionID, unlock, err := e.startProcess(ctx, []string{e.codexPath, "--codex-run-as-apply-patch", patch}, cwd, e.environment, false)
 	if err != nil {
 		return nil, err
 	}

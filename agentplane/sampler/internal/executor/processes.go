@@ -378,7 +378,11 @@ func (e *Executor) ReconcileProcesses(ctx context.Context, timeout time.Duration
 		if process.Status == executionstate.ProcessExited || process.Status == executionstate.ProcessExitedUnread {
 			continue
 		}
-		result, err := e.reconcileProcess(ctx, process.ID, timeout)
+		target, err := e.processTarget(ctx, process.EnvironmentUID)
+		if err != nil {
+			return progressed, err
+		}
+		result, err := target.reconcileProcess(ctx, process.ID, timeout)
 		if err != nil {
 			return progressed, err
 		}
@@ -386,7 +390,10 @@ func (e *Executor) ReconcileProcesses(ctx context.Context, timeout time.Duration
 		case processUpdated:
 			progressed = true
 		case processScanStopped:
-			return true, nil
+			if process.EnvironmentUID == nil {
+				return true, nil
+			}
+			progressed = true
 		}
 	}
 	return progressed, nil
@@ -481,6 +488,14 @@ func (e *Executor) reconcileProcess(ctx context.Context, processID string, timeo
 
 // StopDispatch prevents new process mutations from being dispatched.
 func (e *Executor) StopDispatch() {
+	if e.targets != nil {
+		e.targets.mu.Lock()
+		e.targets.stopped = true
+		for _, target := range e.targets.byUID {
+			target.StopDispatch()
+		}
+		e.targets.mu.Unlock()
+	}
 	e.dispatchMu.Lock()
 	e.stopping = true
 	e.dispatchMu.Unlock()
@@ -488,6 +503,14 @@ func (e *Executor) StopDispatch() {
 
 // ResumeDispatch reopens the owner's binding after the interrupted work is settled.
 func (e *Executor) ResumeDispatch() {
+	if e.targets != nil {
+		e.targets.mu.Lock()
+		e.targets.stopped = false
+		for _, target := range e.targets.byUID {
+			target.ResumeDispatch()
+		}
+		e.targets.mu.Unlock()
+	}
 	e.dispatchMu.Lock()
 	e.stopping = false
 	e.dispatchMu.Unlock()
@@ -495,10 +518,8 @@ func (e *Executor) ResumeDispatch() {
 
 // InterruptAll terminates every running process and reports each by process ID.
 func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map[string]*intentrecord.ProcessStop, error) {
-	e.dispatchMu.Lock()
-	e.stopping = true
+	e.StopDispatch()
 	state, err := e.store.ExecutionState(ctx, e.owner)
-	e.dispatchMu.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -507,17 +528,21 @@ func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map
 		if process.Status == executionstate.ProcessExitedUnread || process.Status == executionstate.ProcessExited {
 			continue
 		}
-		intent, err := e.store.RecordProcessInterruptIntent(ctx, e.owner, &intentrecord.ProcessInterruptRequest{ProcessId: process.ID})
+		target, err := e.processTarget(ctx, process.EnvironmentUID)
+		if err != nil {
+			return outcomes, err
+		}
+		intent, err := e.store.RecordProcessInterruptIntent(ctx, target.owner, &intentrecord.ProcessInterruptRequest{ProcessId: process.ID})
 		if err != nil {
 			return outcomes, err
 		}
 		requestCtx, cancel := context.WithTimeout(ctx, timeout)
-		_, terminateErr := operationValue(e.transport.Terminate(requestCtx, &executorpb.TerminateProcessRequest{ProcessId: process.ID}))
+		_, terminateErr := operationValue(target.transport.Terminate(requestCtx, &executorpb.TerminateProcessRequest{ProcessId: process.ID}))
 		cancel()
 		if terminateErr == nil {
-			lock := e.processLock(process.ID)
+			lock := target.processLock(process.ID)
 			lock.Lock()
-			result, readErr := e.readProcess(ctx, process.ID, 3000)
+			result, readErr := target.readProcess(ctx, process.ID, 3000)
 			lock.Unlock()
 			if readErr == nil && result.exited {
 				exited := &intentrecord.ExitedProcess{Output: tooloutput.LossyUTF8(result.output.WithOmissionMarker())}
@@ -525,7 +550,7 @@ func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map
 					exited.ExitCode = new(int32(*result.exitCode))
 				}
 				outcomes[process.ID] = &intentrecord.ProcessStop{Outcome: &intentrecord.ProcessStop_Exited{Exited: exited}}
-				if err := e.store.FinishProcessInterruptIntent(ctx, e.owner, intent, &intentrecord.ProcessInterruptResult{
+				if err := e.store.FinishProcessInterruptIntent(ctx, target.owner, intent, &intentrecord.ProcessInterruptResult{
 					Outcome: &intentrecord.ProcessInterruptResult_Exited{Exited: exited},
 				}); err != nil {
 					return outcomes, err
