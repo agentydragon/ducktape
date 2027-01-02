@@ -2,7 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
-load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load(":vitest.bzl", "aiquota_vitest_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -201,12 +201,6 @@ aiquota_vitest_test(
         "//dashboard/frontend:event_stream",
         "//util/frontend:react_test_utils",
     ],
-)
-
-vitest_config(
-    name = "vitest_config",
-    data = ["//:node_modules/happy-dom"],
-    environment = "node",
 )
 
 check_vitest_specs()
