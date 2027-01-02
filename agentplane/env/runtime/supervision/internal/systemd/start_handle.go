@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
 	goSystemd "github.com/coreos/go-systemd/v22/dbus"
 	"go.uber.org/zap"
 )
@@ -513,12 +514,8 @@ func (h *StartHandle) fenceUntilCertainContext(ctx context.Context) error {
 			return ctx.Err()
 		}
 		zap.L().Error("native systemd fencing remains blocked", zap.String("unit", h.name), zap.Error(err))
-		timer := time.NewTimer(100 * time.Millisecond)
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
+		if err := contextwait.Wait(ctx, 100*time.Millisecond); err != nil {
+			return err
 		}
 		replacement, cancelReplacement, connectErr := h.backend.config.OpenConnection()
 		if connectErr == nil {
