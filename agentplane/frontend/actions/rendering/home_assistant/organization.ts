@@ -140,7 +140,8 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_config_get_dashboard",
     {
-      target: ["url_path", "view_path"],
+      compactRead: ["include_config", "list_only", "mode"],
+      target: ["url_path", "view_path", "query", "entity_id", "card_type", "heading"],
       fields: [
         "card_type",
         "entity_id",
@@ -162,7 +163,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
       modeTitle: (args) =>
         args.list_only === true
           ? "List dashboards"
-          : args.mode === "search" || args.entity_id || args.card_type || args.heading
+          : args.mode === "search" || args.query || args.entity_id || args.card_type || args.heading
             ? "Find dashboard cards"
             : "Read dashboard",
     },
@@ -421,6 +422,7 @@ export const homeAssistantOrganizationRenderers: readonly [string, ActionPresent
   [
     "ha_get_zone",
     {
+      compactRead: [],
       target: ["zone_id"],
       fields: ["zone_id"],
       result: { rows: ["zones"], objects: ["zone"], fields: ["count"] },

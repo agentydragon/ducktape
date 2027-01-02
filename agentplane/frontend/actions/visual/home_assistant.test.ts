@@ -312,6 +312,9 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_get_dashboard",
+    approval: "compact",
+    compactCardExpands: false,
+    compact: ["study-panel", "light.study"],
     arguments: { url_path: "study-panel", entity_id: "light.study", mode: "search" },
     result: {
       success: true,
@@ -525,6 +528,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_zone",
+    approval: "compact",
+    compact: ["zone.station"],
     arguments: { zone_id: "zone.station" },
     result: { success: true, zone: { entity_id: "zone.station", name: "Station", radius: 100 } },
     resultText: "Station",
