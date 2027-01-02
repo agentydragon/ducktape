@@ -4,4 +4,4 @@ metadata:
   name: image-metadata
   namespace: haku-console
 data:
-  image-tag: devel-20261230154333-616455a # {"$imagepolicy": "flux-system:haku-console:tag"}
+  image-tag: devel-20270102065550-5bdd7e2 # {"$imagepolicy": "flux-system:haku-console:tag"}
