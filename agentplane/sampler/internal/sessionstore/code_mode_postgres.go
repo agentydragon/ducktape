@@ -71,7 +71,7 @@ func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id, origi
 			return err
 		}
 		q := sqlcdb.New(tx)
-		row, err := q.ReadCodeModeCell(ctx, session.ID, id)
+		row, err := q.ReadCodeModeCellStart(ctx, session.ID, id)
 		if err == nil {
 			if row.Collected || row.Expired || row.OriginIntentID != originIntentID {
 				return errCodeModeCellConflict
@@ -218,7 +218,7 @@ func (s *Store) ReadCodeModeCell(ctx context.Context, owner Owner, id string, ma
 		return observation, protocol.ErrInvalid
 	}
 	err := s.withCodeModeSession(ctx, "sampler.code_mode_observe", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
-		row, err := q.ReadCodeModeCell(ctx, session, id)
+		row, err := q.ReadCodeModeCellObservation(ctx, session, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
