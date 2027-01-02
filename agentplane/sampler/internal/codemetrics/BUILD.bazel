@@ -2,7 +2,10 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "codemetrics",
-    srcs = ["transactions.go"],
+    srcs = [
+        "activity.go",
+        "transactions.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [

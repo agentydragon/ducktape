@@ -9,6 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
 
 	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
@@ -464,7 +467,10 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 	if cellID == "" || seq <= 0 || maxResultBytes == 0 {
 		return protocol.ErrInvalid
 	}
-	return s.transaction(ctx, "sampler.code_mode_notify", func(ctx context.Context, tx *sql.Tx) error {
+	started := time.Now()
+	bytes := 0
+	disposition := "duplicate"
+	err := s.transaction(ctx, "sampler.code_mode_notify", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -496,10 +502,13 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 		text := notify.GetText()
 		switch {
 		case !call.DispatchAllowed:
+			disposition = "not_live"
 			reply.Result = &codemodepb.CallResult_Error{Error: "The Code Mode cell is no longer live."}
 		case strings.TrimSpace(text) == "":
+			disposition = "empty"
 			// Empty notifications are acknowledged without adding context.
 		case session.ActiveTurn == nil:
+			disposition = "no_turn"
 			reply.Result = &codemodepb.CallResult_Error{Error: "Cannot notify without an active turn."}
 		default:
 			if err := checkInterrupt(ctx, tx, owner); err != nil {
@@ -515,6 +524,7 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 			if err := queueNotification(ctx, tx, conversation.ID, origin.CallID, cellID, text); err != nil {
 				return err
 			}
+			disposition, bytes = "queued", len(text)
 		}
 		wire, err := codeModeAnswerWire(cellID, seq, reply, maxResultBytes)
 		if err != nil {
@@ -522,6 +532,11 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 		}
 		return putCodeModeCallAnswer(ctx, q, session.ID, cellID, seq, reply, wire)
 	})
+	if err != nil {
+		disposition, bytes = "error", 0
+	}
+	codemetrics.ObserveCallback(ctx, codemetrics.Notify, disposition, started, bytes)
+	return err
 }
 
 // AnswerCodeModeCall replies to a call that has no dispatch intent. Linked
@@ -600,7 +615,7 @@ func (s *Store) RecoverLostCodeModeCells(ctx context.Context, owner Owner, limit
 	if err != nil {
 		return 0, err
 	}
-	var recovered int
+	var recovered, abandoned int
 	err = s.transaction(ctx, "sampler.code_mode_recover", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
@@ -627,23 +642,25 @@ func (s *Store) RecoverLostCodeModeCells(ctx context.Context, owner Owner, limit
 			}
 		}
 		recovered = len(rows)
-		return s.abandonFinishedCodeModeCalls(ctx, tx, conversation, session, owner.Generation, limit)
+		abandoned, err = s.abandonFinishedCodeModeCalls(ctx, tx, conversation, session, owner.Generation, limit)
+		return err
 	})
 	if err != nil {
 		return 0, err
 	}
+	codemetrics.Recovered(ctx, recovered, abandoned)
 	return recovered, nil
 }
 
 // The owner lock serializes this with normal settlement. Only a prior owner's
 // call in a finished cell qualifies for abandonment.
-func (s *Store) abandonFinishedCodeModeCalls(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, ownerGeneration int, limit int32) error {
+func (s *Store) abandonFinishedCodeModeCalls(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, ownerGeneration int, limit int32) (int, error) {
 	q := sqlcdb.New(tx)
 	rows, err := q.ListFencedCodeModeCallsInFinishedCells(ctx, sqlcdb.ListFencedCodeModeCallsInFinishedCellsParams{
 		SessionID: session.ID, ConversationID: conversation.ID, OwnerGeneration: int32(ownerGeneration), BatchLimit: limit,
 	})
 	if err != nil || len(rows) == 0 {
-		return err
+		return 0, err
 	}
 	// This fixed marker closes the durable inbox entry. A finished worker will
 	// not read it, so its reply quota does not prevent this cleanup.
@@ -651,19 +668,19 @@ func (s *Store) abandonFinishedCodeModeCalls(ctx context.Context, tx *sql.Tx, co
 		OutcomeUnknown: "The cell stopped before its tool outcome was confirmed. The call was not replayed.",
 	}})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, row := range rows {
 		if _, err := q.InsertCodeModeCallAnswer(ctx, sqlcdb.InsertCodeModeCallAnswerParams{
 			SessionID: session.ID, CellID: row.CellID, Seq: row.Seq, ResultProto: reply,
 		}); err != nil {
-			return err
+			return 0, err
 		}
 		if err := s.abandonIntent(ctx, tx, conversation, session, row.IntentID, IntentTool, nil, ""); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return len(rows), nil
 }
 
 // HasCodeModeWork reports whether the Session owner can still settle pool work.

@@ -20,6 +20,7 @@ go_library(
         "//agentplane/grpc/requestvalidation",
         "//agentplane/postgres/lease",
         "//agentplane/postgres/wakeups",
+        "//agentplane/sampler/internal/codemetrics",
         "//agentplane/sampler/internal/codestore",
         "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_google_uuid//:uuid",

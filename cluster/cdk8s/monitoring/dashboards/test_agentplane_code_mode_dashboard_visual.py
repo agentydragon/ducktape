@@ -51,6 +51,23 @@ def _samples() -> str:
         samples.series(
             "code_mode_worker_sampled_peak_pss_bytes_bucket", f'{supervisor},le="{bucket}"', count, counter=True
         )
+    for metric, labels, amount in (
+        ("callback_bytes_total", f'{supervisor},operation="store"', 4096),
+        ("output_backpressure_total", supervisor, 3),
+        ("cells_recovered_total", sampler, 4),
+        ("calls_abandoned_total", sampler, 2),
+        ("expired_waits_total", sampler, 1),
+        ("evicted_results_total", f'{sampler},reason="age"', 6),
+        ("evicted_payload_bytes_total", f'{sampler},reason="byte_cap"', 65536),
+    ):
+        samples.series(f"code_mode_{metric}", labels, amount, counter=True)
+    for metric, labels in (
+        ("queue_wait_seconds", supervisor),
+        ("callback_duration_seconds", f'{sampler},operation="notify"'),
+        ("saved_value_budget_fraction", f'{supervisor},budget="bytes"'),
+    ):
+        for bucket, count in (("0.1", 2), ("1", 5), ("+Inf", 6)):
+            samples.series(f"code_mode_{metric}_bucket", f'{labels},le="{bucket}"', count, counter=True)
     return samples.render()
 
 

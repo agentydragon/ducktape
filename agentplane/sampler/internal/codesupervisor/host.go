@@ -3,7 +3,11 @@ package codesupervisor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
@@ -43,13 +47,48 @@ func (h *Host) FlushInterval() time.Duration {
 func (h *Host) Store(key string, value json.RawMessage) error {
 	ctx, cancel := h.dbContext()
 	defer cancel()
-	return h.store.StoreValue(ctx, h.cell, key, value)
+	started := time.Now()
+	err := h.store.StoreValue(ctx, h.cell, key, value)
+	bytes := 0
+	if err == nil {
+		bytes = len(value)
+	}
+	codemetrics.ObserveCallback(ctx, codemetrics.Store, valueOutcome(err), started, bytes)
+	return err
 }
 
 func (h *Host) Load(key string) (json.RawMessage, error) {
 	ctx, cancel := h.dbContext()
 	defer cancel()
-	return h.store.LoadValue(ctx, h.cell, key)
+	started := time.Now()
+	value, err := h.store.LoadValue(ctx, h.cell, key)
+	outcome := valueOutcome(err)
+	if err == nil && value == nil {
+		outcome = "missing"
+	}
+	codemetrics.ObserveCallback(ctx, codemetrics.Load, outcome, started, len(value))
+	return value, err
+}
+
+func valueOutcome(err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, codestore.ErrStoreLimit):
+		return "limit"
+	case errors.Is(err, lease.ErrLost):
+		return "lease_lost"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	default:
+		var state interface{ SQLState() string }
+		if errors.As(err, &state) {
+			return "database"
+		}
+		return "error"
+	}
 }
 
 func (h *Host) Append(events []*codemodepb.CellEvent) ([]int64, error) {

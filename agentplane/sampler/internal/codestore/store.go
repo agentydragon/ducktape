@@ -67,6 +67,7 @@ func (s *Store) Claim(ctx context.Context, incarnation uuid.UUID, maxLive int64,
 
 func (s *Store) claimSession(ctx context.Context, session string, incarnation uuid.UUID, maxLive int64, duration time.Duration) (*Cell, error) {
 	var cell *Cell
+	var waitSeconds float64
 	err := s.transaction(ctx, "code_mode.claim", func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 		locked, err := q.TryLockCodeModeSession(ctx, session)
@@ -84,7 +85,8 @@ func (s *Store) claimSession(ctx context.Context, session string, incarnation uu
 		if err != nil {
 			return err
 		}
-		if err := q.MarkCodeModeCellClaimed(ctx, session, row.CellID, incarnation.String()); err != nil {
+		waitSeconds, err = q.MarkCodeModeCellClaimed(ctx, session, row.CellID, incarnation.String())
+		if err != nil {
 			return err
 		}
 		claim, err := cellLeases.Acquire(ctx, tx, []any{session, row.CellID}, duration)
@@ -101,6 +103,9 @@ func (s *Store) claimSession(ctx context.Context, session string, incarnation uu
 	})
 	if err != nil {
 		return nil, err
+	}
+	if cell != nil {
+		codemetrics.ObserveClaimWait(ctx, waitSeconds)
 	}
 	return cell, nil
 }
