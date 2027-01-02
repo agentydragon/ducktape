@@ -78,10 +78,9 @@ func (a *Invocation) bearerFor(name string) string {
 	return a.getenv("AGENTPLANE_" + strings.ToUpper(name) + "_CREDENTIAL")
 }
 
-func (a *Invocation) routeDiagnostic(message string, services map[string]*cliconfig.RpcService) string {
-	names := slices.Sorted(maps.Keys(services))
+func (a *Invocation) redactBearers(message string, services map[string]*cliconfig.RpcService) string {
 	var credentials []string
-	for _, name := range names {
+	for name := range services {
 		if credential := a.bearerFor(name); credential != "" {
 			credentials = append(credentials, credential)
 		}
@@ -95,7 +94,12 @@ func (a *Invocation) routeDiagnostic(message string, services map[string]*clicon
 		}
 		message = strings.NewReplacer(replacements...).Replace(message)
 	}
-	configured := strings.Join(names, ", ")
+	return message
+}
+
+func (a *Invocation) routeDiagnostic(message string, services map[string]*cliconfig.RpcService) string {
+	message = a.redactBearers(message, services)
+	configured := strings.Join(slices.Sorted(maps.Keys(services)), ", ")
 	if configured == "" {
 		configured = "(none)"
 	}

@@ -277,9 +277,9 @@ as one line of JSON on stderr:
 `source` is `grpc` for gRPC failures, whose status and message may originate in the service or
 its transport, or `client` for CLI errors. Direct HTTP callers can decode the diagnostic header
 as JSON. grpc-go can embed a CONNECT refusal, including headers and body, in its transport error
-message. The CLI preserves that message. Missing routes and gRPC authentication or access refusals
-(`UNAUTHENTICATED`, `PERMISSION_DENIED`) direct users to `/platform/rpc_troubleshooting.md` and
-list configured service names without including credential values. `retry_after_seconds` is the
+message. The CLI preserves that message. Missing routes and `UNAUTHENTICATED` failures direct users to
+`/platform/rpc_troubleshooting.md` and list configured service names. `PERMISSION_DENIED` preserves
+the policy refusal without route hints. Both kinds of refusal redact any echoed bearer values. `retry_after_seconds` is the
 `google.rpc.RetryInfo` delay.
 `NOT_FOUND` exits `5`; `ALREADY_EXISTS` and `ABORTED` exit `4`; `RESOURCE_EXHAUSTED`,
 `UNAVAILABLE` and `DEADLINE_EXCEEDED` exit `3`; other service errors exit `1`.

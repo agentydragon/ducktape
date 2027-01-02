@@ -80,7 +80,11 @@ func (a *Invocation) report(f *Failure) {
 	if diagnostic.Source == sourceGRPC && (diagnostic.Code == "UNAUTHENTICATED" || diagnostic.Code == "PERMISSION_DENIED") {
 		// Reaching a service requires a valid list; this only uses it for alias and credential lookup.
 		services, _ := a.rpcServices()
-		diagnostic.Message = a.routeDiagnostic(diagnostic.Message, services)
+		if diagnostic.Code == "UNAUTHENTICATED" {
+			diagnostic.Message = a.routeDiagnostic(diagnostic.Message, services)
+		} else {
+			diagnostic.Message = a.redactBearers(diagnostic.Message, services)
+		}
 	}
 	encoder := json.NewEncoder(a.stderr)
 	encoder.SetEscapeHTML(false)
