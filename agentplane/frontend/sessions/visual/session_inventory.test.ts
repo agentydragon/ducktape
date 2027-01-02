@@ -55,6 +55,21 @@ visual("test_sessions_failed_turn", desktop, async (page, capture) => {
   await capture({ target: page.locator("#app") });
 });
 
+visual("test_session_executor_environments", "both", async (page, capture) => {
+  const sessionId = await page.evaluate(() => window.inventory.addSessionWithExecutorEnvironments());
+  await mount(page, "/sessions/" + sessionId);
+  await expect(
+    page.getByRole("heading", { name: "Sampler session with recorded executor Environments" })
+  ).toBeVisible();
+  const target = page
+    .locator(".ui-disclosure")
+    .filter({ has: page.getByRole("button", { name: "Executor Environments" }) });
+  await expect(target.getByText("Not in inventory", { exact: true })).toBeVisible();
+  await expect(target.getByRole("link", { name: "ready-environment" })).toBeVisible();
+  await capture({ checkpoint: "full" });
+  await capture({ checkpoint: "executors", target });
+});
+
 visual("test_sessions_provisioning", desktop, async (page, capture) => {
   await page.evaluate(() => window.inventory.addProvisioningEnvironment());
   await mount(page, "/");

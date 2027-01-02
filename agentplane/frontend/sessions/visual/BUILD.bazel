@@ -197,6 +197,7 @@ agentplane_ts_visual_test(
         "//agentplane/frontend/sessions:home",
         "//agentplane/frontend/sessions/testing:failed_turn",
         "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/sessions/testing:session_routes",
         "//agentplane/frontend/sessions/testing:session_screen",
         "//agentplane/frontend/system",
         "//agentplane/frontend/system/testing:system_routes",
