@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "4ec663a6ae446a4460bf7e610a6fc14018f5f16a629f93e7f0e05d7193b91018";
+        "573f4d06b1a72cf76078999972836d7fb033fa6ca8f259691e87eee581b0da65";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -141,9 +141,8 @@
 
       function Report() {
         const t = e.pr_reviews.total;
-        const sm = e.small_drifts;
-        const x = e.returned;
-
+        const st = e.settled;
+        const [d0, d1] = e.pr_reviews.daily.slice(-2);
         const pct = (n, of) => Math.round((100 * n) / of);
         return html`<${Container}
           component="main"
@@ -154,7 +153,7 @@
           <${Stack} gap="xl">
             ${header(
               "Visual reliability",
-              `The two screenshots that changed in almost every review have stopped. On 31 December ${pct(x.before.any, x.before.reviews)}% of PR visual reviews (${x.before.any} of ${x.before.reviews}) showed a likely false change before the fix merged at 14:02 UTC, and ${pct(x.after_same_day.any, x.after_same_day.reviews)}% (${x.after_same_day.any} of ${x.after_same_day.reviews}) for the rest of the day. Three smaller causes remain, and a candidate fix is open.`,
+              `False screenshot changes became much rarer. On 1 January ${pct(d1.any, d1.reviews)}% of PR visual reviews (${d1.any} of ${d1.reviews}) showed a likely false change, against ${pct(d0.any, d0.reviews)}% (${d0.any} of ${d0.reviews}) the day before. Most of those came before the last fixes merged at 13:17 UTC. After that it was ${st.after_same_day.any} of ${st.after_same_day.reviews}. One screenshot still alternates between two nearly identical images.`,
             )}
             <section>
               <${Title} order=${2}>PR reviews with a likely false diff<//>
@@ -192,56 +191,49 @@
               >
             </section>
             <section>
-              <${Title} order=${2}>The random ID is gone<//>
+              <${Title} order=${2}>Four small drifts stopped<//>
               <${Text} my="sm"
-                >${"Since 30 December two screenshots had shown a new random Environment ID in every run. "}${pr(x.fix_pr)}${` writes a fixed ID instead. They changed in ${x.before.affected} of the ${x.before.compared} reviews with screenshots on 31 December before it merged, and in ${x.after.affected} of ${x.after.compared} from then until 1 January, 12:38 UTC. One of those ${x.after.affected} PRs changed that page on purpose, and the other was still compared with an older baseline.`}<//
-              >
-            </section>
-            <section>
-              <${Title} order=${2}>Three smaller drifts<//>
-              <${Text} my="sm"
-                >${"I read the image pairs of the screenshots that changed most often since 30 December. Most are real interface changes. These are not, and "}${pr(sm.fix_pr)}${" is a candidate fix for all three."}<//
+                >${`Counts are PRs whose visual review showed the change, since 31 December. “After” runs from the merge to 2 January, 12:41 UTC.`}<//
               >
               ${table(
-                ["What moves", "Where", "Reviews", "Cause"],
+                ["What moved", "Fix", "Before", "After"],
                 [
                   [
                     "Blue unread dot",
-                    html`<${Stack} gap="xs"
-                      ><${Code}>test_authored_close<//
-                      ><${Code}>test_authored_messenger<//
-                      ><${Code}>test_thread_context_menu<//><//
-                    >`,
-                    sm.reviews.unread_dot,
-                    "The test waited for the dot to be absent. It is also absent before the page knows what has been read.",
+                    pr(st.drifts.unread_dot.fix_pr),
+                    st.drifts.unread_dot.before,
+                    st.drifts.unread_dot.after,
                   ],
                   [
                     "Connection spinner",
-                    html`<${Code}
-                      >test_session_waiting_with_composer_at_bottom<//
-                    >`,
-                    sm.reviews.spinner,
-                    "The spinner appears when a 5 s timer in the page next fires. The test did not wait for it.",
+                    pr(st.drifts.spinner.fix_pr),
+                    st.drifts.spinner.before,
+                    st.drifts.spinner.after,
                   ],
                   [
                     "Underline after a tap",
-                    html`<${Stack} gap="xs"
-                      ><${Code}>effort_detail[mobile]<//
-                      ><${Code}>outstanding_control_details[mobile]<//><//
-                    >`,
-                    sm.reviews.underline,
-                    html`<span
-                      >A tap usually leaves the link hovered, but not always.
-                      ${" "}${pr(29165)} waited for the hover style, which
-                      reduced the drift but did not end it.</span
-                    >`,
+                    pr(st.drifts.underline.fix_pr),
+                    st.drifts.underline.before,
+                    st.drifts.underline.after,
+                  ],
+                  [
+                    "Scrollbar that fades out",
+                    pr(st.drifts.scrollbar.fix_pr),
+                    st.drifts.scrollbar.before,
+                    st.drifts.scrollbar.after,
                   ],
                 ],
-                700,
+                600,
               )}
               <${Text} mt="sm"
-                >${sm.fix_runs.text}
-                ${" "}${sm.fix_runs.invocations.map((i) => html`<span key=${i}>${inv(i)} </span>`)}<//
+                >${"A PR that started before the fix can still show an old change, because its own code draws it."}<//
+              >
+            </section>
+            <section>
+              <${Title} order=${2}>One screenshot still alternates<//>
+              <${Text} my="sm"
+                ><${Code}>outstanding_control_details[mobile]<//
+                >${` changed in ${st.edge_noise.reviews} of the ${st.edge_noise.compared} reviews with screenshots on 2 January, up to 12:41 UTC. It switches between two images. In `}${pr(st.edge_noise.example_pr)}${` they differ in ${st.edge_noise.changed_pixels} pixels, at dotted underlines and rounded corners, by at most ${st.edge_noise.max_pixel_difference} of 255 levels. You cannot see it by eye. `}${pr(30010)}${" did not change this. The cause is not known, and no fix is open."}<//
               >
             </section>
             <section>

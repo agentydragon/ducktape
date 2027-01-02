@@ -1,21 +1,10 @@
 {
-  "source_devel_commit": "cc8e443f1c41a0c14eaea5f86f14195805d674b1",
-  "window_utc": ["2026-12-25T00:00:00Z", "2027-01-01T00:00:00Z"],
-  "previous_report_commit": "ad3b17d7859409dd450f1337775afe5cfbed5675",
+  "source_devel_commit": "a21b87c895db5df2de047be1f4d5ad9a95da1973",
+  "window_utc": ["2026-12-26T00:00:00Z", "2027-01-02T00:00:00Z"],
+  "previous_report_commit": "298c83d79d19fe991ec7def68b15f3d5648bd163",
   "pr_reviews": {
-    "definition": "Latest visual review of each PR, by UTC day of its last update. A review counts for a cause when a known drifting test changed and at most 4 screenshots of its target changed. Real UI changes to those screens are not separated out. 25 to 30 December are the counts published in earlier reports. 31 December was read on 1 January at 13:00 UTC, so PRs updated again since then count on their later day.",
+    "definition": "Latest visual review of each PR, by UTC day of its last update. A review counts for a cause when a known drifting test changed and at most 4 screenshots of its target changed. Real UI changes to those screens are not separated out. 26 to 31 December are the counts published in earlier reports. 1 January was read on 2 January at 12:45 UTC, so PRs updated again since then count on their later day.",
     "daily": [
-      {
-        "day": "2026-12-25",
-        "reviews": 63,
-        "unpublished": 1,
-        "any": 37,
-        "session_browser": 28,
-        "pending_state": 8,
-        "random_uuid": 0,
-        "action_card_raster": 19,
-        "grafana_panels": 2
-      },
       {
         "day": "2026-12-26",
         "reviews": 62,
@@ -81,17 +70,28 @@
         "random_uuid": 0,
         "action_card_raster": 8,
         "grafana_panels": 0
+      },
+      {
+        "day": "2027-01-01",
+        "reviews": 133,
+        "unpublished": 16,
+        "any": 22,
+        "session_browser": 2,
+        "pending_state": 19,
+        "random_uuid": 0,
+        "action_card_raster": 2,
+        "grafana_panels": 0
       }
     ],
     "total": {
-      "reviews": 890,
-      "unpublished": 45,
-      "any": 598,
-      "session_browser": 544,
-      "pending_state": 157,
+      "reviews": 960,
+      "unpublished": 60,
+      "any": 583,
+      "session_browser": 518,
+      "pending_state": 168,
       "random_uuid": 94,
-      "action_card_raster": 86,
-      "grafana_panels": 16
+      "action_card_raster": 69,
+      "grafana_panels": 14
     }
   },
   "weekly_sweeps": [
@@ -278,70 +278,78 @@
       "note": "The mechanism remains, so text can move by a pixel or a hover highlight can disappear."
     }
   ],
-  "returned": {
-    "cause_pr": 29385,
-    "caused": "2026-12-30T20:14:43Z",
-    "fix_pr": 29660,
-    "merged": "2026-12-31T14:02:23Z",
-    "tests": [
-      "test_archived_session_page_survives_deleted_environment_and_reload",
-      "test_transferred_commands_show_unknown_and_queued_delivery_after_reload"
-    ],
-    "before": {
-      "since_utc": "2026-12-31T00:00:00Z",
-      "until_utc": "2026-12-31T14:02:23Z",
-      "reviews": 94,
-      "compared": 84,
-      "screenshots_compared": 59006,
-      "affected": 77,
-      "any": 77
-    },
-    "after": {
-      "since_utc": "2026-12-31T14:02:23Z",
-      "until_utc": "2027-01-01T12:38:00Z",
-      "reviews": 144,
-      "compared": 127,
-      "screenshots_compared": 160749,
-      "affected": 2,
-      "any": 35
+  "settled": {
+    "since_utc": "2026-12-31T00:00:00Z",
+    "fix_pr": 30010,
+    "merged": "2027-01-01T13:17:30Z",
+    "until_utc": "2027-01-02T12:41:30Z",
+    "before_same_day": {
+      "since_utc": "2027-01-01T00:00:00Z",
+      "until_utc": "2027-01-01T13:17:30Z",
+      "reviews": 90,
+      "compared": 76,
+      "screenshots_compared": 91458,
+      "any": 21
     },
     "after_same_day": {
-      "since_utc": "2026-12-31T14:02:23Z",
-      "until_utc": "2027-01-01T00:00:00Z",
-      "reviews": 51,
-      "compared": 50,
-      "screenshots_compared": 64715,
-      "affected": 1,
-      "any": 13
-    }
-  },
-  "small_drifts": {
-    "since_utc": "2026-12-30T00:00:00Z",
-    "until_utc": "2027-01-01T12:38:00Z",
-    "fix_pr": 30010,
-    "fix_runs": {
-      "text": "Without the change, each of the three differed within 12 runs. With it, 118 of 119 screenshots of the affected tests were the same in all 20 runs. One differed once, in faint edge pixels that are not explained yet. Runs without and with the change:",
-      "invocations": [
-        "528ba0f1-60a9-45f6-97fc-c39776c9d9a0",
-        "67006449-2c49-4c28-b54e-0caeb7eb2e65",
-        "b0d00b08-3c8f-4e8e-8a87-54736fe2b828"
-      ],
-      "runs": 20,
-      "screenshots": 119,
-      "drifted": 1
+      "since_utc": "2027-01-01T13:17:30Z",
+      "until_utc": "2027-01-02T00:00:00Z",
+      "reviews": 43,
+      "compared": 40,
+      "screenshots_compared": 46438,
+      "any": 1
     },
-    "reviews": {
-      "unread_dot": 15,
-      "spinner": 7,
-      "underline": 5
+    "after": {
+      "since_utc": "2027-01-01T13:17:30Z",
+      "until_utc": "2027-01-02T12:41:30Z",
+      "reviews": 189,
+      "compared": 175,
+      "screenshots_compared": 383093,
+      "any": 43
     },
-    "prs": {
-      "unread_dot": [
-        29460, 29654, 29756, 29806, 29807, 29825, 29905, 29912, 29957, 29960,
-        29963, 29969, 29989, 29991, 29996
-      ],
-      "spinner": [29957, 29960, 29963, 29969, 29989, 29991, 29997],
-      "underline": [29980, 29989, 29991, 29996, 29997]
+    "drifts": {
+      "unread_dot": {
+        "fix_pr": 30010,
+        "before": 14,
+        "after": 0,
+        "after_prs": []
+      },
+      "spinner": {
+        "fix_pr": 30010,
+        "before": 6,
+        "after": 0,
+        "after_prs": []
+      },
+      "underline": {
+        "fix_pr": 30010,
+        "before": 3,
+        "after": 0,
+        "after_prs": []
+      },
+      "scrollbar": {
+        "fix_pr": 30033,
+        "before": 7,
+        "after": 1,
+        "after_prs": [30038]
+      },
+      "edge_noise": {
+        "fix_pr": null,
+        "before": 3,
+        "after": 22,
+        "after_prs": [
+          10322, 30140, 30166, 30254, 30258, 30259, 30266, 30273, 30274, 30281,
+          30283, 30296, 30314, 30323, 30328, 30329, 30383, 30385, 30389, 30394,
+          30399, 30451
+        ]
+      }
+    },
+    "edge_noise": {
+      "since_utc": "2027-01-02T00:00:00Z",
+      "compared": 135,
+      "reviews": 22,
+      "max_pixel_difference": 24,
+      "changed_pixels": 155,
+      "example_pr": 30451
     }
   }
 }
