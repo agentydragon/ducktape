@@ -88,6 +88,7 @@ function loadWorker(
       environments?: Record<string, string>;
       volumes?: Record<string, MessageInitShape<typeof VolumeSchema>>;
       sessions?: Record<string, string>;
+      pools?: Record<string, string>;
     };
   } = {}
 ): TestWorker {
@@ -165,6 +166,10 @@ function loadWorker(
         const volume = options.records?.volumes?.[uid];
         if (volume === undefined) throw new ConnectError("Volume not found", Code.NotFound);
         return { volume: { uid, ...volume } };
+      }),
+      rpcRoute(EnvironmentService.method.listStoragePools, ({ afterUid }) => {
+        const pools = Object.entries(options.records?.pools ?? {}).map(([uid, name]) => ({ uid, name }));
+        return afterUid ? { pools } : { pools: [], nextAfterUid: "first-test-page" };
       }),
       rpcRoute(AppService.method.getSessionMetadata, ({ sessionId }) => {
         const name = options.records?.sessions?.[sessionId];
@@ -304,6 +309,14 @@ describe("service worker notifications", () => {
     [rpcInvocation(environments.deleteVolume, { uid: "unattached" }), "Delete the unattached 1.0 GiB workspace volume"],
     [rpcInvocation(environments.getVolume, { uid: "attached" }), "Inspect the harness store volume of environment box"],
     [
+      rpcInvocation(environments.createVolume, {
+        poolUid: "ssd-pool",
+        capacityBytes: 1024n ** 3n,
+        purpose: VolumePurpose.WORKSPACE,
+      }),
+      "Create a 1.0 GiB workspace volume in storage pool test-ssd",
+    ],
+    [
       rpcInvocation(sessions.readMailbox, { sessionId: "session-1" }),
       "Read the inbox of Session “Fix the export button”",
     ],
@@ -315,6 +328,7 @@ describe("service worker notifications", () => {
         attached: { purpose: VolumePurpose.HARNESS_STORE, environmentUid: "uid-1" },
       },
       sessions: { "session-1": "Fix the export button" },
+      pools: { "hdd-pool": "test-hdd", "ssd-pool": "test-ssd" },
     };
     const pending = actionRequest({ action: { group, name }, rpcMethod, title: "", arguments: args });
     expect((await show(loadWorker({ pending: [pending], records }))).title).toBe(title);

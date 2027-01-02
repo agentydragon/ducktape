@@ -50,10 +50,12 @@ export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotifi
   rpcNotification(methods.getStoragePool, ({ name }) => `Inspect storage pool ${name}`),
   rpcNotification(methods.listStoragePools, () => "List storage pools"),
   rpcNotification(methods.getVolume, async ({ uid }, records) => `Inspect ${await volumeReference(uid, records)}`),
-  rpcNotification(
-    methods.createVolume,
-    ({ capacityBytes, purpose }) => `Create a ${formatBytes(capacityBytes)} ${volumeNoun(purpose)}`
-  ),
+  rpcNotification(methods.createVolume, async ({ capacityBytes, purpose, poolUid }, records) => {
+    const volume = `Create a ${formatBytes(capacityBytes)} ${volumeNoun(purpose)}`;
+    if (!poolUid) return volume;
+    const name = await records.storagePoolName(poolUid);
+    return `${volume} in storage pool ${name ?? poolUid}`;
+  }),
   rpcNotification(methods.deleteVolume, async ({ uid }, records) => `Delete ${await volumeReference(uid, records)}`),
 ]);
 

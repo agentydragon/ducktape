@@ -1949,6 +1949,13 @@ describe("card decision buttons capability", () => {
     ).toBe(false);
   });
 
+  it.each([
+    ["entities_get", { entity_type: "api_keys", object_ids: [1] }],
+    ["entities_list", { entity_types: ["products", "api_keys"] }],
+  ])("requires full review for a Grocy %s request that reads API keys", (name, args) => {
+    expect(appActionRendering.actionOffersCardDecisionButtons(identity("grocy_sf", name), args)).toBe(false);
+  });
+
   it("offers card decisions for complete PR calls and rejects unknown actions", () => {
     const pr = cardDecisionButtonCases.find((candidate) => candidate.name === "create_pull_request");
     if (pr === undefined) throw new Error("missing pull request fixture");

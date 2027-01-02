@@ -273,6 +273,7 @@ describe("action notification formatting", () => {
           }[uid]
         ),
       sessionTitle: (id) => Promise.resolve(id === "session-uid" ? "Fix the export button" : undefined),
+      storagePoolName: (uid) => Promise.resolve(uid === "test-pool" ? "test-ssd-pool" : undefined),
     };
     const request = actionRequest({ action: { group, name }, rpcMethod, arguments: args, title: "" });
     expect((await formatActionNotification(request, undefined, records)).title).toBe(title);

@@ -8,6 +8,7 @@ import {
 } from "../../../controlplane/environments/api/environment_service_pb";
 import { VolumeLayout, VolumePurpose } from "../../../proto/volume_pb";
 import { visual } from "../../../../testing/frontend_visual/visual_page";
+import { workspacePool } from "./environment_fixtures";
 import { mountExample, presentations, rpcExample } from "./presentation_cases";
 
 const methods = EnvironmentService.method;
@@ -21,12 +22,11 @@ const pendingWorkspaceVolume = {
   uid: "new-workspace",
   identityUid: "example-identity",
   capacityBytes: 21474836480n,
-  poolUid: "test-pool",
+  poolUid: workspacePool.uid,
   purpose: VolumePurpose.WORKSPACE,
   layout: VolumeLayout.DIRECTORY_TREE,
 };
-const workspaceVolumePreview =
-  "A 20.0 GiB workspace volume for example- in storage pool test-pool. Layout: DIRECTORY_TREE.";
+const workspaceVolumePreview = `A 20.0 GiB workspace volume for example- in storage pool ${workspacePool.name}. Layout: DIRECTORY_TREE.`;
 const workspaceStoragePool = {
   uid: "b8ea2c90-5a01-4e87-91c6-d64b69b9a8e5",
   name: "test-workspace-pool",

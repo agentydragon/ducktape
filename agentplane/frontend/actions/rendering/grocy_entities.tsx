@@ -331,14 +331,18 @@ function noInput(result: ResultPreview): ActionPresentation {
 function recordRead<S extends z.ZodType>(
   schema: S,
   preview: (props: PreviewProps<z.infer<S>>) => ReactNode,
-  result: ResultPreview
+  result: ResultPreview,
+  canDecide: (args: z.infer<S>) => boolean = () => true
 ): ActionPresentation {
   const view = grocyRequest(schema, preview, result, preview);
   return {
     ...view,
     pane: { collapsed: view.pane?.collapsed },
     compactCardExpands: expandsForRejectedArguments(schema),
-    offersCardDecisionButtons: (args) => schema.safeParse(args).success,
+    offersCardDecisionButtons: (args) => {
+      const parsed = schema.safeParse(args);
+      return parsed.success && canDecide(parsed.data);
+    },
   };
 }
 
@@ -402,14 +406,20 @@ export const grocyEntityRenderers: readonly GrocyRenderer[] = [
             ))}
           </Line>
         ),
-        fetchedReceipt
+        fetchedReceipt,
+        ({ entity_type }) => entity_type !== "api_keys"
       ),
       outcome: batchOutcome(entries),
     },
   ],
   [
     "entities_list",
-    recordRead(list, ({ args }) => <Line>{args.entity_types.map(entityName).join(", ")}</Line>, entitiesReceipt),
+    recordRead(
+      list,
+      ({ args }) => <Line>{args.entity_types.map(entityName).join(", ")}</Line>,
+      entitiesReceipt,
+      ({ entity_types }) => !entity_types.includes("api_keys")
+    ),
   ],
   [
     "entity_delete",

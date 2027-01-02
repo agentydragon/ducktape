@@ -149,6 +149,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
 const unresolvedRecords: RecordNames = {
   environmentName: () => Promise.resolve(undefined),
   volume: () => Promise.resolve(undefined),
+  storagePoolName: () => Promise.resolve(undefined),
   sessionTitle: () => Promise.resolve(undefined),
 };
 

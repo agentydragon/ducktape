@@ -1,5 +1,26 @@
 import { expect } from "playwright/test";
-import { presentations } from "./presentation_cases";
+import { visual } from "../../../../testing/frontend_visual/visual_page";
+import { mountExample, presentations } from "./presentation_cases";
+
+visual("mixed Grocy inventory request including API keys", "both", async (page, capture, viewport) => {
+  await mountExample(
+    page,
+    viewport.width,
+    "grocy_sf",
+    "entities_list",
+    { entity_types: ["products", "api_keys"] },
+    { products: [], api_keys: [] },
+    { "grocy-reference-summaries": { references: [] } },
+    "grocy.entities_list",
+    undefined,
+    { title: "Inspect inventory and keys", description: "Review this mixed request in full." }
+  );
+  const card = page.locator("[data-action-visual=sidebar]");
+  await expect(card).toContainText("Products");
+  await expect(card.getByRole("link", { name: /^View details for / })).toBeVisible();
+  await expect(card.getByRole("button", { name: /^(Approve|Deny) / })).toHaveCount(0);
+  await capture({ target: card });
+});
 
 presentations("grocy_sf", [
   {

@@ -4,6 +4,7 @@ import {
   type ReadSessionEventsRequest,
   SessionViewEntityKind,
 } from "../../../history_service/api/history_service_pb";
+import { count } from "../count";
 import { nativeRead, type NativeRead } from "../rpc";
 
 export const getSessionSummaryRead: NativeRead<typeof HistoryService.method.getSessionSummary> = nativeRead(
@@ -68,10 +69,6 @@ export const readNativeFramesRead: NativeRead<typeof methods.readNativeFrames> =
   { sessionId: true, entity: true, observationCursor: true, projectionEpoch: true, afterSequence: true, limit: true },
   ({ sessionId, entity }) => `Native frames for ${evidenceTarget(entity)} in Session ${sessionId}`
 );
-
-function count(n: number, noun: string): string {
-  return n === 1 ? `1 ${noun}` : `${n} ${noun}s`;
-}
 
 /** Which of a Session's events a ReadSessionEvents call reads, as the start of a sentence. */
 export function selectedEvents(select: ReadSessionEventsRequest["select"]): string {

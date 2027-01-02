@@ -1,4 +1,5 @@
 import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { count } from "../count";
 import { nativeRead, type NativeRead } from "../rpc";
 
 export const getSessionRead: NativeRead<typeof SessionDispatcherService.method.getSession> = nativeRead(
@@ -16,7 +17,7 @@ export const getDispatchRead: NativeRead<typeof SessionDispatcherService.method.
 export const batchGetDispatchesRead: NativeRead<typeof SessionDispatcherService.method.batchGetDispatches> = nativeRead(
   SessionDispatcherService.method.batchGetDispatches,
   { sessionId: true, commandIds: true },
-  ({ sessionId, commandIds }) => `Delivery of ${commandIds.length} selected commands for Session ${sessionId}`
+  ({ sessionId, commandIds }) => `Delivery of ${count(commandIds.length, "selected command")} for Session ${sessionId}`
 );
 
 export const listSessionDispatchesRead: NativeRead<typeof SessionDispatcherService.method.listSessionDispatches> =

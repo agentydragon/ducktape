@@ -672,6 +672,7 @@ ts_library(
         "//agentplane/frontend/actions:environment_reads",
         "//agentplane/frontend/environments:environment_menu",
         "//agentplane/frontend/environments:environment_status",
+        "//agentplane/frontend/environments:storage_pool_inventory",
         "//agentplane/frontend/environments:volume_purpose",
         "//agentplane/frontend/references:links",
         "//agentplane/frontend/ui:format_bytes",
