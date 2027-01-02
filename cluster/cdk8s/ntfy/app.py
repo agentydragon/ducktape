@@ -49,7 +49,7 @@ OUTPUT_DIR = f"{LEGACY_ROOT}/ntfy"
 CREDENTIALS_FILE = "cluster/cdk8s/ntfy/credentials.sops.yaml"
 NAMESPACE = NAME
 HOSTNAME = "ntfy.allegedly.works"
-_IMAGE = "binwiederhier/ntfy:v2.38.3"
+_IMAGE = "binwiederhier/ntfy:v2.40.0"
 SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=2586))
 DATABASE = cluster.PostgresRef.generated(name="ntfy-db", namespace=NAMESPACE)
 _AUTH_SOURCE_SECRET = "ntfy-credentials"

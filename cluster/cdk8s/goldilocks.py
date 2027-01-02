@@ -28,7 +28,7 @@ def grant_owner_discovery(chart: Chart, namespace: str, resources: list[IApiReso
     )
 
 
-_CHART = ChartPin(repository="https://charts.fairwinds.com/stable", chart="goldilocks", version="11.3.2")
+_CHART = ChartPin(repository="https://charts.fairwinds.com/stable", chart="goldilocks", version="11.3.3")
 
 
 def chart(app: App) -> Chart:

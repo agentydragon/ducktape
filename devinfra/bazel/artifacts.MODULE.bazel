@@ -420,14 +420,14 @@ http_file(
     name = "crossplane_opentofu_workspaces_crd",
     downloaded_file_path = "opentofu.upbound.io_workspaces.yaml",
     sha256 = "0b2c1ef6ddfd362b7f6db012560dac21b5c041492322c2bb1acedd36711b98f7",
-    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.2.0/package/crds/opentofu.upbound.io_workspaces.yaml"],
+    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.2.1/package/crds/opentofu.upbound.io_workspaces.yaml"],
 )
 
 http_file(
     name = "crossplane_opentofu_providerconfigs_crd",
     downloaded_file_path = "opentofu.upbound.io_providerconfigs.yaml",
     sha256 = "2b2a7f8848df72a84b431733488728325daf09b7564ad32dd308bc2f170a2aca",
-    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.2.0/package/crds/opentofu.upbound.io_providerconfigs.yaml"],
+    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.2.1/package/crds/opentofu.upbound.io_providerconfigs.yaml"],
 )
 
 # Match kube-prometheus-stack's operator version tracked by
@@ -774,12 +774,12 @@ http_file(
     urls = ["https://raw.githubusercontent.com/kubevirt/containerized-data-importer/v1.67.0/pkg/operator/resources/crds_generated.go"],
 )
 
-# Match the keda chart 2.20.2 in cluster/cdk8s/keda.py.
+# Match the keda chart version in cluster/cdk8s/keda.py.
 http_file(
     name = "keda_scaledobject_crd",
     downloaded_file_path = "keda.sh_scaledobjects.yaml",
     sha256 = "af35555862a83933b074af14ad439c4b4ceabaf4daa3e9338e9b23e36d308d80",
-    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_scaledobjects.yaml"],
+    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.2/config/crd/bases/keda.sh_scaledobjects.yaml"],
 )
 
 # Match the altinity-clickhouse-operator chart 0.27.4 in cluster/cdk8s/clickhouse/operator.py.
