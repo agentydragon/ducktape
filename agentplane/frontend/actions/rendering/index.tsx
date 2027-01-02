@@ -19,6 +19,7 @@ import { historyWaitPresentationGroup } from "./history_wait";
 import { policyPresentationGroup } from "./policy";
 import { sessionsPresentationGroup } from "./sessions";
 import { sshPresentationGroup } from "./ssh/index";
+import { threadsPresentationGroup } from "./threads";
 
 // Maps avoid prototype-key lookups for group and Action names.
 export const ACTION_RENDERERS: ActionRegistry = new Map([
@@ -38,6 +39,7 @@ export const ACTION_RENDERERS: ActionRegistry = new Map([
   historyPresentationGroup,
   historyWaitPresentationGroup,
   sshPresentationGroup,
+  threadsPresentationGroup,
 ]);
 
 export const appActionRendering: ActionRendering = new ActionRendering(ACTION_RENDERERS);

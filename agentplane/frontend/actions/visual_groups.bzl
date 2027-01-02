@@ -22,6 +22,7 @@ _GROUPS = [
     ("sessions", "sessions/index", "sessionsPresentationGroup", "sessions", 1),
     ("ssh", "ssh/index", "sshPresentationGroup", "ssh", 1),
     ("tana", "tana", "tanaPresentationGroup", "tana", 1),
+    ("threads", "threads", "threadsPresentationGroup", "threads", 1),
 ]
 _CONTRACT_NAMESPACES = {"gmail": "contract:gmail", "grocy_sf": "contract:grocy", "github": "contract:github", "tana": "contract:tana", "google_calendar": "contract:google_calendar"}
 
@@ -34,6 +35,7 @@ _RPC_SERVICES = {
     "history": "/agentplane.history_service.HistoryService",
     "policy": "/agentplane.policy.v1.PolicyService",
     "sessions": "/agentplane.runner_gateway.dispatcher.SessionDispatcherService",
+    "threads": "/agentplane.thread_service.api.threads.ThreadService",
 }
 VISUAL_ACTION_GROUPS = [_CONTRACT_NAMESPACES.get(group, _RPC_SERVICES.get(group, group)) for group, _, _, _, _ in _GROUPS]
 
@@ -47,6 +49,7 @@ _SPEC_DEPS = {
     "home_assistant": [":manage_updates"],
     "policy": [":policy_fixtures", "//agentplane/policy/api:policy_service_pb"],
     "sessions": ["//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb", "//agentplane/proto:session_pb"],
+    "threads": ["//agentplane/thread_service/api:threads_pb"],
 }
 
 def visual_groups():

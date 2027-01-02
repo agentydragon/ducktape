@@ -66,6 +66,21 @@ ts_library(
         ":sessions",
         ":ssh",
         ":tana",
+        ":threads",
+    ],
+)
+
+ts_library(
+    name = "threads",
+    srcs = ["threads.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_action_presentation",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//agentplane/frontend/actions:rpc",
+        "//agentplane/frontend/references:links",
+        "//agentplane/thread_service/api:threads_pb",
     ],
 )
 
