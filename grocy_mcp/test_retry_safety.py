@@ -2,7 +2,7 @@
 
 These tests mock the httpx2 client via pytest-httpx2's RESPX router to verify:
 - Mutating POSTs are never re-executed after they succeed (even when follow-up GET fails)
-- Legitimate retries work when the POST itself fails transiently
+- Writes retry only when the request never reached the server
 - QU validation rejects mismatched units
 """
 
@@ -24,7 +24,7 @@ from grocy_mcp.batch_tools import build_batch_tools_mcp
 from grocy_mcp.client import GrocyClient
 from grocy_mcp.mcp_types import ServerSettings
 from grocy_mcp.request_scoped_openapi import borrowed_http_client_provider
-from grocy_mcp.testing.results import unwrap_result
+from grocy_mcp.testing.results import call_tool
 
 BASE_URL = "https://grocy.example.com/api"
 # Tests use different subsets of the shared entity routes.
@@ -60,10 +60,9 @@ async def test_add_stock_post_not_retried_when_get_fails(mcp_client: tuple[Clien
     # GET for new_amount fails
     router.get("/stock/products/1").respond(status_code=500)
 
-    result = await client.call_tool(
-        "stock_add", {"items": [{"product": 1, "amount": 5, "qu": "pieces", "location": "TestLoc"}]}
+    [op] = await call_tool(
+        client, "stock_add", {"items": [{"product": 1, "amount": 5, "qu": "pieces", "location": "TestLoc"}]}
     )
-    op = unwrap_result(result)[0]
     assert op["kind"] == "ok", f"expected ok, got: {op}"
     assert op["new_amount"] is None  # GET failed
     assert op["qu_name"] == "pieces"
@@ -78,8 +77,8 @@ async def test_incomplete_location_fails_before_stock_write(mcp_client: tuple[Cl
     add = router.post("/stock/products/1/add").respond(json=ADD_RESPONSE)
     transfer = router.post("/stock/products/1/transfer").respond(json=ADD_RESPONSE)
 
-    [added] = unwrap_result(await client.call_tool("stock_add", {"items": [{**item, "location": 2}]}))
-    moved = unwrap_result(await client.call_tool("stock_transfer", {**item, "from_location": 1, "to_location": 2}))
+    [added] = await call_tool(client, "stock_add", {"items": [{**item, "location": 2}]})
+    moved = await call_tool(client, "stock_transfer", {**item, "from_location": 1, "to_location": 2})
 
     assert added["kind"] == moved["kind"] == "error"
     assert add.calls.call_count == transfer.calls.call_count == 0
@@ -97,10 +96,9 @@ async def test_add_stock_post_not_retried_on_server_error(mcp_client: tuple[Clie
         side_effect=[httpx.Response(500, json=error_body), httpx.Response(200, json=ADD_RESPONSE)]
     )
 
-    result = await client.call_tool(
-        "stock_add", {"items": [{"product": 1, "amount": 5, "qu": "pieces", "location": "TestLoc"}]}
+    [op] = await call_tool(
+        client, "stock_add", {"items": [{"product": 1, "amount": 5, "qu": "pieces", "location": "TestLoc"}]}
     )
-    op = unwrap_result(result)[0]
     assert op["kind"] == "error", f"expected error, got: {op}"
     assert post_route.calls.call_count == 1, "mutating POST must not be resent after an HTTP 500"
     assert "may or may not have been applied" in op["error"]
@@ -122,7 +120,7 @@ async def test_stock_add_uses_resolved_shelf_life_and_refreshes_on_next_call(
 
     for index, frozen_days in enumerate([-1, 4], start=1):
         products.respond(json=[{**product, "default_best_before_days_after_freezing": frozen_days}])
-        [saved] = unwrap_result(await client.call_tool("stock_add", {"items": [item]}))
+        [saved] = await call_tool(client, "stock_add", {"items": [item]})
         due = "2999-12-31" if frozen_days == -1 else (date.today() + timedelta(days=frozen_days)).isoformat()
         assert saved["kind"] == "ok", saved
         assert saved["best_before_date"] == due
@@ -139,11 +137,10 @@ async def test_one_to_one_transfer_reports_stock_unit(mcp_client: tuple[Client, 
         json=[{"from_qu_id": 3, "to_qu_id": 1, "product_id": 1, "factor": 1}]
     )
     transfer = router.post("/stock/products/1/transfer").respond(json=ADD_RESPONSE)
-    saved = unwrap_result(
-        await client.call_tool(
-            "stock_transfer",
-            {"product": 1, "amount": 3, "qu": "single pack", "from_location": "TestLoc", "to_location": 2},
-        )
+    saved = await call_tool(
+        client,
+        "stock_transfer",
+        {"product": 1, "amount": 3, "qu": "single pack", "from_location": "TestLoc", "to_location": 2},
     )
     assert saved["kind"] == "ok", saved
     assert saved["qu_name"] == "single pack"
@@ -158,8 +155,7 @@ async def test_stock_edit_lost_reply_reports_uncertain_outcome(mcp_client: tuple
     path = "/stock/entry/7"
     router.get(path).respond(json={"id": 7, "product_id": 1, "amount": 2, "open": 0})
     write = router.put(path).mock(side_effect=httpx2.ReadTimeout("reply lost"))
-    result = await client.call_tool("stock_entry_edit", {"items": [{"entry_id": 7, "price": 3}]})
-    receipt = unwrap_result(result)[0]
+    [receipt] = await call_tool(client, "stock_entry_edit", {"items": [{"entry_id": 7, "price": 3}]})
     assert write.calls.call_count == 1
     assert receipt["kind"] == "error"
     assert receipt["entry_id"] == 7
@@ -191,8 +187,7 @@ async def test_saved_stock_edit_survives_unavailable_details(
     if unavailable == "names":
         router.get("/objects/products").respond(status_code=503)
 
-    result = await client.call_tool("stock_entry_edit", {"items": [{"entry_id": 7, "price": 3}]})
-    [saved] = unwrap_result(result)
+    [saved] = await call_tool(client, "stock_entry_edit", {"items": [{"entry_id": 7, "price": 3}]})
     assert write.calls.call_count == 1
     assert saved["kind"] == "ok", saved
     assert saved["transaction_id"] == "saved-edit"
@@ -210,10 +205,9 @@ async def test_mutating_post_not_retried_on_timeout(mcp_client: tuple[Client, re
 
     post_route = router.post("/stock/products/1/consume").mock(side_effect=[httpx2.ReadTimeout("simulated timeout")])
 
-    result = await client.call_tool(
-        "stock_consume", {"items": [{"product": 1, "amount": 5, "qu": "pieces", "location": "TestLoc"}]}
+    [op] = await call_tool(
+        client, "stock_consume", {"items": [{"product": 1, "amount": 5, "qu": "pieces", "location": "TestLoc"}]}
     )
-    op = unwrap_result(result)[0]
     assert op["kind"] == "error", f"expected error, got: {op}"
     assert post_route.calls.call_count == 1, "mutating POST must be sent exactly once on timeout"
     error = op["error"]
@@ -241,7 +235,7 @@ async def test_stock_reports_retry_temporary_read_failures(
 ) -> None:
     client, router = mcp_client
     route = router.get(path).mock(side_effect=[failure, httpx.Response(200, json=payload)])
-    assert unwrap_result(await client.call_tool(tool, args)) == []
+    assert await call_tool(client, tool, args) == []
     assert route.calls.call_count == 2
 
 
@@ -252,7 +246,7 @@ async def test_stock_entries_keep_other_products_when_a_name_is_missing(
     products = router.get("/objects/products").respond(json=PRODUCTS)
     router.get("/stock/products/1/entries").respond(json=[{"id": 17, "product_id": 1, "amount": 3}])
 
-    rows = unwrap_result(await client.call_tool("stock_entries_list", {"products": ["TestProduct", "Absent", 1]}))
+    rows = await call_tool(client, "stock_entries_list", {"products": ["TestProduct", "Absent", 1]})
     assert [row["kind"] for row in rows] == ["ok", "error", "ok"]
     assert rows[0]["entry"] == rows[2]["entry"]
     assert rows[0]["entry"]["entry_id"] == 17
@@ -260,7 +254,7 @@ async def test_stock_entries_keep_other_products_when_a_name_is_missing(
     assert products.calls.call_count == 1
 
     products.respond(json=[{**PRODUCTS[0], "name": "Renamed product"}])
-    [row] = unwrap_result(await client.call_tool("stock_entries_list", {"products": [1]}))
+    [row] = await call_tool(client, "stock_entries_list", {"products": [1]})
     assert row["entry"]["product_name"] == "Renamed product"
     assert products.calls.call_count == 2
 
@@ -275,7 +269,7 @@ async def test_shopping_list_catalogs_are_read_once_per_report(mcp_client: tuple
     units = router.get("/objects/quantity_units").respond(json=QUS)
 
     async def names() -> list[tuple[str | None, str | None]]:
-        report = unwrap_result(await client.call_tool("shopping_list_get", {"shopping_list": 1}))
+        report = await call_tool(client, "shopping_list_get", {"shopping_list": 1})
         return [(row["product_name"], row["qu_name"]) for row in report["items"]]
 
     assert await names() == [
@@ -313,7 +307,7 @@ async def test_shopping_write_survives_unavailable_names(tool: str, mcp_client: 
         mutation = router.delete(path).respond(status_code=204)
         arguments = {"item_ids": [12]}
 
-    result = unwrap_result(await client.call_tool(tool, arguments))
+    result = await call_tool(client, tool, arguments)
     receipt = result[0] if isinstance(result, list) else result
     assert mutation.calls.call_count == 1
     if tool == "shopping_list_item_edit":
@@ -345,12 +339,12 @@ async def test_object_writes_retry_only_before_delivery(
     write = router.put(path) if method == "PUT" else router.delete(path)
     write.mock(side_effect=[httpx2.ConnectTimeout("connection not established"), httpx.Response(204)])
 
-    result = unwrap_result(await client.call_tool(tool, args))
+    result = await call_tool(client, tool, args)
     assert write.calls.call_count == 2, result
     assert (result[0] if isinstance(result, list) else result)["kind"] == "ok", result
 
     write.mock(side_effect=httpx2.ReadTimeout("lost reply"))
-    result = unwrap_result(await client.call_tool(tool, args))
+    result = await call_tool(client, tool, args)
     receipt = result[0] if isinstance(result, list) else result
     assert receipt["kind"] == "error", receipt
     assert "may or may not have been applied" in receipt["error"]
@@ -381,9 +375,9 @@ async def test_low_stock_report_survives_unavailable_locations(mcp_client: tuple
     )
     router.get("/objects/locations").respond(status_code=503)
 
-    result = await client.call_tool("get_below_minimum_stock", {})
+    result = await call_tool(client, "get_below_minimum_stock", {})
 
-    assert unwrap_result(result) == [
+    assert result == [
         {
             "product_id": 1,
             "product_name": "TestProduct",
@@ -399,10 +393,9 @@ async def test_unit_validation_rejects_wrong_qu(mcp_client: tuple[Client, respx.
     """Specifying a QU with no conversion to stock QU should fail validation."""
     client, _router = mcp_client
 
-    result = await client.call_tool(
-        "stock_add", {"items": [{"product": 1, "amount": 5, "qu": "grams", "location": "TestLoc"}]}
+    [op] = await call_tool(
+        client, "stock_add", {"items": [{"product": 1, "amount": 5, "qu": "grams", "location": "TestLoc"}]}
     )
-    op = unwrap_result(result)[0]
     assert op["kind"] == "error", f"expected error for wrong QU, got: {op}"
     assert "pieces" in op["error"], "error should mention the expected stock QU"
 
@@ -413,10 +406,9 @@ async def test_http_errors_are_compact_and_include_status_url_and_body(mcp_clien
     error_payload = {"error_message": "Amount to be consumed cannot be > current stock amount"}
     router.post("/stock/products/1/consume").respond(status_code=400, json=error_payload)
 
-    result = await client.call_tool(
-        "stock_consume", {"items": [{"product": 1, "amount": 5, "qu": "pieces", "location": "TestLoc"}]}
+    [op] = await call_tool(
+        client, "stock_consume", {"items": [{"product": 1, "amount": 5, "qu": "pieces", "location": "TestLoc"}]}
     )
-    op = unwrap_result(result)[0]
     assert op["kind"] == "error", f"expected error, got: {op}"
     expected_body = httpx2.Response(status_code=400, json=error_payload).text
     assert op["error"] == (
