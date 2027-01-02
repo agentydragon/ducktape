@@ -429,7 +429,7 @@ spec:
                 secretKeyRef:
                   key: AWS_SECRET_ACCESS_KEY
                   name: attic-s3-credentials
-          image: ghcr.io/zhaofengli/attic@sha256:18574aba70fc89d2b695273fbe2e7b2f8ad7e8e786b4cc535124fbe14bada1d0
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/attic-server@sha256:30d526c4e33cf61de54abbdc6bc2670e263db63319bc295932f2e96f99815ed8
           livenessProbe:
             httpGet:
               path: /
@@ -471,6 +471,8 @@ spec:
               readOnly: true
             - mountPath: /tmp
               name: tmp
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       securityContext:
