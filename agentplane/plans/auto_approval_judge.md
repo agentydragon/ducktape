@@ -310,9 +310,14 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    The grant adds authority only where Rai wrote it, the W5 distinction below. Actions that no grant covers are
    the always-human list: configured, not built in. This is a new grant kind, so Rai's hold on new kinds
    (2026-12-31 05:02 UTC) applies, and it widens access, so it waits for his review.
-4. **The reviewer.** An Agentplane Session on the central Sampler with its own Identity, one per reviewed Session
+4. **The reviewer.** An Agentplane Session on the central Sampler, one per reviewed Session
    (Guardian's trunk; Rai, 2026-12-31 20:27 UTC, on following a Session and compacting; chosen on his card,
-   2027-01-01 21:51 UTC, "One per reviewed Session"). Requests queue while it is busy. A Dispatcher mailbox notice
+   2027-01-01 21:51 UTC, "One per reviewed Session"). Requests queue while it is busy. **Identity** (answering Rai,
+   2027-01-02 01:03 UTC): its own, never the reviewed Identity, and one reviewer Identity per reviewed Identity, so
+   a confused reviewer can't reach another Identity's work. Its only grant is the existing `session_access` read on
+   that one Identity ([Session access](../policy/client/sessionaccess/README.md)). Deciding is not an Identity-wide
+   grant: the Action Service lets it read and decide only requests from the Session it is assigned to, within the
+   reviewer rule bound to the reviewed Identity. A Dispatcher mailbox notice
    wakes it per request. Its grants: History reads of the reviewed Session, reads of that Session's Action requests,
    and the decide RPC. It decides by calling the operator's `DecideActionRequest`
    ([Operator API](../action_service/api/operator_action_service.proto)), exposed as a tool like any Agentplane RPC,
