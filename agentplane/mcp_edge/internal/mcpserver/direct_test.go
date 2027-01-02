@@ -212,7 +212,7 @@ func TestDirectToolListingMatchesTheSelectedProfile(t *testing.T) {
 	}
 }
 
-func TestProfileAndPolicyViewsExposeOnlyTheCurrentContract(t *testing.T) {
+func TestProfileViewExposesOnlyTheCurrentContract(t *testing.T) {
 	profile := decoded(t, profileView(&pb.ExecutionProfile{
 		Id: "service", Description: "Use the Action Service identity.",
 		Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE,
@@ -220,26 +220,6 @@ func TestProfileAndPolicyViewsExposeOnlyTheCurrentContract(t *testing.T) {
 	if len(profile) != 3 || profile["id"] != "service" || profile["mode"] != "action_service" ||
 		profile["description"] != "Use the Action Service identity." {
 		t.Fatalf("execution profile view = %v, want id, mode, and description only", profile)
-	}
-
-	profileID := "service"
-	decoder := &viewDecoder{}
-	rule := decoded(t, decoder.ruleView(&pb.Policy{
-		ExecutionProfileId: &profileID,
-		Kind: &pb.Policy_ExactActions{ExactActions: &pb.ExactActionsPolicy{
-			Actions: []*pb.GroupActions{{Group: "test-mcp", Names: []string{"alpha"}}},
-		}},
-	}))
-	if decoder.Err() != nil || rule["execution_profile_id"] != "service" {
-		t.Fatalf("profile-specific policy view = %v, decode error %v", rule, decoder.Err())
-	}
-	unprofiled := decoded(t, (&viewDecoder{}).ruleView(&pb.Policy{
-		Kind: &pb.Policy_ExactActions{ExactActions: &pb.ExactActionsPolicy{
-			Actions: []*pb.GroupActions{{Group: "test-mcp", Names: []string{"alpha"}}},
-		}},
-	}))
-	if _, ok := unprofiled["execution_profile_id"]; ok {
-		t.Fatalf("unprofiled policy view unexpectedly has a profile selector: %v", unprofiled)
 	}
 }
 

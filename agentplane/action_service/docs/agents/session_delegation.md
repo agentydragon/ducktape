@@ -111,7 +111,7 @@ with `get_execution_profile`, then pass the chosen ID as `request.execution_prof
 `request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). For named approval, use a tool whose live schema accepts the named UID, or the
 [Action submission RPC](/actions/action_lifecycle.md#submit-once). Under the caller profile
 without a named operator, History checks your Identity even after the Action is approved. Check the
-corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`.
+corresponding rule with MCP `actions__GetActionPolicy` or `agentplane rpc actions GetActionPolicy '{}'`.
 
 An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
 its description. To select another allowed profile, use generic `request_action` with the profile ID.

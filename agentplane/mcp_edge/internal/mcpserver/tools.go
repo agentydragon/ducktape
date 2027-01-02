@@ -200,11 +200,6 @@ func (t *tools) getActionGroup(ctx context.Context, input getActionGroupInput) (
 	return actionresult.StructuredResult(view)
 }
 
-type getActionPolicyInput struct {
-	Target        string   `json:"target"`
-	IncludeFields []string `json:"include_fields"`
-}
-
 type requestActionInput struct {
 	Request struct {
 		IdempotencyKey     string         `json:"idempotency_key"`
@@ -230,17 +225,6 @@ type namedRequest struct {
 type getActionRequestInput struct {
 	namedRequest
 	IncludeFields []string `json:"include_fields"`
-}
-
-type cancelActionRequestInput struct {
-	RequestID     string   `json:"request_id"`
-	IncludeFields []string `json:"include_fields"`
-}
-
-type listActionRequestEventsInput struct {
-	RequestID     string `json:"request_id"`
-	AfterSequence int64  `json:"after_sequence"`
-	Limit         int    `json:"limit"`
 }
 
 func listActions(catalog *pb.ListActionGroupsResponse, input listActionsInput) (*mcp.CallToolResult, error) {
@@ -328,27 +312,6 @@ func (t *tools) getAction(ctx context.Context, input getActionInput) (*mcp.CallT
 	}
 	// The core answers UNAVAILABLE for a group that is not available.
 	return actionresult.StructuredResult(summarize(input.Group, true, response.GetAction(), input.IncludeFields))
-}
-
-func (t *tools) getActionPolicy(ctx context.Context, input getActionPolicyInput) (*mcp.CallToolResult, error) {
-	request := &pb.GetActionPolicyRequest{}
-	if input.Target != "" && input.Target != "self" {
-		if !canonicaluuid.Valid(input.Target) {
-			return nil, toolError("target must be self or a canonical Identity UID")
-		}
-		request.IdentityUid = &input.Target
-	}
-	response, err := t.core.GetActionPolicy(ctx, request)
-	if err != nil {
-		return nil, err
-	}
-	// Older Action services ignore unknown selectors and default to self.
-	if request.IdentityUid != nil && response.GetActionPolicy().GetIdentity().GetUid() != request.GetIdentityUid() {
-		return nil, toolError("Action Service did not confirm the selected Identity")
-	}
-	d := &viewDecoder{}
-	view := d.policyView(response.GetActionPolicy(), input.IncludeFields)
-	return d.result(view)
 }
 
 func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*mcp.CallToolResult, error) {
@@ -481,59 +444,4 @@ func parseRequestID(text string) (string, error) {
 		return "", toolError(fmt.Sprintf("request_id %q is not a UUID: %v", text, err))
 	}
 	return id.String(), nil
-}
-
-type cancellation struct {
-	Outcome string  `json:"outcome"`
-	Request receipt `json:"request"`
-}
-
-func (t *tools) cancelActionRequest(ctx context.Context, input cancelActionRequestInput) (*mcp.CallToolResult, error) {
-	requestID, err := parseRequestID(input.RequestID)
-	if err != nil {
-		return nil, err
-	}
-	response, err := t.core.CancelActionRequest(ctx, &pb.CancelActionRequestRequest{RequestId: requestID})
-	if err != nil {
-		return nil, requestError(err)
-	}
-	d := &viewDecoder{}
-	view := cancellation{
-		Outcome: d.Enum(response.GetOutcome(), "CANCELLATION_OUTCOME_"),
-		Request: d.receiptView(response.GetActionRequest(), input.IncludeFields),
-	}
-	return d.result(view)
-}
-
-type eventPage struct {
-	Events            []event `json:"events"`
-	NextAfterSequence *int64  `json:"next_after_sequence,omitempty"`
-}
-
-func (t *tools) listActionRequestEvents(ctx context.Context, input listActionRequestEventsInput) (*mcp.CallToolResult, error) {
-	requestID, err := parseRequestID(input.RequestID)
-	if err != nil {
-		return nil, err
-	}
-	// One more than the page shows whether another follows.
-	extra := int32(input.Limit + 1)
-	response, err := t.core.ListActionRequestEvents(ctx, &pb.ListActionRequestEventsRequest{
-		RequestId:     requestID,
-		AfterSequence: input.AfterSequence,
-		Limit:         &extra,
-	})
-	if err != nil {
-		return nil, requestError(err)
-	}
-	events := response.GetEvents()
-	d := &viewDecoder{}
-	view := eventPage{Events: []event{}}
-	for _, from := range events[:min(len(events), input.Limit)] {
-		view.Events = append(view.Events, d.eventView(from))
-	}
-	if len(events) > input.Limit {
-		next := events[input.Limit-1].GetSequence()
-		view.NextAfterSequence = &next
-	}
-	return d.result(view)
 }

@@ -557,6 +557,7 @@ func startEdge(
 	grpcListener := listenertest.Loopback(t)
 	httpListener := listenertest.Loopback(t)
 	serving := ca.Issue(t, peertls.MCPEdgeURI)
+	peers = append(peers, testToolPeer("actions", actionAddress, peertls.ActionsURI, actionpb.ActionService_ServiceDesc.ServiceName))
 	upstreamSecret := filepath.Join(t.TempDir(), "upstream-secret")
 	if err := os.WriteFile(upstreamSecret, []byte(upstreamClientSecret), 0o600); err != nil {
 		t.Fatal(err)
@@ -789,10 +790,12 @@ func actionListed(page map[string]any, group, name string) bool {
 // Both inventory scenarios grant one rule. The profile test also needs its specific authority.
 func waitForAutoApproval(t *testing.T, ctx context.Context, session *mcp.ClientSession, profile string) {
 	t.Helper()
+	waitForDirectTool(t, ctx, session, "actions__GetActionPolicy")
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		view := callToolJSON(t, session, "get_action_policy", map[string]any{"include_fields": []string{"synced", "auto_approve_if"}})
+		reply := callToolJSON(t, session, "actions__GetActionPolicy", map[string]any{})
+		view, _ := reply["action_policy"].(map[string]any)
 		rules, _ := view["auto_approve_if"].([]any)
 		if view["synced"] == true && len(rules) == 1 {
 			entry, _ := rules[0].(map[string]any)

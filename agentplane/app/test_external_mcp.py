@@ -294,6 +294,18 @@ async def external_mcp(
             ),
             operator_services=[APP_URI],
             actions_target=action_target,
+            tool_peers=[
+                peertls_config_pb2.ToolPeer(
+                    group="actions",
+                    title="Test actions",
+                    target=action_target,
+                    service="agentplane.action_service.ActionService",
+                    server_uri=ACTIONS_URI,
+                    refresh_interval=Duration(seconds=30),
+                    refresh_timeout=Duration(seconds=5),
+                    request_timeout=Duration(seconds=5),
+                )
+            ],
             tool_list_timeout=Duration(seconds=5),
             policy_service=policy.peer(MCP_EDGE_URI),
             host="127.0.0.1",
@@ -412,10 +424,11 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         ca_bundle=external_mcp.issuer_ca,
     ) as session:
         catalog = await session.list_tools()
-        assert "get_action_policy" in {tool.name for tool in catalog.tools}
-        policy = await session.call_tool("get_action_policy", arguments={"include_fields": ["subject"]})
+        assert "actions__GetActionPolicy" in {tool.name for tool in catalog.tools}
+        policy = await session.call_tool("actions__GetActionPolicy", arguments={})
         assert not policy.is_error
-        assert policy.structured_content == {"subject": {"name": identity.name, "uid": identity.uid}}
+        assert policy.structured_content is not None
+        assert policy.structured_content["action_policy"]["identity"] == {"name": identity.name, "uid": identity.uid}
 
         response = await rpc_proto(
             operator_bff, "connections", "ListConnections", connection_service_pb2.ListConnectionsRequest()

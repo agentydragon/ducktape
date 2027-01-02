@@ -149,7 +149,7 @@ func TestRefusedBearersNeverReachTheCore(t *testing.T) {
 		{name: "two bearers", authorization: []string{"Bearer " + callerToken, "Bearer " + otherCallerToken}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			call := `{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_action_policy", "arguments": {}}}`
+			call := `{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "request_action", "arguments": {}}}`
 			if response := post(t, h.url(), mcpHeaders(tc.authorization...), call); response.StatusCode != http.StatusUnauthorized {
 				t.Errorf("status = %d, want 401", response.StatusCode)
 			}
@@ -183,20 +183,22 @@ func TestAnAuthorityOutageIsNotAnInvalidToken(t *testing.T) {
 func TestToolsCallTheCoreAsTheVerifiedCaller(t *testing.T) {
 	recorder := &recordingCore{}
 	identity := &identitypb.Identity{Name: "test-identity", Uid: "identity-uid-1"}
-	h := newHarness(t, recorder.core(map[string]proto.Message{
+	h := newReflectedActionHarness(t, recorder.core(map[string]proto.Message{
 		"GetActionPolicy": &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{Identity: identity, Synced: true}},
 	}, func(_ *pb.WatchActionRequestRequest, stream grpc.ServerStreamingServer[pb.WatchActionRequestResponse]) error {
 		return stream.Send(&pb.WatchActionRequestResponse{ActionRequest: testRequest(pb.ActionState_ACTION_STATE_DENIED)})
 	}), Options{MaxWaitSeconds: 30})
 	for _, token := range []string{callerToken, otherCallerToken} {
 		session := h.connect(t, token)
-		policy := callTool(t, session, "get_action_policy", `{}`)
-		structured, ok := policy.StructuredContent.(map[string]any)
-		if !ok {
-			t.Errorf("structured policy = %T, want object", policy.StructuredContent)
-		} else if subject, ok := structured["subject"].(map[string]any); !ok ||
-			subject["name"] != identity.GetName() || subject["uid"] != identity.GetUid() {
-			t.Errorf("Identity policy subject = %v, want %s with UID %s", structured["subject"], identity.GetName(), identity.GetUid())
+		result := callTool(t, session, "test_actions__GetActionPolicy", `{}`)
+		var policy struct {
+			ActionPolicy struct {
+				Identity struct{ Name, UID string }
+			} `json:"action_policy"`
+		}
+		if result.IsError || json.Unmarshal([]byte(text(t, result)), &policy) != nil ||
+			policy.ActionPolicy.Identity.Name != identity.GetName() || policy.ActionPolicy.Identity.UID != identity.GetUid() {
+			t.Errorf("policy = %q, want %s with UID %s", text(t, result), identity.GetName(), identity.GetUid())
 		}
 		callTool(t, session, "get_action_request", `{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": 10}}`)
 	}
@@ -285,19 +287,18 @@ func TestMissingOrUnrecognizedSchemaValidationIsUnknown(t *testing.T) {
 
 func TestInvalidArgumentsAreRefusedBeforeTheCore(t *testing.T) {
 	recorder := &recordingCore{}
-	session := newHarness(t, recorder.core(nil, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
+	session := newReflectedActionHarness(t, recorder.core(nil, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
 	request := `{"idempotency_key": "test-key", "title": "test title", "action": {"group": "test-mcp", "name": "alpha"}, ` +
 		`"arguments": {}`
 	for _, tc := range []struct{ name, tool, arguments string }{
-		{"retired policy account", "get_action_policy", `{"target":{"service_account":{"namespace":"agents","name":"old"}}}`},
-		{"unpinned policy identity", "get_action_policy", `{"target":{"identity":{"name":"agent"}}}`},
+		{"malformed policy identity", "test_actions__GetActionPolicy", `{"identity_uid":"test-not-a-uuid"}`},
 		{"forged caller", "request_action", `{"request": ` + request + `, "caller_principal": "test-other"}}`},
 		{"negative wait", "request_action", `{"request": ` + request + `}, "wait": {"wait_seconds": -1}}`},
 		{"wait above the limit", "request_action", `{"request": ` + request + `}, "wait": {"wait_seconds": 31}}`},
 		{"unknown wait condition", "get_action_result", `{"request_id": "` + testRequestID + `", "wait": {"wait_until": "test-never"}}`},
 		{"unsupported Action field", "get_action", `{"group": "test-mcp", "name": "alpha", "include_fields": ["output_schema"]}`},
 		{"unknown receipt field", "get_action_request", `{"request_id": "` + testRequestID + `", "include_fields": ["bogus"]}`},
-		{"malformed request id", "cancel_action_request", `{"request_id": "test-not-a-uuid"}`},
+		{"malformed request id", "test_actions__CancelActionRequest", `{"request_id": "test-not-a-uuid"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if result := callTool(t, session, tc.tool, tc.arguments); !result.IsError {

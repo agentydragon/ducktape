@@ -11,7 +11,8 @@ For reflected RPCs that offer direct invocation, omit both `execution_profile_id
 - `tools.actions__ListActionRequestEvents({arguments: {request_id: id, limit: 20}})` reads your request's progress.
   After recording a page, pass its last `sequence` as `after_sequence` (a decimal string).
 
-MCP also offers `get_action_policy` and `list_action_request_events`. `identity_uid` in the policy RPC
+MCP offers the same `actions__GetActionPolicy` and `actions__ListActionRequestEvents` tools.
+Pass the RPC arguments directly in MCP. `identity_uid` in the policy RPC
 selects whose policy to inspect. An Actions admin Action can query other Identities' Action requests
 and events. Only the submitting Identity can cancel its request.
 

@@ -40,7 +40,7 @@ Never infer an identity UID from the current occupant of a historical name.
 DocsService as the connected Identity. It creates no Action request and returns `{path, markdown}`.
 
 The edge and CLI read the shared docs service. Use `list_actions`, `get_action` and
-`get_action_policy` for current operations, schemas and permissions.
+`actions__GetActionPolicy` for current operations, schemas and permissions.
 
 ## Authority
 
