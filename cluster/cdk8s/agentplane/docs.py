@@ -116,6 +116,7 @@ class Docs(Construct):
             ("actions", "action_service/docs/agents"),
             ("egress", "egress/docs/agents"),
             ("notifications", "subscriptions/docs/agents"),
+            ("platform", "guides/platform"),
         ):
             for file in (root / directory).glob("*.md"):
                 if file.is_file():
