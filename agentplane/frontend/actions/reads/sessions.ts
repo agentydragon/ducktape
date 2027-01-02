@@ -13,6 +13,19 @@ export const getDispatchRead: NativeRead<typeof SessionDispatcherService.method.
   ({ commandId }) => `Delivery of input ${commandId}`
 );
 
+export const batchGetDispatchesRead: NativeRead<typeof SessionDispatcherService.method.batchGetDispatches> = nativeRead(
+  SessionDispatcherService.method.batchGetDispatches,
+  { sessionId: true, commandIds: true },
+  ({ sessionId, commandIds }) => `Delivery of ${commandIds.length} selected commands for Session ${sessionId}`
+);
+
+export const listSessionDispatchesRead: NativeRead<typeof SessionDispatcherService.method.listSessionDispatches> =
+  nativeRead(
+    SessionDispatcherService.method.listSessionDispatches,
+    { sessionId: true, limit: true, pageToken: true },
+    ({ sessionId }) => `Retained command deliveries for Session ${sessionId}`
+  );
+
 export const listSessionsRead: NativeRead<typeof SessionDispatcherService.method.listSessions> = nativeRead(
   SessionDispatcherService.method.listSessions,
   // The limit and page token only shape the returned page, so the read names neither.

@@ -12,11 +12,13 @@ import {
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { DispatchDetails, SessionRecord, SessionSetup } from "../session_widgets";
 import {
+  batchGetDispatchesRead,
   getDispatchRead,
   getMailboxMessageRead,
   getMailboxStatusRead,
   getSessionRead,
   getSubscriptionRead,
+  listSessionDispatchesRead,
   listSessionsRead,
   listSubscriptionsRead,
   readMailboxRead,
@@ -169,6 +171,49 @@ export const sessionsPresentationGroup: ReturnType<typeof rpcPresentationGroup> 
         <Stack gap={4}>
           {result.dispatch && <Text size="sm">Command {result.dispatch.commandId.slice(0, 8)}</Text>}
           <DispatchResult dispatch={result.dispatch} />
+        </Stack>
+      ),
+    }),
+    rpcRead(batchGetDispatchesRead, {
+      label: "Read selected command deliveries",
+      args: ({ args }) => (
+        <Text size="sm">
+          {args.commandIds.length === 1 ? "One selected command" : `${args.commandIds.length} selected commands`} for{" "}
+          <SessionLink id={args.sessionId} />.
+        </Text>
+      ),
+      result: ({ result }) => (
+        <Stack gap="xs">
+          {result.results.map(({ commandId, result: entry }) => (
+            <Stack gap={4} key={commandId}>
+              <Text size="sm">Command {commandId.slice(0, 8)}</Text>
+              <DispatchResult dispatch={entry.case === "dispatch" ? entry.value : undefined} />
+            </Stack>
+          ))}
+        </Stack>
+      ),
+    }),
+    rpcRead(listSessionDispatchesRead, {
+      label: "List command deliveries",
+      args: ({ args }) => (
+        <Text size="sm">
+          Retained deliveries for <SessionLink id={args.sessionId} />.
+        </Text>
+      ),
+      result: ({ result }) => (
+        <Stack gap="xs">
+          {result.dispatches.map((dispatch) => (
+            <Stack gap={4} key={dispatch.commandId}>
+              <Text size="sm">Command {dispatch.commandId.slice(0, 8)}</Text>
+              <DispatchResult dispatch={dispatch} />
+            </Stack>
+          ))}
+          {result.dispatches.length === 0 && <Text size="sm">No retained command deliveries.</Text>}
+          {result.nextPageToken && (
+            <Text size="sm" c="dimmed">
+              More deliveries available.
+            </Text>
+          )}
         </Stack>
       ),
     }),

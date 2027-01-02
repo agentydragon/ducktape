@@ -1,10 +1,12 @@
 import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import {
+  batchGetDispatchesRead,
   getDispatchRead,
   getMailboxMessageRead,
   getMailboxStatusRead,
   getSessionRead,
   getSubscriptionRead,
+  listSessionDispatchesRead,
   listSessionsRead,
   listSubscriptionsRead,
   readMailboxRead,
@@ -32,6 +34,15 @@ export const sessionNotificationFormatters: ReadonlyMap<string, ActionNotificati
   ),
   rpcNotification(methods.listSessions, () => "List Sessions"),
   rpcNotification(methods.getDispatch, () => "Read command delivery"),
+  rpcNotification(
+    methods.batchGetDispatches,
+    async ({ sessionId }, records) =>
+      `Read selected command deliveries for ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(
+    methods.listSessionDispatches,
+    async ({ sessionId }, records) => `List command deliveries for ${await sessionReference(sessionId, records)}`
+  ),
   rpcNotification(
     methods.interruptTurn,
     async ({ sessionId }, records) => `Interrupt a turn of ${await sessionReference(sessionId, records)}`
@@ -72,6 +83,8 @@ export const sessionNotificationFormatters: ReadonlyMap<string, ActionNotificati
 const reads = [
   getSessionRead,
   getDispatchRead,
+  batchGetDispatchesRead,
+  listSessionDispatchesRead,
   listSessionsRead,
   readMailboxRead,
   getMailboxStatusRead,

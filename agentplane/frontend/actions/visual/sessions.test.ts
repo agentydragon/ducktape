@@ -96,6 +96,40 @@ presentations("sessions", [
     resultText: "DELIVERING_TO_RUNNER",
     compactCardExpands: false,
   }),
+  rpcExample(methods.batchGetDispatches, {
+    copy: { title: "Check the last delivery", description: "Read the selected command's delivery record." },
+    scopedRead: true,
+    compact: ["One selected command"],
+    arguments: { sessionId: EXAMPLE_SESSION, commandIds: [EXAMPLE_COMMAND] },
+    result: {
+      results: [
+        {
+          commandId: EXAMPLE_COMMAND,
+          result: {
+            case: "dispatch",
+            value: {
+              commandId: EXAMPLE_COMMAND,
+              sessionId: EXAMPLE_SESSION,
+              state: DeliveryState.DELIVERING_TO_RUNNER,
+            },
+          },
+        },
+      ],
+    },
+    resultText: "DELIVERING_TO_RUNNER",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.listSessionDispatches, {
+    copy: { title: "Check recent deliveries", description: "Read retained deliveries for this Session." },
+    scopedRead: true,
+    compact: ["Retained deliveries"],
+    arguments: { sessionId: EXAMPLE_SESSION, limit: 12, pageToken: "test-page" },
+    result: {
+      dispatches: [{ commandId: EXAMPLE_COMMAND, sessionId: EXAMPLE_SESSION, state: DeliveryState.RUNNER_ADMITTED }],
+    },
+    resultText: "RUNNER_ADMITTED",
+    compactCardExpands: false,
+  }),
   rpcExample(methods.submitInput, {
     arguments: { sessionId: EXAMPLE_SESSION, commandId: EXAMPLE_COMMAND, text: "Review the deployment notes." },
     result: dispatch(DeliveryState.QUEUED_IN_DISPATCHER),
