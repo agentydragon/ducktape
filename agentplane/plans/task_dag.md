@@ -32,7 +32,6 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
   delete the code that still handles the retired Action Service mode.
 - `CLEANUP` tombstones whose gates hold on live staging, such as Web Push JSON
   (the closeouts worker, reported by the dispatcher thread 2027-01-01 10:55 UTC).
-- [UIDs as canonical references](#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
 - The [watch RPC shape](../docs/grpc_services.md#watch-and-follow-rpcs) where older RPCs differ.
 - [Stored data cutovers](#stored-data-cutovers), checked against the [migration census](migration_census.md).
   The [release gate](#release_sequencing_gate--hold-a-rollout-step-until-live-predicates-hold) proposal
@@ -51,7 +50,7 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
   MCP; who owns a process is [deferred](#process_ownership_design--who-owns-a-processservice-process). The milestone
   is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
   Pod and runs commands in it under automatic approval.** The milestone section lists the gaps in order.
-- [Agent-facing RPCs](#agent-facing-rpcs) with their [prioritized inventory](agent_rpc_actions.md), and
+- [Agent-facing RPCs](#agent-facing-rpcs) and
   [generic gRPC tools](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
 - Wiring decisions: [address HarnessHost and Executor apart from their Environment](#runtime_service_addresses_design--address-harnesshost-and-executor-apart-from-their-environment)
   and [keep the Runtime incarnation fence at all](#runtime_incarnation_fence_design--keep-the-runtime-incarnation-fence-at-all).
@@ -194,8 +193,7 @@ Sampler Session names an Environment, a Haku preset included. The chain lives in
 flowchart LR
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: readers live; one staging process call left]
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[In flight: writers stop sending it]
-    CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[In flight: refuse an Environment, then retire the fixed executor]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions and inbox through RPCs]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. Session state vocabulary .-> NO_ENVIRONMENT_SESSION_STATUS[Decision: report that a Session needs no Environment]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> AUTO_APPROVAL_REVIEWER_PILOT[Proposed: reviewer shadow pilot]
@@ -1080,8 +1078,8 @@ database and the role is dropped.
 ### Agent-facing RPCs
 
 **Operator request, 2026-12-28.** Let agents complete routine work via Actions without a shell.
-Start with the [prioritized RPC inventory](agent_rpc_actions.md). Existing delegated groups can
-proceed independently of the bridge refactor.
+Publish a method by the [authoring checks](../action_service/README.md#authoring-rpc-backed-actions). Existing
+delegated groups can proceed independently of the bridge refactor.
 
 #### `NAMED_IDENTITY_ACTIONS` — Actions run as the Identity the request names
 
@@ -1734,8 +1732,10 @@ per supported test tier.
 **Open decision.** Which useful workflow should run first with no Kubernetes cluster? Candidates
 include Actions over an external MCP Connection and standalone egress for an external workload.
 For the selected workflow, identify what must start, authenticate callers and enforce grants when
-there is no API server. A lighter test fixture can proceed independently.
-[Deployment options](kubernetes_decoupling.md#options)
+there is no API server. It also needs the Kubernetes namespace gone from `PolicyResourceIdentity`,
+`DeleteIdentityRequest` and `WorkloadRegistrationOwner` ([PolicyService](../policy/api/policy_service.proto))
+and from the [workload SVID](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin).
+A lighter test fixture can proceed independently. [Deployment options](kubernetes_decoupling.md#options)
 
 ### `BUILD_BOX_BAZEL` — build Environments can run Bazel
 
@@ -2168,6 +2168,8 @@ and the [deletion fence](../controlplane/session_dispatcher/dispatcher/SPEC.md#d
 Keep [component grants](../../cluster/cdk8s/agentplane/control_plane_workload.py) separate from
 delegation. Do not extend App or notification privileges to agents or other services.
 The operator limited orchestration to Action Decisions until migration (2026-10-26).
+A direct inbox sender must still be an Environment workload ([`mailbox.go`](../controlplane/session_dispatcher/dispatcher/mailbox.go)).
+Decide who may send to a Session with no Environment before widening that ([sender checks](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-an-environment)).
 
 ### `RESUME_CREDENTIALS_VALID` — grants and tokens still valid after a long suspension
 
@@ -2423,8 +2425,7 @@ flowchart LR
     SESSION_NATIVE_IDENTITY_WORKFLOW[Blocked: native Sessions in a new Environment with an existing Identity]
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
-    CENTRAL_SESSION_ENVIRONMENT_WRITERS[In flight: writers stop sending the Environment]
-    CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
+    CENTRAL_SESSION_ENVIRONMENT_CONTRACT[In flight: refuse an Environment, then retire the fixed executor]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central execution and Environment lifecycle, section 7]
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction]
     SESSION_IDENTITY_ENFORCEMENT[Blocked: enforce identity in shared Environments]
@@ -2440,9 +2441,8 @@ flowchart LR
     MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: resolve notices without a live placement]
     ENVIRONMENT_DELETE_OPEN_SESSIONS[Decision, not released: Environment deletion with open Sessions]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. Session state vocabulary .-> NO_ENVIRONMENT_SESSION_STATUS
-    CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
     SESSION_IDENTITY_CONTRACT --> SESSION_IDENTITY_ENFORCEMENT
     SESSION_IDENTITY_CONTRACT --> SESSION_MANAGED_IDENTITY
     SESSION_IDENTITY_PROVISIONING_DESIGN --> SESSION_MANAGED_IDENTITY
@@ -2531,7 +2531,7 @@ nominal per-Session isolation. Keep Kubernetes accounts separate.
 
 - Who may create or recreate an Identity, [register credentials](../docs/workload_authentication.md#workload-registrations),
   launch, delegate, bind, grant and revoke? Distinguish intentional revocation
-  from declarative recreation. Follow [UID references](#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
+  from declarative recreation. Follow [UID references](../policy/SPEC.md#where-names-still-matter).
   A same-name successor inherits no credentials or accepted work. Fail
   closed after Identity loss, preserving privileged operator access.
 - Which [rebindings](identity_ownership.md#changing-identity-together) should
@@ -2663,8 +2663,8 @@ both ways and read back in History (audit worker, 13:25 UTC). Operator, 08:08 UT
 proceed via worker orchestration". Opening a Sampler
 Session names its Identity, route and
 instructions, and no Environment, setup script or `cwd`. `CentralSamplerV1Placement.executor_environment_uid`
-becomes optional (operator's card pick, 2027-01-02 07:15 UTC): readers accept it missing, writers then stop
-sending it, and `CENTRAL_SESSION_ENVIRONMENT_CONTRACT` reserves it. No new placement kind and no row migration.
+becomes optional (operator's card pick, 2027-01-02 07:15 UTC): readers accept it missing, and
+`CENTRAL_SESSION_ENVIRONMENT_CONTRACT` refuses it and then reserves it. No new placement kind and no row migration.
 Readers first: every service accepts a Sampler Session with no `executor_environment_uid` while writers still
 send it.
 
@@ -2682,46 +2682,37 @@ materialization and effects. Preserve stable IDs, frozen prompts, attribution, H
 outcomes. Report a missing target explicitly; never pick a replacement or replay an effect.
 
 **Exit:** on staging, a Sampler Session with no Environment runs a `processes__*` call in an Environment it names,
-since that depends on the Environment's Runtime serving ProcessBackendService.
+since that depends on the Environment's Runtime serving ProcessBackendService. Reported met: since about 17:00 UTC
+the operator's new workers run with no Environment and use `processes__*` on `public-coder-workers` (dispatcher
+thread, 17:54 UTC). Confirm one such call in History, then delete this node.
 
 An Identity a Sampler Session with no Environment names stays claimed while the Session row exists, even after
 close: the Dispatcher's open-claims query keeps a claim while `environment_deleted_at IS NULL`, always true
 without an Environment. So an Identity the New Session page creates for one Session can't be deleted. Whether a
 closed Session still claims its Identity is `SESSION_AND_INBOX_LIFETIME`'s question.
 
-### `CENTRAL_SESSION_ENVIRONMENT_WRITERS` — stop sending a Sampler Session's Environment
-
-**In flight; the App UI and Sampler workers, reported by the dispatcher thread 2027-01-02 13:58 UTC.** Merged:
-the CLI ([#30461](https://github.com/agentydragon/ducktape/pull/30461)); AppService
-([#30472](https://github.com/agentydragon/ducktape/pull/30472)); the staging Threads preset
-([#30493](https://github.com/agentydragon/ducktape/pull/30493)); and the New Session page
-([#30494](https://github.com/agentydragon/ducktape/pull/30494), [#30514](https://github.com/agentydragon/ducktape/pull/30514)),
-which replaced the Environment page's form (operator's card, 12:00 UTC: "Build it, drop inline form"). The page's
-Sampler Environment is optional and None by default, and required for a preset with a setup script or `cwd`. Only
-Haku's preset has one.
-
-- **Left, per the operator's 16:25 UTC direction (build go, card 16:30 UTC: "Build it, Haku first"):** Haku's preset drops its setup script and
-  `cwd`, and its instructions say where to check out `haku-state` and ducktape, as the Threads preset's do. Then
-  the New Session page drops the Sampler Environment select.
-- **Left:** the caller list from the Sampler worker: MCP Edge and orchestration presets, Action callers of
-  `CreateSession`, and gaffer-private. Check each caller's pinned image first.
-- **Guides:** [`session_delegation.md`](../action_service/docs/agents/session_delegation.md)'s launch recipe always
-  sends an executor and `cwd`. The audit proposes a chat-only recipe with `central_sampler_v1: {}`, pending the operator.
-
-**Exit:** no new Sampler Session row names an Environment.
-
 ### `CENTRAL_SESSION_ENVIRONMENT_CONTRACT` — retire the fixed executor
 
-**Blocked on `CENTRAL_SESSION_ENVIRONMENT_WRITERS` running on staging; build go given.** Creating a Sampler
-Session with an Environment fails (operator, 16:25 UTC), and the Sampler drops its setup-script and `cwd`
-handling, including the setup readiness retry. Reserve
-`executor_environment_uid`, drop the Dispatcher's Environment column for Sampler rows in its own data PR, and
-remove the Gateway's Executor path for the Central Sampler. In the Sampler, drop
-`sampler_conversation.executor_session` and `executor_shell` in a data PR of its own, with the fixed transport
-and the path for processes with no Environment.
+**In flight: the refusal PR; the Actions worker, reported by the dispatcher thread 2027-01-02 18:00 UTC.**
+Operator, 16:25 UTC: "I would make it so that you can't even attach an environment to central sampler sessions
+anymore - I'd just let it ride on attachment of environment to identities probably" (build go, card 16:30 UTC:
+"Build it, Haku first"). The App and Haku's preset stopped sending an Environment
+([#30543](https://github.com/agentydragon/ducktape/pull/30543), [#30553](https://github.com/agentydragon/ducktape/pull/30553);
+live on staging, App UI worker, 17:54 UTC).
+
+1. **Refuse.** The Dispatcher and AppService refuse `executor_environment_uid` on creation. The App's
+   [`sessionDefaults`](../app/internal/httpapi/sessions/handler.go) still builds a fixed executor when a
+   request names an Environment, and [`session_delegation.md`](../action_service/docs/agents/session_delegation.md)
+   tells agents to send one. Existing fixed-executor Sessions keep working. Check gaffer-private callers.
+2. **Retire, after step 1 is live.** The Sampler drops its setup-script and `cwd` handling, including the setup
+   readiness retry and its `setup_executor_retry` setting (image first). Reserve `executor_environment_uid`,
+   drop the Dispatcher's Environment column for Sampler rows in its own data PR, and remove the Gateway's
+   Executor path for the Central Sampler. In the Sampler, drop `sampler_conversation.executor_session` and
+   `executor_shell` in a data PR of its own, with the fixed transport and the path for processes with no
+   Environment. Count open Sampler Sessions that still have a fixed executor before the card below.
 
 **Hard cutover** (operator's card, 2027-01-02 08:58 UTC: "Hard cutover"). Sessions opened with a fixed executor
-keep their fixed command tools until this step and lose them here. No per-Session tool contract: the
+keep their fixed command tools until step 2 and lose them there. No per-Session tool contract: the
 `per_command_environment` bit goes and its field is reserved. No backfill into `sampler_executor_binding`.
 Post a card before the PR that breaks open Sessions.
 
@@ -3024,7 +3015,6 @@ flowchart LR
     POLICY_WATCH_FRESHNESS -. partition behavior .-> WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN
     ENVIRONMENT_RECORD_GRANULARITY -. record shape to declare .-> ENVIRONMENT_DECLARATIONS
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
-    UID_CANONICAL_REFERENCES[Ready: selectors, mail senders and cleanup previews]
     POLICY_DELETE_REFERENCED[Unscheduled: deleting an egress credential that others name]
     RECORD_COLOCATION_DESIGN -. same block or cascade question .-> POLICY_DELETE_REFERENCED
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link]
@@ -3092,28 +3082,6 @@ the Identity database. `RECORD_COLOCATION_DESIGN` decides which references shoul
 which owner can enforce that rule. Retire each owner's claim and repair loop once its chosen rule
 works under concurrent binding and deletion. After the last owner moves, remove the claims table,
 RPCs, clients, settings and fixtures.
-
-### `UID_CANONICAL_REFERENCES` — use UIDs as canonical references and names for lookup
-
-**Ready; no worker.** Operator direction, December 5 and 11, 2026.
-Migrate [one reference per PR](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference).
-Use UIDs for stored references and service requests. Keep unique live names for lookup,
-display and Git. Choose pinning or following replacement per declaration.
-
-- Review [typed Environment selectors](permissions.md#environment-permissions) against
-  today's implicit conjunction. Prefer explicit combined variants. Test grants and denials
-  after rebind and same-name replacement.
-- Keep [mail sender admission](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-an-environment)
-  narrow pending the privilege decision. Resolve names at API and CLI edges, display UIDs
-  and remove namespace dependencies from service targets.
-- Decide how missing UIDs affect [cleanup previews](identity_ownership.md#follow-ups).
-  Require the PolicyService dry run before optional Identity deletion in the Environment dialog.
-
-**Per-reference removal gate.** Ship compatible readers before writers. Backfill only with
-reliable evidence. Verify clients and supported rollback images before direct-only writes
-or wire removal. Reserve retired protobuf numbers and names. Drop stored projections only
-after the last supported writer stops producing them. Test fresh install and upgrade with
-a same-name replacement. Track each cleanup until no service treats the name as the key.
 
 ### `POLICY_DELETE_REFERENCED` — what deleting an egress credential that others name does
 

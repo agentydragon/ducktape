@@ -855,9 +855,9 @@ requests. Keep lookup names unique among live records of a kind in scope. Connec
 labels and Thread titles stay free text. Service SPIFFE IDs, Action groups and
 launch presets are configuration names.
 
-Migrate each remaining reference independently. The [rollout gates](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
-require compatible clients and rollback images before retiring fields or switching
-to direct-only writes. Staging evidence for Environment and policy pins on
+Migrate each remaining reference independently, readers before writers. Retire fields
+or switch to direct-only writes only once compatible clients and rollback images are live,
+and reserve retired protobuf numbers and names. Staging evidence for Environment and policy pins on
 2026-12-12 covers stored data only.
 
 #### Where a name is the durable reference
