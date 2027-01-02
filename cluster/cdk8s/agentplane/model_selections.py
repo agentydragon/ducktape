@@ -8,7 +8,6 @@ from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH_LITE,
     ANTIGRAVITY_SONNET,
     BASALT_ROUTES,
-    GPT6_2_ASTRA_RESPONSES,
     GPT6_RESPONSES_ROUTES,
     OPENAI_API_ROUTES,
     Route,
@@ -38,15 +37,13 @@ class HarnessRoutes:
 _AGENTPLANE_ANTIGRAVITY_ROUTES = (ANTIGRAVITY_SONNET, ANTIGRAVITY_GEMINI_FLASH, ANTIGRAVITY_GEMINI_FLASH_LITE)
 
 
-CHATGPT_SUB_ROUTES = tuple(route for route in GPT6_RESPONSES_ROUTES if route != GPT6_2_ASTRA_RESPONSES)
-
 # Whether staging's central sampler offers the direct Anthropic API routes. They call `api.anthropic.com` with a
 # mounted key, so they skip LLM ingress and its LLM route grants. Off (operator, 2026-12-31) until they go through
 # LLM ingress.
 CENTRAL_SAMPLER_DIRECT_ANTHROPIC = False
 DIRECT_ANTHROPIC_ROUTES = ANTHROPIC_API_ROUTES if CENTRAL_SAMPLER_DIRECT_ANTHROPIC else ()
 
-_COMMON_ROUTES = (*CHATGPT_SUB_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
+_COMMON_ROUTES = (*GPT6_RESPONSES_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
 STAGING_APP_MODELS = HarnessRoutes(
     central_sampler_chat=BASALT_ROUTES,
     claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
