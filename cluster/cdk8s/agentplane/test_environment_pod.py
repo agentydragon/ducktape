@@ -102,12 +102,15 @@ def test_vm_setup_leaves_storage_to_the_launch(staging_manifests: list[dict[str,
 
 def test_staging_delete_reclaim_pools_have_a_byte_ceiling(staging_manifests: list[dict[str, Any]]) -> None:
     delete_classes = {name for name, (_, reclaim) in piraeus_storage.LOCAL_CLASSES.items() if reclaim == "Delete"}
-    for doc in staging_manifests:
-        if workload_kind(doc) != ("agentplane.m.allegedly.works", "StoragePool"):
-            continue
-        spec = doc["spec"]["forProvider"]
-        if spec["kubernetes"]["storageClass"] in delete_classes:
-            assert "ceilingBytes" in spec, doc["metadata"]["name"]
+    pools = [
+        doc
+        for doc in staging_manifests
+        if workload_kind(doc) == ("agentplane.m.allegedly.works", "StoragePool")
+        and doc["spec"]["forProvider"]["kubernetes"]["storageClass"] in delete_classes
+    ]
+    assert pools, "staging must declare a StoragePool on a Delete reclaim class"
+    for pool in pools:
+        assert "ceilingBytes" in pool["spec"]["forProvider"], pool["metadata"]["name"]
 
 
 def test_claude_ai_has_two_distinct_retained_volumes(staging_manifests: list[dict[str, Any]]) -> None:

@@ -8,7 +8,7 @@ import pytest_bazel
 from more_itertools import one
 
 from cluster.cdk8s.agentplane import kubernetes_account_ref, mounted_settings, staging
-from cluster.cdk8s.agentplane.actions_staging_policies import OPERATOR_ADMIN_SET
+from cluster.cdk8s.agentplane.actions_staging_policies import CLAUDE_AI, OPERATOR_ADMIN_SET
 from cluster.cdk8s.agentplane.egress import BASELINE_POLICY, KUBERNETES_HOST
 from cluster.cdk8s.authentik.sso_providers import STAGING_IDENTITY_NAME
 
@@ -137,7 +137,7 @@ def test_disposable_volume_access_is_bound_only_to_claude_ai(staging_manifests: 
         for doc in _of(staging_manifests, "PolicySet")
         if any("volume" in grant for grant in doc["spec"]["forProvider"]["grants"])
     )
-    # These literal IDs fence the grant to the reviewed Identity and disposable pool incarnations.
+    # The grant must use the disposable pool's backend UID.
     assert policy["spec"]["forProvider"]["grants"] == [
         {
             "volume": {
@@ -152,7 +152,7 @@ def test_disposable_volume_access_is_bound_only_to_claude_ai(staging_manifests: 
         if doc["metadata"]["namespace"] == policy["metadata"]["namespace"]
         and any(ref["name"] == policy["metadata"]["name"] for ref in doc["spec"]["forProvider"]["policySetRefs"])
     )
-    assert binding["spec"]["forProvider"]["subject"] == {"identity": {"uid": "799af340-62cf-4068-bb8f-ea9e251c7772"}}
+    assert binding["spec"]["forProvider"]["subject"] == {"identity": {"uid": str(CLAUDE_AI.require_identity_uid())}}
 
 
 def test_only_the_operator_binding_references_admin_grants(staging_manifests: list[dict[str, Any]]) -> None:

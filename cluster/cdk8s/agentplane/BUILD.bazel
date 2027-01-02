@@ -1014,6 +1014,7 @@ py_library(
     name = "staging_retained_volumes",
     srcs = ["staging_retained_volumes.py"],
     deps = [
+        ":actions_staging_policies",
         "//cluster/cdk8s/providers/crossplane:volume",
         "@pypi//cdk8s",
         "@pypi//constructs",

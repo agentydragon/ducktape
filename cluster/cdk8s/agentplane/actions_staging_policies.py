@@ -104,7 +104,11 @@ HAKU_NOTEBOOK_FETCH_POLICY = "haku-notebook-fetch"
 _GITHUB_IDENTITY_READS = {"github": ["get_me"]}
 _SSH_READS = {"ssh": ["list_targets"]}
 
-CLAUDE_AI = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="claude-ai"), identity="claude-ai")
+CLAUDE_AI = StandingCaller(
+    ServiceAccountRef(namespace=_NAMESPACE, name="claude-ai"),
+    identity="claude-ai",
+    identity_uid=UUID("799af340-62cf-4068-bb8f-ea9e251c7772"),
+)
 
 
 def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderGrants]:
@@ -885,7 +889,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         metadata=ApiObjectMetadata(name=claude_disposable_volumes, namespace=_NAMESPACE),
         spec=git_owned_policy_binding_spec(
             subject=PolicyBindingSpecForProviderSubject(
-                identity=PolicyBindingSpecForProviderSubjectIdentity(uid="799af340-62cf-4068-bb8f-ea9e251c7772")
+                identity=PolicyBindingSpecForProviderSubjectIdentity(uid=str(CLAUDE_AI.require_identity_uid()))
             ),
             policy_sets=[claude_disposable_volumes],
         ),

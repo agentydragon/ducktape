@@ -10,15 +10,16 @@ from agentplane_m_volume_crds.works.allegedly.m.agentplane import (
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
 
-# Match the records reconciled by the claude-ai Identity and ssd-local StoragePool CRs.
-# Do not silently pick a replacement if either record is retired.
-_OWNER_UID = "799af340-62cf-4068-bb8f-ea9e251c7772"
+from cluster.cdk8s.agentplane.actions_staging_policies import CLAUDE_AI
+
+# Pin the backend UID of the ssd-local StoragePool; a replacement pool must be reviewed.
 _POOL_UID = "c86c0430-222e-46ed-9362-72897f68952e"
 
 
 def add_claude_ai_volume_pair(
     scope: Construct, namespace: str, *, workspace_bytes: int, harness_store_bytes: int
 ) -> None:
+    owner_uid = str(CLAUDE_AI.require_identity_uid())
     for name, uid, purpose, size in (
         (
             "claude-ai-workspace",
@@ -41,7 +42,7 @@ def add_claude_ai_volume_pair(
                 for_provider=VolumeSpecForProvider(
                     uid=uid,
                     pool_uid=_POOL_UID,
-                    identity_uid=_OWNER_UID,
+                    identity_uid=owner_uid,
                     capacity_bytes=size,
                     purpose=purpose,
                     layout=VolumeSpecForProviderLayout.DIRECTORY_TREE,
