@@ -114,7 +114,7 @@ AND (sqlc.arg(unrestricted)::boolean OR
 -- name: SessionSummaries :many
 SELECT h.id, h.last_cursor, h.environment_uid,
             c.projection_epoch, c.through_cursor, s.first_event_at, s.last_event_at, s.last_model_activity_at,
-            s.idle_since, s.last_turn_status, s.attached, s.ended
+            s.idle_since, s.last_turn_status, s.attached, s.ended, s.executor_environment_uids
         FROM session_history h
         LEFT JOIN session_history_summary s ON s.session_id = h.id
         LEFT JOIN session_view_checkpoint c ON c.session_id = h.id
