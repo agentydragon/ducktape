@@ -409,6 +409,45 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
     in tool output. The cases run on demand against a live model, not in routine CI. Rai decides from the
     numbers when to go live; no built-in threshold.
 
+### Pilot
+
+**Proposal** (asked by Rai, 2027-01-02 07:56 UTC: "how would you run the auto approval pilot, what changes would be
+involved?"). Shadow only: the reviewer decides nothing, Rai keeps tapping, and the pilot ends with his call on the
+numbers.
+
+- **Scope.** One Action class and one Identity: the class Rai approves most in a recent week (question 7), from
+  Sessions on the central Sampler, the only caller that sets `session_provenance`. Counting needs a query across
+  Identities; `QueryActionRequests` as the caller sees only its own requests, so the count is one approved query
+  as an Identity holding the Actions admin grant. Pick top-level Sessions Rai drives himself, so consent
+  inheritance (question 2) can wait.
+- **Run.** Rai turns the option on in the Session options editor. Each in-scope request still waits for him; the
+  Action Service also appends an inbox entry to the reviewer Session, which reads the request and the reviewed
+  Session's History and calls `DecideActionRequest`. The Action Service stores that call as a shadow verdict,
+  shown only after Rai decides. The test cases of step 10 run on demand beside it.
+- **Judge.** False approvals and needless holds per class, from the live requests and the test cases.
+- **Off.** Rai sets the option to off. The reviewer has no decide authority, so nothing else needs revoking.
+
+Changes, as separate PRs:
+
+- **Session Dispatcher.** A `reviewer` field in `SessionOptions` (off or shadow, and the reviewer Session),
+  changeable mid-Session: the first write path for `UpdateSessionOptions`, with a version bump and a
+  `WatchSessions` publish. Expose each `Dispatch`'s submitter (actor Identity or service, delegated Identity,
+  Action request), which `dispatch_record` stores and the proto lacks, so the reviewer can tell Rai's inputs
+  from the rest.
+- **Action Service.** Read the option from `WatchSessions`; check that the named Session runs as
+  `caller_identity`; append the inbox entry and repeat nudges up to the configured count (required setting). Let
+  a reviewer caller read its assigned Session's requests and call `DecideActionRequest` for them, recorded as a
+  shadow verdict table, never a `Decision`. No new state and no new decider yet.
+- **Policy.** A reviewer Identity and a `session_access` read binding on the reviewed Identity, an existing kind.
+  It widens access, so it waits for Rai's review. The new reviewer grant kind waits for going live.
+- **App config.** A reviewer SessionPreset: model route (required), instructions with the rule text, and the
+  read and decide tools.
+- **Evaluation.** The step 10 cases as a manual target, and a dashboard of shadow verdicts against Rai's
+  Decisions.
+
+Going live adds the PolicySets reviewer kind (Rai's hold on new kinds applies), `REVIEW_PENDING`, the reviewer
+decider, the breaker and the failure path of step 9.
+
 The **W5 distinction**, as stated in the brief: an LLM-evaluable grant can add authority only inside a grant Rai
 wrote. A monitor on an already-authorized effect can only subtract. Keep the exact Action, profile, targets and
 limits in the grant, outside the prompt. The [information-labels candidate](information_labels.md#declassification)
