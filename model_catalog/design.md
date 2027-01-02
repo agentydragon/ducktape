@@ -367,7 +367,7 @@ Keep the paused Nix rendering code in place as requested, rather than deleting i
 just because Git could restore it.
 
 The remaining simplification question is **which experimental backends must remain
-actively usable now**: direct Google, Antigravity, Tana, Mistral and Groq. Identify key
+actively usable now**: direct Google, Antigravity, Tana and Groq. Identify key
 lanes, fallbacks, aliases, monitoring and embedding dependents before proposing withdrawal.
 An experiment-key grant is not a maintenance commitment for every route it admits.
 

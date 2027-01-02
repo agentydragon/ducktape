@@ -13,7 +13,7 @@ No inference, migration or reactivation is authorized here.
   We can change Agentplane and repo-owned scripts' API shapes. Haku recall/search
   embeddings are out of scope because they are expected to be deleted separately.
 - Priority upstreams: Codex subscription, Claude subscription, Ollama. Embeddings,
-  Tana and Gemini are nice to have. Direct paid Anthropic, Mistral, Groq, Whisper and
+  Tana and Gemini are nice to have. Direct paid Anthropic, Groq, Whisper and
   Antigravity are not needed near/medium term. This does not authorize deleting them.
 - Required: tools and core protocol correctness, structured output/JSON schemas,
   usable route context rather than low fallback windows, and full request-context

@@ -14,7 +14,6 @@ from model_catalog.catalog import (
     GOOGLE_GENERATE,
     GROQ_CHAT,
     GROQ_TRANSCRIBE,
-    MISTRAL_CHAT,
     OPENAI_RESPONSES,
     TANA_CHAT,
     Upstream,
@@ -40,7 +39,6 @@ UPSTREAM_BINDINGS: dict[Upstream, UpstreamBinding] = {
     GROQ_TRANSCRIBE: UpstreamBinding(api_base=None, api_key="os.environ/GROQ_API_KEY"),
     GOOGLE_GENERATE: UpstreamBinding(api_base=None, api_key="os.environ/GEMINI_API_KEY"),
     GOOGLE_EMBED: UpstreamBinding(api_base=None, api_key="os.environ/GEMINI_API_KEY"),
-    MISTRAL_CHAT: UpstreamBinding(api_base=None, api_key="os.environ/MISTRAL_API_KEY"),
     TANA_CHAT: UpstreamBinding(
         api_base="https://app.tana.inc/functions", api_key="os.environ/TANA_FIREBASE_REFRESH_TOKEN"
     ),

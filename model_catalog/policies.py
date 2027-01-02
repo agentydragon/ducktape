@@ -15,7 +15,6 @@ from model_catalog.catalog import (
     GPT6_MESSAGES_ROUTES,
     GPT6_RESPONSES_ROUTES,
     HAIKU_5_5_API,
-    MISTRAL_ROUTES,
     OPENAI_API_ROUTES,
     SERVED_ROUTES,
     Route,
@@ -24,7 +23,6 @@ from model_catalog.catalog import (
 CHEAP_EXPERIMENTS_ROUTES = (
     *GEMINI_ROUTES,
     *GEMINI_EMBEDDING_ROUTES,
-    *MISTRAL_ROUTES,
     HAIKU_5_5_API,
     GPT6_LUNA_MESSAGES,
     GPT6_LUNA_RESPONSES,

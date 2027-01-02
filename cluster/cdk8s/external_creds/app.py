@@ -134,7 +134,6 @@ CREDENTIALS = (
         ),
     ),
     Credential(secret_file="groq.sops.yaml", secret_name="llm-groq", consumers=(ApprovedConsumer("litellm"),)),
-    Credential(secret_file="mistral.sops.yaml", secret_name="llm-mistral", consumers=(ApprovedConsumer("litellm"),)),
     Credential(secret_file="openai.sops.yaml", secret_name="llm-openai", consumers=(ApprovedConsumer("litellm"),)),
     Credential(secret_file="openai-alt.sops.yaml", secret_name="llm-openai-alt"),
     Credential(secret_file="sfpl-credentials.sops.yaml", secret_name="sfpl-credentials"),

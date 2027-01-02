@@ -54,7 +54,6 @@ class Provider(StrEnum):
     BASALT = "basalt"
     TANA = "tana"
     GOOGLE = "google"
-    MISTRAL = "mistral"
     GROQ = "groq"
 
 
@@ -85,12 +84,11 @@ def shape_mode(shape: ApiShape) -> str:
 
 
 # The upstream account/API family that speaks each definer -- several upstream prefixes
-# can share one definer (openai/mistral/groq all speak "oai"), so a shape's definer
+# can share one definer (openai/groq/tana all speak "oai"), so a shape's definer
 # can't be derived from the shape alone; it has to come from here.
 _UPSTREAM_DEFINER: dict[str, str] = {
     "anthropic": "ant",
     "openai": "oai",
-    "mistral": "oai",  # OpenAI-compatible chat at api.mistral.ai
     "groq": "oai",  # OpenAI-compatible chat at api.groq.com/openai/v1
     "gemini": "goog",
     # The custom provider consumes Chat Completions messages and maps them to Tana core messages.
@@ -390,43 +388,6 @@ _GEMINI_FLASH_LITE = Model(
     id="gemini-3.5-flash-lite", display_name="Gemini 3.5 Flash-Lite", reasoning=False, limits=_GEMINI_LIMITS
 )
 
-# Mistral chat models that accepted a minimal completion with the cluster's API
-# key on 2026-08-31. Catalog entries that returned 403 are intentionally
-# excluded; account-specific fine-tuned models are excluded as well.
-# Copy max_input_tokens/max_output_tokens from each exact `mistral/<id>` entry in:
-# https://github.com/BerriAI/litellm/blob/02f61c9c420b9aa9de10ff673098ad7132b78f5b/model_prices_and_context_window.json
-# Equal bounds are NOT additive: Mistral requires prompt tokens + requested output
-# to fit the context length (https://docs.mistral.ai/api/endpoint/chat).
-# These are reviewed catalogue declarations, not measured capacities. Floating aliases
-# require an explicit metadata refresh; no runtime catalogue import supplies this pair.
-_MISTRAL_MODELS = (
-    Model("codestral-2508", limits=TokenLimits(max_input_tokens=128_000, max_output_tokens=128_000)),
-    Model("codestral-latest", limits=TokenLimits(max_input_tokens=128_000, max_output_tokens=128_000)),
-    Model("magistral-medium-latest", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("magistral-small-latest", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("ministral-14b-latest", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("ministral-14b-2512", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("ministral-8b-latest", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("ministral-8b-2512", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("ministral-3b-latest", limits=TokenLimits(max_input_tokens=131_072, max_output_tokens=131_072)),
-    Model("ministral-3b-2512", limits=TokenLimits(max_input_tokens=131_072, max_output_tokens=131_072)),
-    Model("mistral-code-fim-latest", limits=TokenLimits(max_input_tokens=128_000, max_output_tokens=128_000)),
-    Model("mistral-code-latest", limits=TokenLimits(max_input_tokens=128_000, max_output_tokens=128_000)),
-    Model("mistral-medium", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-medium-2604", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-medium-3", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-medium-3-5", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-medium-3.5", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-medium-latest", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-small-2603", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-small-latest", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-vibe-cli-fast", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-vibe-cli-latest", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("mistral-vibe-cli-with-tools", limits=TokenLimits(max_input_tokens=262_144, max_output_tokens=262_144)),
-    Model("voxtral-small-2507", limits=TokenLimits(max_input_tokens=32_768, max_output_tokens=32_768)),
-    Model("voxtral-small-latest", limits=TokenLimits(max_input_tokens=32_768, max_output_tokens=32_768)),
-)
-
 # Gemini embeddings, same key as the chat lineup. Added for OpenClaw memory search,
 # whose index needs an embedding backend and had none — see
 # docs/personal_agents/findings/harness_behaviour.md F9.
@@ -687,8 +648,6 @@ GOOGLE_EMBED = Upstream(Provider.GOOGLE, "gemini", "embed")
 GEMINI_EMBEDDING_2 = Route(_GEMINI_EMBEDDING_2, GOOGLE_EMBED, publish_limits=True)
 GEMINI_EMBEDDING_001 = Route(_GEMINI_EMBEDDING_001, GOOGLE_EMBED, publish_limits=True)
 GEMINI_EMBEDDING_ROUTES = (GEMINI_EMBEDDING_2, GEMINI_EMBEDDING_001)
-MISTRAL_CHAT = Upstream(Provider.MISTRAL, "mistral", "chat", supports_function_calling=True)
-MISTRAL_ROUTES = tuple(Route(model, MISTRAL_CHAT, publish_limits=True) for model in _MISTRAL_MODELS)
 
 # Ordered public catalog. Hidden harness-compatibility aliases are not advertised as model
 # entries; they reference routes rather than repeat their upstream or metadata.
@@ -709,6 +668,5 @@ SERVED_ROUTES: tuple[Route, ...] = (
     *GROQ_AUDIO_ROUTES,
     *GEMINI_ROUTES,
     *GEMINI_EMBEDDING_ROUTES,
-    *MISTRAL_ROUTES,
 )
 HIDDEN_ALIASES = (RouteAlias(GPT6_2_ASTRA_RESPONSES.model.id, GPT6_2_ASTRA_RESPONSES),)
