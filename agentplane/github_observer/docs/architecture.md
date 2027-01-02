@@ -109,6 +109,12 @@ a negative only as GitHub's answer at `observedAt`, and schedules
 [subscription keeps its periodic deadline](../internal/sources/github/provider_integration_test.go).
 Neither mechanism guarantees freshness.
 
+In January 2027, [small orphan fixtures](../debug/github_mergeability_graphql_2027_01.md) showed new conflicts, and
+conflicts cleared by the base, within 41 seconds of plain `GET` polling. A base that still merged kept its old-base
+test merge for 12 minutes, so no positive for it passed the parent check. Rewriting the unchanged title with `PATCH`
+did not help, and GitHub documents no other usable trigger. [The runner](../x/mergeability_freshness/README.md) repeats
+these comparisons.
+
 ## Recovery acceptance
 
 The [GitHub service acceptance test](../cmd/acceptance_github_test.go) runs the configured HTTP API,

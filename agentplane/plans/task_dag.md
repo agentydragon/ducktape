@@ -450,7 +450,6 @@ flowchart LR
     SUBSCRIPTION_AUTHORIZATION_DESIGN[Deferred: subscription authorization]
     SUBSCRIPTION_AUTHORIZATION[Blocked: enforce reviewed creation and continuing source grants]
     SUBSCRIPTION_AUTHORIZATION_DESIGN --> SUBSCRIPTION_AUTHORIZATION
-    GITHUB_MERGEABILITY_FRESHNESS[Candidate: ask GitHub for current mergeability after a base-only change]
     GITHUB_SUBSCRIBE_COMMENT_REMINDER[Unscheduled: remind agents to read existing PR feedback]
 ```
 
@@ -469,32 +468,6 @@ Dispatcher owns subscriptions and delivery. Enforce verified scope on every entr
 renewal and update. Test automatic and pending approval, denial, destination restrictions,
 escalation, expiry and revocation. Include a bounded deployed check. Keep Kubernetes sources
 frozen until enforcement works. Ordinary authorized reads and cancellation can proceed.
-
-### `GITHUB_MERGEABILITY_FRESHNESS` — ask GitHub for current mergeability after a base-only change
-
-**Candidate.** After a base-only change, GitHub's answer can stay stale. In the
-[January comparison](../github_observer/debug/github_mergeability_graphql_2027_01.md), the base of 18 fixture PRs
-advanced while REST and GraphQL were polled for 12 minutes. Where the new base conflicted, both APIs said so within
-22–41 seconds. The Observer takes that answer with its own base-branch read, so it would have notified. In the
-[October run](../github_observer/debug/github_mergeability_live_acceptance_20261028.md), the same kind of conflict
-stayed hidden behind a stale positive for 10 minutes. Where the new base still merged, every positive kept its test
-merge on the old base, so the Observer stays `UNKNOWN`. No notice is due there, but the Observer can't tell such a
-positive from the one that hid the October conflict. Neither run tested a base change that clears a conflict. The PR's
-own base SHA never moved in either run.
-
-The operator, 2027-01-02 03:01 UTC: "We will need to see whether there's eg any way for us to ask GitHub to provide
-the mergeability info. It does so on pull requests in its own frontend at least. If it turns out to not be possible
-we might just have to shrug and not try to promise it if we can't keep that promise".
-
-GitHub [documents](https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database) one
-trigger for a new test merge: viewing the PR page, or getting, creating or editing the PR through the API. Both runs
-already polled with `GET`. Untried: an edit that changes nothing. Community reports say moving the base away and back
-refreshes the test merge, but that shows in the PR timeline and fires webhooks.
-[The runner](../github_observer/x/mergeability_freshness/README.md) can repeat the comparison.
-
-**Exit:** a supported request gives a provable current result after a base-only change, or the
-[subscription contract](../subscriptions/docs/api.md) says plainly that such a change may go unreported until the
-head changes.
 
 ### `GITHUB_SUBSCRIBE_COMMENT_REMINDER` — remind agents to read existing PR feedback
 
