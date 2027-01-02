@@ -102,7 +102,6 @@ class CentralSampler(Construct):
             models=dict(props.models),
             platform_instructions=platform_instructions(env, session_runtime=SessionRuntime.CENTRAL_SAMPLER).strip(),
             service_caller_methods=service_caller_methods(props.admin_service_callers),
-            code_mode_host="/usr/local/bin/codex-code-mode-host",
             # The Environment exec-server resolves this binary through its normal PATH.
             executor_inherit="all",
             executor_codex="codex",
@@ -129,7 +128,6 @@ class CentralSampler(Construct):
             database_operation_timeout=props.database_operation_timeout,
             setup_script_timeout=props.setup_script_timeout,
             code_mode_max_yield_time=props.code_mode_max_yield_time,
-            code_mode_backend=props.code_mode_backend,
             code_mode_cell_limits=props.code_mode_cell_limits,
             code_mode_pool_calls=props.code_mode_pool_calls,
             code_mode_pool_reader=props.code_mode_pool_reader,

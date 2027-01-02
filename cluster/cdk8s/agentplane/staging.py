@@ -816,7 +816,7 @@ _RUNTIME_DEADLINES = env_config.RuntimeDeadlines(
 _EXECUTOR_TRANSPORT = env_config.ExecutorTransport(native_send_timeout=duration_pb2.Duration(seconds=10))
 
 
-def environment(*, code_mode_pool: bool = False) -> Environment:
+def environment() -> Environment:
     """Build staging with Identity grants for the app presets."""
     # Subscription routes follow Codex's pinned route metadata. Direct API routes
     # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
@@ -977,8 +977,6 @@ def environment(*, code_mode_pool: bool = False) -> Environment:
                 else {}
             ),
             max_live_sessions=32,
-            # Switch only where new cells start. Keep callbacks configured on stdio for outstanding pool cells.
-            code_mode_backend=sampler_config.CODE_MODE_BACKEND_POSTGRES_POOL if code_mode_pool else None,
             # Sampler concurrency is per Session, independent of the supervisor's per-cell pending queue.
             code_mode_pool_calls=sampler_config.CodeModePoolCallLimits(
                 max_in_flight=8, rescan_interval=duration_pb2.Duration(seconds=1)
@@ -1181,7 +1179,7 @@ def environment(*, code_mode_pool: bool = False) -> Environment:
     )
 
 
-ENV = environment(code_mode_pool=True)
+ENV = environment()
 
 
 def _allow_http_body_job_mimir_queries(chart: Chart, env: Environment) -> None:
