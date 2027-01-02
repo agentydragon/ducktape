@@ -2,6 +2,7 @@ exports_files(
     [
         "index.md",
         "platform.md",
+        "platform/rpc_troubleshooting.md",
     ],
     visibility = ["//visibility:public"],
 )
