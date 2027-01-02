@@ -209,10 +209,11 @@ For current behavior, follow the linked design docs. Dates are UTC.
   ([decision and plan](https://github.com/agentydragon/ducktape/pull/30580)).
 - **Changed to:** [#30553](https://github.com/agentydragon/ducktape/pull/30553) stopped the App
   from sending an Environment, working directory, or setup script for Sampler Sessions. For
-  hosted harnesses, [#30581](https://github.com/agentydragon/ducktape/pull/30581) proposes
-  replacing preset scripts with short workspace and checkout instructions. The launch contract,
-  script machinery, and stored setup state are separate removal steps; this log does not mark
-  them as landed.
+  hosted harnesses, [#30581](https://github.com/agentydragon/ducktape/pull/30581) replaced
+  preset `setup_script` and `cwd` with short workspace and checkout instructions (merged
+  January 2 at 20:33 UTC). The DAG node `SESSION_SETUP_SCRIPT_REMOVAL` tracks what's left:
+  App refusal of the old fields, removing the script machinery after a staging-wide setup
+  count, and a separate PR for stored setup data.
 - **Keep:** Workspace preparation and Session startup have different lifecycles. Retiring a
   startup hook doesn't make preparation unnecessary, and an interrupted side effect must not be
   silently retried.
