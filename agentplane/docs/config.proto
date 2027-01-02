@@ -8,8 +8,6 @@ import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/docs/docsconfig";
-
 message Settings {
   agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
   agentplane.net.peertls.PolicyServicePeer policy_service = 2 [(buf.validate.field).required = true];
