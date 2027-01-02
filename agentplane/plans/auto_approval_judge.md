@@ -263,7 +263,9 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    testing of features and stuff". So the reviewer setting is the first field of a lasting, typed per-Session
    settings message on the Dispatcher's Session record: one typed field per feature, never a string map; set by
    the launch preset, changed through one update RPC with a field mask, and streamed in `WatchSessions` so each
-   consumer reads the current value. The Action Service reads it from `WatchSessions` and
+   consumer reads the current value. Each option's proto says whether it can change mid-Session and when a change takes
+   effect; the update RPC refuses the rest. A Session's own agent must never turn off its reviewer, so changing an
+   option needs Rai or a grant naming it. The Action Service reads it from `WatchSessions` and
    keys on the request's `session_provenance`. Only the central Sampler sets provenance today
    ([client](../sampler/internal/actions/client.go)), so the first scope is Sampler Sessions. Hosted-harness CLI
    requests go to Rai as now. Provenance becomes consent-relevant rather than audit-only
