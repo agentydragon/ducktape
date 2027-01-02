@@ -51,11 +51,10 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
 
 - [Sampler Sessions without an Environment attachment](#environment-free-central-sessions): the Identity route
   and per-call targets, then readers, writers and the contract.
-- The [MCP Pod milestone](#mcp-pod-milestone), then moving `claude-ai` off `sandbox/*`. Process tools work over
+- The [MCP Pod milestone](#mcp-pod-milestone), including the `claude-ai` workflow. Process tools work over
   MCP; who owns a process is [deferred](#process_ownership_design--who-owns-a-processservice-process). The milestone
   is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
-  Pod and runs commands in it under automatic approval.** Keep `sandbox/*` working for `claude-ai` until it has
-  moved. The milestone section lists the gaps in order.
+  Pod and runs commands in it under automatic approval.** The milestone section lists the gaps in order.
 - [Agent-facing RPCs](#agent-facing-rpcs) with their [prioritized inventory](agent_rpc_actions.md), and
   [generic gRPC tools](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
 - Wiring decisions: [address HarnessHost and Executor apart from their Environment](#runtime_service_addresses_design--address-harnesshost-and-executor-apart-from-their-environment)
@@ -1738,7 +1737,7 @@ retained relay consumers.
 
 **Scope (2026-12-14).** Leave OS composition, package installation and dependency
 resolution to existing tools. Agentplane needs to make the selected harness available
-to its runner. For example, an Action box should be able to skip the Claude Code download
+to its runner. For example, a build Environment should be able to skip the Claude Code download
 without Agentplane having to manage a catalog of installable software.
 
 **Decision; operator, 2026-10-16 PDT: investigate for k3s test latency.** Decide how a runner obtains
@@ -1818,33 +1817,22 @@ with a placeholder token that the egress proxy swaps for a
 **Exit.** An agent in a new Environment completes a `bbr` build. An Identity without the grant can't read
 the Secret.
 
-### `ACTION_BUILD_BOX_LIFECYCLE` — recover and clean up command boxes
+### `ACTION_BUILD_BOX_LIFECYCLE` — recover interrupted builds in Environments
 
-**Part of the [Environment unification](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
-(operator, 2026-12-28); requested 2026-12-07.** Meet these needs on Environments. Investigate how agents use Action-service command
-boxes for builds and make their lifecycle manageable when commands finish, hang, or the box is
-unschedulable or evicted. Staging had completed and evicted boxes left behind: five exceeded the
-20 GiB `home` emptyDir limit, and two others were pending on scheduler capacity. Command boxes
-are separate from Session Environments and currently live until explicitly disposed; deleting the
-session does not collect them. The operator suspects agents use these boxes for Bazel; verify the
-actual workflow rather than assuming it.
+**Part of the [MCP Pod milestone](#mcp-pod-milestone); operator, 2026-12-28.** Verify recovery
+for an unschedulable or evicted Environment and an interrupted caller. The caller must be able
+to discover the outstanding process and stop it or resume work without replaying a command of
+unknown outcome. Exercise explicit deletion with an old UID: it must neither affect a replacement
+nor revoke its credentials. Verify that deletion of the intended Environment revokes its
+credential and preserves retained Volumes. Leave existing Action Pods to their owners.
 
-Define and implement appropriate cleanup and recovery, including how agents detect failure, stop
-or dispose wedged boxes, and avoid abandoned boxes after interruption. Disposal must revoke the
-box credential and remove the Pod without touching another incarnation; account for useful work
-and ephemeral data before automatic cleanup. Cover normal completion, eviction, pending and stuck
-work, interrupted callers, and credential cleanup. [`ACTION_BOX_IDLE_REAPER`](#action_box_idle_reaper--delete-action-boxes-nobody-uses)
-owns idle deletion and orphaned credentials. Coordinate with `BUILD_BOX_BAZEL`, but do not
-make lifecycle cleanup wait for a new Bazel execution route.
+### `ACTION_BUILD_BOX_STORAGE` — size build Environment storage
 
-### `ACTION_BUILD_BOX_STORAGE` — size storage for build boxes
-
-**Part of the [Environment unification](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
-(operator, 2026-12-28); requested 2026-12-07.** Assess build-box storage needs and whether to raise or
-make configurable the current 20 GiB `home` emptyDir limit. Measure representative build and
-checkout usage, consider node ephemeral-storage capacity and scheduling, and make exhaustion
-visible and recoverable. Choose limits and validate them against the actual agent build workflow;
-coordinate with `ACTION_BUILD_BOX_LIFECYCLE` without treating a larger limit as a cleanup fix.
+**Part of the [MCP Pod milestone](#mcp-pod-milestone); operator, 2026-12-28.** Measure checkout,
+build output and cache usage for the [builder workflow](unified_environment_api.md#enable-the-builder-workflow).
+Distinguish writable Volume capacity from node ephemeral storage. Verify callers can identify
+which limit they hit and recover without losing the checkout. The former command Pod's 20 GiB
+`emptyDir` limit does not size an Environment Volume.
 
 ## 6. Existing access and lifecycle follow-ups
 
@@ -2253,7 +2241,6 @@ deleting rows or columns, including Session identities and History.
 
 ```mermaid
 flowchart TD
-    ENVIRONMENT_BOX_CONVERGENCE[Unify Action boxes and Environments] --> ACTION_BOX_IDLE_REAPER[Unscheduled: delete Action boxes nobody uses]
     HISTORY_SERVICE_RENAME[Unscheduled: rename History to the Journal service]
     APP_SERVER_NAME[Low priority: a better name for the App server]
 ```
@@ -2272,14 +2259,6 @@ config, plus features without an owning service yet (drafts, Session titles, not
 system status, journal stats). `app` matches the Deployment; a rename covers the directory,
 Deployment, image and SVID together. Considered and not taken: `bff`, `web_edge`, `web_gateway`,
 `console` (already the VM console).
-
-### `ACTION_BOX_IDLE_REAPER` — delete Action boxes nobody uses
-
-**Blocked on [shared lifecycle](task_freezer.md#environment_box_convergence--environments-and-action-boxes-as-one-object-type)
-owning workload deletion and credential revocation (operator 2026-12-12).** Until then agents
-dispose of their boxes and the operator clears leftovers (2026-12-26). Test a configured
-interval without `exec`, lost caller Identity and orphaned `WorkloadCredential` after out-of-band
-Pod deletion. [Inventory](../action_service/sandbox/inventory.go) · [Prototype](https://github.com/agentydragon/ducktape/pull/7859)
 
 ## 10. Runner ingress and control split
 
@@ -3303,7 +3282,7 @@ optional provisioning intent, using the managed Pod and local process traces in 
 sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment). Also test the
 split against [shutdown and
 deletion](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away). Share
-the compute resource type and Identity binding across [Action boxes and Session
+the compute resource type and Identity binding across [execution-only Environments and Session
 hosts](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment). Keep
 workspace and harness storage independently manageable. Decide whether Session hosting needs a
 separate lifetime and what depends on it.
@@ -3533,8 +3512,8 @@ Grouped by the node, PR or merge each waits for.
 
 #### `ACTION_BOX_RENAME` — Action boxes stop being called sandboxes
 
-**Held for [`MCP_SANDBOX_RETIRE`](#mcp-pod-milestone).** Keep the `sandbox__*` wire names
-working through migration. After retirement, check templates, labels and deployment settings.
+**Held for [`MCP_SANDBOX_RETIRE`](#mcp-pod-milestone).** After retirement, check templates,
+labels and deployment settings.
 Rename only surviving references that could be confused with Session Environments.
 
 #### `K3S_TEST_GUEST_RETIRE` — delete the k3s test guest

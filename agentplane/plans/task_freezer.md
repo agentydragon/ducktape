@@ -40,32 +40,6 @@ and [service naming design](task_dag.md#platform_service_names_design--stable-si
 This records a later design and consolidation TODO; it selects no new service or transport and does
 not block the current documentation or delegation work.
 
-## Environments and Action boxes
-
-### `ENVIRONMENT_BOX_CONVERGENCE` — Environments and Action boxes as one object type
-
-**Direction, not scheduled (operator, 2026-11-10; refined 2026-12-26).** Both offer "execute
-something here", in divergent ways. The 2026-12-26 direction builds boxes from the Environment
-machinery and runs their commands through the Runtime's Executor
-([boundary review](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)). The shared shape: a workload acting as an Identity, a `WorkloadCredential`, SVID
-egress, exec, a lifetime, and access grants. Today they diverge:
-
-- Identity reference: an Environment by UID (`acting_identity_uid`), a box by name and UID labels.
-- Access: an Environment's acting is implied for its bound Identity and its lifecycle needs grants; a box
-  is reached through its `caller-identity` labels, and its acting Identity always equals its
-  requester.
-- Lifecycle: the Environment Controller versus Action Service records; only Environments suspend and resume.
-- Credential ownership: Environment-controlled versus `NoController`.
-- Harnesses: only Environments run them.
-
-Guideline: new identity and access decisions on either side move toward the shared shape where it
-is cheap. Boxes and Environments converge on the
-[acting-as rules](../docs/adr_environment_rules.md): acting in the workload is
-implied for its bound Identity, so box access keyed on the box's acting Identity is correct;
-lifecycle (create, dispose, rebind) needs an explicit grant. A box's acting Identity is its
-requester today, so this changes no behaviour. Complete this unification before implementing
-[`ACTION_BOX_IDLE_REAPER`](task_dag.md#action_box_idle_reaper--delete-action-boxes-nobody-uses).
-
 ## Workload credentials
 
 Deferred by the operator on 2026-11-09 with the proxy bearer hop removal (#15247)

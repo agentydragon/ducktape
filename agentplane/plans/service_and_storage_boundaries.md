@@ -744,11 +744,10 @@ Dispatcher already rechecks the Session's recorded execution Identity UID before
 queued Session command. A changed binding fails the command with `execution_identity_changed`.
 For standalone commands, Environments can enable [Identity Executor](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
 It checks the live binding on direct and delegated calls, even for existing handles.
-[Dispatcher delivery](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/session_dispatcher/dispatcher/delivery.go#L420) · [Action box tools](../action_service/sandbox/README.md#tool-surface)
+[Dispatcher delivery](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/session_dispatcher/dispatcher/delivery.go#L420)
 
-Today's `sandbox/exec` targets an Action box and uses Action auto-approval policy.
-Before [switching Actions to Executor](unified_environment_api.md#enable-the-builder-workflow),
-decide who holds the execution stream and enforces time and output bounds.
+For the [builder workflow](unified_environment_api.md#enable-the-builder-workflow), decide who
+holds the execution stream and enforces time and output bounds.
 [Environment authority](../docs/adr_environment_rules.md#decisions) · [Launch and delegation policy](task_dag.md#agent_launch_policy_design--environment-launch-and-delegation-policy)
 
 ## Delegation and Action authority

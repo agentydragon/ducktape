@@ -1,11 +1,9 @@
-# ADR: Action Service boxes as plain Pods, pending Environment unification
+# ADR: Action Service boxes as plain Pods
 
-- **Status:** Accepted 2026-10-12. **On its way out:** on 2026-12-26 the operator decided to rebuild
-  Action boxes from the Environment machinery, behind one interface with Environments. This ADR
-  describes the box path that runs until that refactor lands.
-- **Date:** 2026-10-12; status updated 2026-12-26
-- **Scope:** the `sandbox__*` Actions ([`action_service/sandbox/`](../sandbox/README.md)),
-  Environments, and the Pod recipe both stamp from
+- **Status:** Historical. Accepted 2026-10-12; retired by operator decision 2027-01-02.
+  The design below records the original tradeoffs. The Action Service no longer provisions
+  boxes. For command execution see the [Environment API](../../plans/unified_environment_api.md).
+- **Scope:** the former `sandbox__*` Actions and their Pod recipe.
 
 ## Replacement direction
 
@@ -22,14 +20,8 @@ The operator's current thinking on the tool surface: Actions reflecting the Exec
 surface replace the `sandbox__*` tools, beside "a workflow for creating environments" and Actions
 for "disposing and such".
 
-The API, how boxes join the Environment inventory, Executor access outside a Session, suspend and
-resume, and the migration of the `sandbox__*` tools are open
-([boundary review](../../plans/service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)).
-New box features wait for the refactor: the idle reaper
-([`ACTION_BOX_IDLE_REAPER`](../../plans/task_dag.md#action_box_idle_reaper--delete-action-boxes-nobody-uses))
-and the rename
-([`ACTION_BOX_RENAME`](../../plans/task_dag.md#action_box_rename--action-boxes-stop-being-called-sandboxes))
-both depend on it. Until then agents dispose of their own boxes and the operator clears leftovers.
+The operator later chose to remove the Actions without waiting for feature parity.
+Box owners and the operator decide when to retire existing Pods and their credentials.
 
 ## Context
 
