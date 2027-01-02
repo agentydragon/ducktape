@@ -4893,6 +4893,7 @@ data:
           },
           "reasoning_efforts": [
             "",
+            "disabled",
             "high",
             "low",
             "max",
@@ -5583,6 +5584,7 @@ data:
             - high
             - xhigh
             - max
+            - disabled
         - model: openai/oai-responses/gpt-6.2-astra
           display_name: GPT-6.2 Astra
           reasoning_efforts:
