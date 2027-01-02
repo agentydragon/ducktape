@@ -3,6 +3,10 @@ INSERT INTO github_subscription_delivery (subscription_id, delivery_position)
                 VALUES ($1, $2) ON CONFLICT DO NOTHING;
 
 -- name: Deliveries :many
+-- position > github_start_position and ORDER BY position are sound only because receiptLock
+-- (ingest.go) serializes position allocation through commit: identity values are assigned at
+-- INSERT, so without that serialization a later position could commit first and a subscription
+-- starting between the two commits would miss the earlier delivery.
 WITH candidate AS MATERIALIZED (
  SELECT ds.delivery_position AS position FROM github_delivery_subject ds
  WHERE ds.repository_id=sqlc.arg(repo)::bigint AND ds.kind=sqlc.arg(kind)::text AND ds.subject_key=sqlc.arg(subject)::text
