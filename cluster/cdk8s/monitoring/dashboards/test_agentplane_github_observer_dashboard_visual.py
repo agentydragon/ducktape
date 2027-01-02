@@ -10,12 +10,10 @@ import pytest
 import pytest_bazel
 from playwright.async_api import expect
 
+from cluster.cdk8s.monitoring.dashboards.agentplane_metrics import END, START, TIMESTAMPS, Samples
 from devinfra.testing.output_writer import BoundTestOutputs
 from grafana.visual_tests.visual_browser import capture_dashboard, prometheus_dashboard
-from testing.frontend_visual.context import FROZEN_NOW_MS
 
-_END = FROZEN_NOW_MS // 1000
-_START = _END - 3600
 _GITHUB = "agentplane_github_observer"
 _RECONCILIATION = "agentplane_github_observer_subscription_reconciliation"
 _PR_API = "agentplane_github_observer_pr_"
@@ -31,14 +29,14 @@ _PR_API_RESOURCES = (
 
 
 def _samples() -> str:
-    lines: list[str] = []
+    samples = Samples()
     totals: Counter[tuple[str, str]] = Counter()
 
     def sample(metric: str, value: int, labels: str = "", *, gauge: bool = False, job: str = "github-observer") -> None:
         if not gauge:
             totals[metric, labels] += value
             value = totals[metric, labels]
-        lines.append(f'{metric}{{job="agentplane/{job}"{labels}}} {value} {timestamp}')
+        samples.lines.append(f'{metric}{{job="agentplane/{job}"{labels}}} {value} {timestamp}')
 
     def histogram(metric: str, scale: float, labels: str = "") -> None:
         # Move observations from the fast bucket to the slow one as pressure rises.
@@ -51,8 +49,8 @@ def _samples() -> str:
             sample(f"{_PR_API}api_wait_seconds_bucket", count, f'{labels},le="{bound}"')
 
     pending = 0
-    for timestamp in range(_START - 300, _END + 1, 30):
-        i = (timestamp - _START + 300) // 30
+    for i in range(len(TIMESTAMPS)):
+        timestamp = TIMESTAMPS[i]
         pressure = round(
             30 * math.exp(-(((i - 42) / 8) ** 2)) + 48 * math.exp(-(((i - 97) / 12) ** 2)) + 8 * (1 + math.sin(i / 6))
         )
@@ -192,13 +190,13 @@ def _samples() -> str:
             for replica in ("a", "b"):
                 gauges = f'{labels},instance="{replica}"'
                 sample("agentplane_github_observer_mailbox_retry_subscriptions", count * 2, gauges, gauge=True)
-    return "\n".join([*lines, "# EOF", ""])
+    return samples.render()
 
 
 @pytest.mark.asyncio
 async def test_github_observer_dashboard_visual(tmp_path: Path, test_outputs: BoundTestOutputs) -> None:
     async with prometheus_dashboard(
-        tmp_path, test_outputs, title="Agentplane GitHub Observer", samples=_samples(), start=_START, end=_END
+        tmp_path, test_outputs, title="Agentplane GitHub Observer", samples=_samples(), start=START, end=END
     ) as (view, url):
         page = view.page
         await page.goto(url, wait_until="domcontentloaded")

@@ -9,12 +9,10 @@ import pytest
 import pytest_bazel
 from playwright.async_api import expect
 
+from cluster.cdk8s.monitoring.dashboards.agentplane_metrics import END, START, TIMESTAMPS, Samples
 from devinfra.testing.output_writer import BoundTestOutputs
 from grafana.visual_tests.visual_browser import capture_dashboard, prometheus_dashboard
-from testing.frontend_visual.context import FROZEN_NOW_MS
 
-_END = FROZEN_NOW_MS // 1000
-_START = _END - 3600
 _SHARED_PHASES = ("ready_to_result", "result_to_dispatch", "dispatch_to_commit", "commit_to_request")
 _CONTEXT_PHASES = ("conversation_lock", "session_lock", "context_refs", "context_content_fetch", "context_restore")
 _SEND_PHASES = ("begin_and_name", "owner_lock", "session_lock", "encode", "flush", "commit")
@@ -23,10 +21,10 @@ _SEND_PHASES = ("begin_and_name", "owner_lock", "session_lock", "encode", "flush
 def _samples() -> str:
     job = 'job="agentplane/central-sampler"'
     ns = 'namespace="agentplane-staging"'
-    lines: list[str] = []
+    samples = Samples()
 
     def series(metric: str, labels: str, base: float, *, counter: bool = False) -> None:
-        for i, timestamp in enumerate(range(_START - 300, _END + 1, 30)):
+        for i, timestamp in enumerate(TIMESTAMPS):
             wave = math.sin(i / 10)
             value = base * (i + 5 * wave if counter else 1 + wave / 3)
             if metric in {
@@ -41,25 +39,19 @@ def _samples() -> str:
                 "kube_pod_container_status_restarts_total",
             }:
                 value = round(value)
-            lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
+            samples.lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
 
     # The new instance reports pool stats even before its first turn initializes the pending gauge.
     active = "a1234567-1234-1234-1234-123456789abc"
     idle = "b1234567-1234-1234-1234-123456789abc"
-    lines.extend(
-        f'target_info{{{job},instance="{instance}"}} 1 {timestamp}'
-        for instance in (active, idle)
-        for timestamp in range(_START - 300, _END + 1, 30)
-    )
+    for instance in (active, idle):
+        samples.constant("target_info", f'{job},instance="{instance}"', 1)
     series("sampler_pending_provider_events", f'{job},instance="{active}"', 12)
     for instance, used, limit, waits in [(active, 12, 32, 5), (idle, 0, 88, 0)]:
         labels = f'{job},instance="{instance}"'
         series("sampler_database_connections_open", labels, used + 4)
         series("sampler_database_connections_in_use", labels, used)
-        lines.extend(
-            f"sampler_database_connections_limit{{{labels}}} {limit} {timestamp}"
-            for timestamp in range(_START - 300, _END + 1, 30)
-        )
+        samples.constant("sampler_database_connections_limit", labels, limit)
         series("sampler_database_pool_waits_total", labels, waits, counter=True)
         series("sampler_database_pool_wait_seconds_total", labels, waits * 0.01, counter=True)
     for phase, scale in [("begin", 0.01), ("name", 0.005)]:
@@ -205,13 +197,13 @@ def _samples() -> str:
         series(f"{metric}_sum", labels, index, counter=True)
         for bound, count in [(0.1, 10 - index), (1, 10), ("+Inf", 10)]:
             series(f"{metric}_bucket", f'{labels},le="{bound}"', count, counter=True)
-    return "\n".join([*lines, "# EOF", ""])
+    return samples.render()
 
 
 @pytest.mark.asyncio
 async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTestOutputs) -> None:
     async with prometheus_dashboard(
-        tmp_path, test_outputs, title="Agentplane Grafana dashboard", samples=_samples(), start=_START, end=_END
+        tmp_path, test_outputs, title="Agentplane Grafana dashboard", samples=_samples(), start=START, end=END
     ) as (view, url):
         page = view.page
         await page.goto(url, wait_until="domcontentloaded")
