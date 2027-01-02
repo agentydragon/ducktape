@@ -5,8 +5,6 @@ package agentplane.docs;
 import "agentplane/proto/action.proto";
 import "buf/validate/validate.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/docs/api/docspb";
-
 service DocsService {
   rpc GetGuide(GetGuideRequest) returns (GetGuideResponse) {
     option (agentplane.proto.action) = {
