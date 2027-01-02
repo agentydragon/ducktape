@@ -64,7 +64,7 @@ def _read_back(paths: MarketPaths) -> np.ndarray:
         (np.log(index[:, 1:] / index[:, :-1]) - base) / GROWTH_STEP
         for index, base in ((paths.equity_total_return_index, EQUITY_GROWTH), (paths.cpi_level, CPI_GROWTH))
     ]
-    months = np.rint(by_level[0]).astype(np.int64)
+    months: np.ndarray = np.rint(by_level[0]).astype(np.int64)
     for read in by_level:
         np.testing.assert_allclose(read, months, atol=1e-6)
     for read in by_growth:

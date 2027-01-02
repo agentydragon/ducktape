@@ -111,7 +111,10 @@ class ProductMetricArrays:
     @property
     def observed(self) -> Bool[np.ndarray, " snapshot rollout"]:
         """Opening and post-event snapshots through stopping, including the stop book."""
-        return (self.failed_month[None, :] < 0) | (self.month_index[:, None] <= self.failed_month[None, :] + 1)
+        observed: np.ndarray = (self.failed_month[None, :] < 0) | (
+            self.month_index[:, None] <= self.failed_month[None, :] + 1
+        )
+        return observed
 
     @property
     def scheduled_observed(self) -> Bool[np.ndarray, " snapshot rollout"]:

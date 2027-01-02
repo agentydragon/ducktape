@@ -53,7 +53,7 @@ def interpolate_currency_quantiles(
             lower_value = int(lower[*sample_index, percentile_index])
             upper_value = int(upper[*sample_index, percentile_index])
             value = Decimal(lower_value) + Decimal(upper_value - lower_value) * interpolation.fraction
-            result[*sample_index, percentile_index] = np.int64(value.to_integral_value(rounding=ROUND_HALF_UP))
+            result[*sample_index, percentile_index] = int(value.to_integral_value(rounding=ROUND_HALF_UP))
     return result
 
 
