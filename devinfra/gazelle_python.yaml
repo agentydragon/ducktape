@@ -374,7 +374,6 @@ manifest:
     scipy: scipy
     semver: semver
     service_identity: service_identity
-    setuptools: setuptools
     shellingham: shellingham
     shortuuid: shortuuid
     six: six
