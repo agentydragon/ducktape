@@ -19,8 +19,6 @@ var (
 	execDescriptionTemplate string
 	//go:embed wait_description.txt
 	waitDescriptionTemplate string
-	//go:embed image_helper.txt
-	imageHelperDescription string
 )
 
 // Codex rust-v0.162.1 core/src/tools/code_mode/execute_spec.rs CODE_MODE_FREEFORM_GRAMMAR.
@@ -50,20 +48,13 @@ const (
 func templateText(text string) string { return strings.TrimSuffix(text, "\n") }
 
 // ExecToolDescription describes the selected exec input and the nested tools.
-func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding protocol.ExecEncoding, defaultOutputTokens int) (string, error) {
-	inputContract := "- Accepts raw JavaScript source text, not JSON, quoted strings, or markdown code fences.\n" +
-		"- You may optionally start the tool input with a first-line pragma like `// @exec: {\"yield_time_ms\": 10000, \"max_output_tokens\": 1000}`."
+func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding protocol.ExecEncoding) (string, error) {
+	inputContract := "- Send raw JavaScript source without JSON, quotes, or Markdown fences."
 	if encoding == protocol.ExecEncodingJSON {
 		inputContract = "- Start a new cell by passing nonempty JavaScript in `code`.\n" +
-			"- After `Script running with cell ID ...`, pass that ID as `cell_id` to fetch unread output and the cell status. On resume, set `yield_time_ms` (default " + strconv.Itoa(defaultWaitYieldTimeMS) + " ms) or `max_output_tokens` (default {{ default_output_tokens }}) as needed.\n" +
-			"- Pass exactly one of `code` or `cell_id`. Use `terminate: true` with `cell_id` to request a stop."
+			"- If only `exec` is exposed, resume by passing `cell_id` to `exec` instead of `code`."
 	}
-	description := strings.NewReplacer(
-		"{{ default_exec_yield_time_ms }}", strconv.Itoa(defaultExecYieldTimeMS),
-		"{{ image_helper }}", templateText(imageHelperDescription),
-		"{{ input_contract }}", inputContract,
-	).Replace(templateText(execDescriptionTemplate))
-	description = strings.ReplaceAll(description, "{{ default_output_tokens }}", strconv.Itoa(defaultOutputTokens))
+	description := strings.ReplaceAll(templateText(execDescriptionTemplate), "{{ input_contract }}", inputContract)
 	sections := []string{description}
 	// Codex rust-v0.162.1 core/src/tools/spec_plan.rs compare_code_mode_tools without namespaces.
 	sorted := slices.Clone(definitions)

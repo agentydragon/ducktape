@@ -11,7 +11,6 @@ go_library(
     ],
     embedsrcs = [
         "exec_description.txt",
-        "image_helper.txt",
         "wait_description.txt",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract",
@@ -29,7 +28,6 @@ go_test(
     srcs = ["description_test.go"],
     embed = [":toolcontract"],
     deps = [
-        "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/protocol",
     ],
 )

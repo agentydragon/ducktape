@@ -25,7 +25,7 @@
       construct(target, args, newTarget) {
         if (args[1]?.maxByteLength !== undefined) {
           const feature = name === "ArrayBuffer" ? "Resizable ArrayBuffers" : "Growable SharedArrayBuffers";
-          throw new TypeError(feature + " are unsupported in Code Mode");
+          throw new TypeError(feature + " are unsupported in Code Mode. See /code_mode/reference.md.");
         }
         return construct(target, args.length === 0 ? [] : [args[0]], newTarget);
       },
