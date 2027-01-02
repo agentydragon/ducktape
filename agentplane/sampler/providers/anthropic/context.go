@@ -169,14 +169,31 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 	if found != call {
 		return fmt.Errorf("tool invocation provenance changed for %q", call.CallID)
 	}
-	blocks, err := anthropicParts(parts)
-	if err != nil {
-		return err
-	}
 	if err := c.tools.checkResults(); err != nil {
 		return err
 	}
 	_, answeredAt, _ := c.tools.calls.Lookup(call.CallID)
+	if failed && answeredAt == 0 {
+		// Keep is_error so the model gets an explicit failure even when the
+		// output contains no error text. Messages requires text-only content
+		// in that case; the original image stays in the tool evidence.
+		var adapted []protocol.ContentPart
+		for i, part := range parts {
+			if part.Type == "input_image" {
+				if adapted == nil {
+					adapted = slices.Clone(parts)
+				}
+				adapted[i] = protocol.ContentPart{Type: "input_text", Text: "[Image omitted from failed tool result.]"}
+			}
+		}
+		if adapted != nil {
+			parts = adapted
+		}
+	}
+	blocks, err := anthropicParts(parts)
+	if err != nil {
+		return err
+	}
 	if answeredAt != 0 {
 		return c.appendAsyncOutput(call.CallID, blocks, origin)
 	}
