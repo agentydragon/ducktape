@@ -54,6 +54,10 @@ export function SessionIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   return <IconLogs {...props} />;
 }
 
+export function StoragePoolIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return <IconDatabase {...props} />;
+}
+
 export function VolumeIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   return <IconDatabase {...props} />;
 }

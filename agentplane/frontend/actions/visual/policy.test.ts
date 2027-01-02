@@ -33,7 +33,7 @@ presentations("policy", [
     scopedRead: true,
     arguments: { names: [policySetIdentity.name] },
     result: { policySetIdentities: [policySetIdentity] },
-    resultText: policySetIdentity.uid,
+    resultText: policySetIdentity.name,
     compactCardExpands: false,
   }),
   rpcExample(methods.getPolicyBinding, {

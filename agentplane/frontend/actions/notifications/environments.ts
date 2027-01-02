@@ -1,4 +1,5 @@
 import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
+import { referenceText } from "../../references/names";
 import { volumeNoun } from "../../environments/volume_purpose";
 import { formatBytes } from "../../ui/format_bytes";
 import {
@@ -54,7 +55,7 @@ export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotifi
     const volume = `Create a ${formatBytes(capacityBytes)} ${volumeNoun(purpose)}`;
     if (!poolUid) return volume;
     const name = await records.storagePoolName(poolUid);
-    return `${volume} in storage pool ${name ?? poolUid}`;
+    return `${volume} in ${referenceText("storage pool", poolUid, name)}`;
   }),
   rpcNotification(methods.deleteVolume, async ({ uid }, records) => `Delete ${await volumeReference(uid, records)}`),
 ]);
@@ -62,7 +63,7 @@ export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotifi
 // A volume has no name of its own: it goes by what it holds and the Environment it is attached to.
 async function volumeReference(uid: string, records: RecordNames): Promise<string> {
   const volume = await records.volume(uid);
-  if (!volume) return `volume ${uid.slice(0, 8)}`;
+  if (!volume) return referenceText("volume", uid);
   const noun = volumeNoun(volume.purpose);
   return volume.environmentUid
     ? `the ${noun} of ${await environmentReference(volume.environmentUid, records)}`

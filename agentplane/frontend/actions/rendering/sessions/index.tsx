@@ -23,7 +23,7 @@ import {
   listSubscriptionsRead,
   readMailboxRead,
 } from "../../reads/sessions";
-import { EnvironmentLink, IdentityLink, SessionLink } from "../../../references/links";
+import { EnvironmentLink, IdentityLink, SessionLink, ThreadLink } from "../../../references/links";
 import { TextBlock } from "../../../ui/text_block";
 
 function DispatchResult({ dispatch }: { dispatch: Dispatch | undefined }): ReactNode {
@@ -106,6 +106,12 @@ function SubscriptionLine({ subscription }: { subscription: MailboxSubscription 
   return (
     <Text size="sm">
       {source ? `${sourceNames[source]} subscription` : "Subscription"} {subscription.subscriptionId} {state}
+      {subscription.source?.provider.case === "threads" && (
+        <>
+          {" "}
+          for <ThreadLink uid={subscription.source.provider.value.threadId} />
+        </>
+      )}
       {subscription.source?.provider.case === "session" && (
         <>
           {" "}

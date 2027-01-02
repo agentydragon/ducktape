@@ -15,6 +15,7 @@ export interface ActionNotificationParts {
 /** The current records a notification names, looked up as the service worker shows it. Each lookup resolves to
  * `undefined` when the record or its name is unavailable. */
 export interface RecordNames {
+  identityName(uid: string): Promise<string | undefined>;
   environmentName(uid: string): Promise<string | undefined>;
   volume(uid: string): Promise<Volume | undefined>;
   storagePoolName(uid: string): Promise<string | undefined>;

@@ -5,6 +5,7 @@ import { mountExample, presentations, rpcExample } from "./presentation_cases";
 
 const methods = ThreadService.method;
 const threadId = "91000000-0000-4000-8000-000000000001";
+const threadLabel = threadId.slice(0, 8);
 const messageId = "91000000-0000-4000-8000-000000000002";
 const pendingThreadInventory = rpcExample(methods.listThreads, {
   copy: { title: "Find earlier review conversations", description: "Inspect the visible Thread inventory." },
@@ -12,7 +13,13 @@ const pendingThreadInventory = rpcExample(methods.listThreads, {
   arguments: { includeClosed: true, limit: 5 },
   result: { threads: [{ threadId }] },
   compact: ["including closed Threads"],
-  resultText: threadId,
+  resultText: threadLabel,
+  async checkResult(surface) {
+    await expect(surface.getByRole("link", { name: threadLabel, exact: true })).toHaveAttribute(
+      "href",
+      `/threads/${threadId}`
+    );
+  },
   compactCardExpands: false,
 });
 
@@ -24,7 +31,12 @@ presentations("threads", [
       description: "Inspect the retained messages of the selected Thread.",
     },
     scopedRead: true,
-    compact: [threadId],
+    compact: [threadLabel],
+    async checkCompact(sidebar) {
+      const link = sidebar.getByRole("link", { name: threadLabel, exact: true });
+      await expect(link).toHaveAttribute("href", `/threads/${threadId}`);
+      await expect(link.locator("svg")).toBeVisible();
+    },
     arguments: { threadId, limit: 5 },
     result: { messages: [{ messageId, revision: 1n }] },
     resultText: "Returned one message.",
@@ -33,7 +45,7 @@ presentations("threads", [
   rpcExample(methods.readThreadMessage, {
     copy: { title: "Check the review note", description: "Read one message in the review conversation." },
     scopedRead: true,
-    compact: [messageId, threadId],
+    compact: [messageId, threadLabel],
     arguments: { threadId, messageId },
     result: { message: { messageId, revision: 2n } },
     resultText: "Returned revision 2.",

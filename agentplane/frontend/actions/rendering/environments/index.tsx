@@ -27,10 +27,18 @@ import {
   listVolumesRead,
 } from "../../reads/environments";
 import { EnvironmentResultActions } from "../../../environments/environment_menu";
-import { EnvironmentLink, IdentityLink, SessionLink, VolumeLabel } from "../../../references/links";
+import {
+  EnvironmentLink,
+  IdentityLink,
+  ReferenceSelector,
+  SessionLink,
+  StoragePoolLink,
+  VolumeLabel,
+  VolumeLink,
+} from "../../../references/links";
 import { environmentOperatingMode, environmentPhase } from "../../../environments/environment_status";
-import { useStoragePoolInventory } from "../../../environments/storage_pool_inventory";
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
+import { EnvironmentIcon, StoragePoolIcon } from "../../../ui/icons";
 import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
 
@@ -89,7 +97,7 @@ function VolumeEntry({ value }: { value: Volume }): ReactNode {
         {value.deleting && " Being deleted."}
       </Text>
       <Text size="xs" c="dimmed">
-        {value.uid}
+        <VolumeLink uid={value.uid} purpose={value.purpose} />
       </Text>
     </Stack>
   );
@@ -106,7 +114,6 @@ function resourceText({ cpu, memory, ephemeralStorage }: KubernetesResources): s
 }
 
 function NewVolume({ args }: { args: CreateVolumeRequest }): ReactNode {
-  const { poolNames } = useStoragePoolInventory();
   return (
     <Text size="sm">
       A {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
@@ -116,7 +123,7 @@ function NewVolume({ args }: { args: CreateVolumeRequest }): ReactNode {
           for <IdentityLink uid={args.identityUid} />
         </>
       )}{" "}
-      in storage pool {poolNames?.get(args.poolUid) ?? args.poolUid}.
+      in storage pool {args.poolUid ? <StoragePoolLink uid={args.poolUid} /> : "unspecified"}.
       {args.layout !== VolumeLayout.UNSPECIFIED && ` Layout: ${VolumeLayout[args.layout]}.`}
     </Text>
   );
@@ -180,7 +187,7 @@ function StoragePoolEntry({ pool }: { pool: StoragePool }): ReactNode {
   return (
     <Stack gap={2}>
       <Text size="sm" fw={600}>
-        {pool.name}
+        <StoragePoolLink uid={pool.uid} recordedName={pool.name} />
       </Text>
       {backend?.case === "kubernetes" && <Text size="sm">Storage class {backend.value.storageClass}</Text>}
       <Text size="sm">
@@ -225,7 +232,7 @@ export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGro
     }),
     rpcRead(getEnvironmentByNameRead, {
       label: "Find Environment by name",
-      args: ({ args }) => <Text size="sm">{args.name}</Text>,
+      args: ({ args }) => <ReferenceSelector icon={EnvironmentIcon} name={args.name} size="sm" />,
       result: ({ result }) =>
         result.environment ? (
           <Environment value={result.environment} />
@@ -265,7 +272,7 @@ export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGro
     }),
     rpcRead(getStoragePoolRead, {
       label: "Inspect storage pool",
-      args: ({ args }) => <Text size="sm">{args.name}</Text>,
+      args: ({ args }) => <ReferenceSelector icon={StoragePoolIcon} name={args.name} size="sm" />,
       result: ({ result }) =>
         result.pool ? <StoragePoolEntry pool={result.pool} /> : <Text size="sm">No storage pool returned.</Text>,
     }),

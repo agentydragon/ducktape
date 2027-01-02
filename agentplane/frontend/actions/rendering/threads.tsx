@@ -1,6 +1,6 @@
 import { Stack, Text } from "@mantine/core";
 import { ThreadService } from "../../../thread_service/api/threads_pb";
-import { IdentityLink } from "../../references/links";
+import { IdentityLink, ThreadLink } from "../../references/links";
 import { nativeRead } from "../rpc";
 import { rpcPresentationGroup, rpcRead } from "./session_action_presentation";
 
@@ -17,7 +17,7 @@ export const threadsPresentationGroup: ReturnType<typeof rpcPresentationGroup> =
         <Stack gap={4}>
           {result.threads.map((thread) => (
             <Text key={thread.threadId} size="sm">
-              Thread {thread.threadId}
+              <ThreadLink uid={thread.threadId} />
               {thread.agent && (
                 <>
                   {" "}
@@ -39,6 +39,11 @@ export const threadsPresentationGroup: ReturnType<typeof rpcPresentationGroup> =
     ),
     {
       label: "Read Thread messages",
+      args: ({ args }) => (
+        <Text size="sm">
+          Messages of <ThreadLink uid={args.threadId} />.
+        </Text>
+      ),
       result: ({ result }) => (
         <Text size="sm">
           Returned {result.messages.length === 1 ? "one message" : `${result.messages.length} messages`}.
@@ -54,6 +59,11 @@ export const threadsPresentationGroup: ReturnType<typeof rpcPresentationGroup> =
     ),
     {
       label: "Read one Thread message",
+      args: ({ args }) => (
+        <Text size="sm">
+          Message {args.messageId} in <ThreadLink uid={args.threadId} />.
+        </Text>
+      ),
       result: ({ result }) =>
         result.message ? (
           <Text size="sm">Returned revision {result.message.revision.toString()}.</Text>

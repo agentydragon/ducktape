@@ -1,18 +1,18 @@
 import { EgressAdminService } from "../../../egress/api/egress_admin_pb";
 import { EgressRulesService } from "../../../egress/api/egress_rules_pb";
 import { rpcEntry } from "../rpc";
-import { rpcNotification } from "./common";
+import { identityReference, rpcNotification } from "./common";
 import type { ActionNotificationFormatter } from "./types";
 
 export const egressAdminReadsNotification: [string, ReadonlyMap<string, ActionNotificationFormatter>] = rpcEntry(
   EgressAdminService,
   new Map([
     rpcNotification(EgressAdminService.method.getHealth, () => "Read egress health"),
-    rpcNotification(EgressAdminService.method.listDecisions, ({ filter }) => {
+    rpcNotification(EgressAdminService.method.listDecisions, async ({ filter }, records) => {
       const scope = filter?.scope;
       switch (scope?.case) {
         case "identityUid":
-          return `List egress decisions for Identity ${scope.value}`;
+          return `List egress decisions for ${await identityReference(scope.value, records)}`;
         case "subject":
           return `List egress decisions for ServiceAccount ${scope.value.namespace}/${scope.value.name}`;
         case "unauthenticated":

@@ -7,7 +7,14 @@ import { PolicyService, type PolicySet } from "../../../policy/api/policy_servic
 import { bindingSubjectIdentityUid, policySetsByUid } from "../../policy/metadata";
 import { adminServiceLabel, PolicyRulePreview, PolicyRuleRenderer } from "../../policy/rule_renderer";
 import { usePolicyResources } from "../../policy/watch";
-import { IdentityLink } from "../../references/links";
+import {
+  EgressCredentialLink,
+  IdentityLink,
+  PolicyBindingLink,
+  PolicySetLink,
+  ReferenceSelector,
+} from "../../references/links";
+import { IdentityIcon } from "../../ui/icons";
 import { LastSeen } from "../../ui/last_seen";
 import { TimeAgo } from "../../ui/time_ago";
 import type { MethodInput, UnaryMethod } from "../rpc";
@@ -136,7 +143,7 @@ function ReviewedSet({ name, set }: { name: string; set?: PolicySet }) {
     <Paper withBorder p="xs">
       <Stack gap="xs">
         <Text size="sm" fw={600}>
-          {name}
+          <PolicySetLink uid={set?.identity?.uid} name={name} />
         </Text>
         {rules ? (
           <>
@@ -242,11 +249,18 @@ export const policyPresentationGroup: [string, ReadonlyMap<string, ActionPresent
   [
     rpcRead(listPolicySetNamesRead, {
       label: "List PolicySets",
-      result: ({ result }) => <Text size="sm">{result.names.join(", ") || "No PolicySets returned."}</Text>,
+      result: ({ result }) => (
+        <Stack gap={4}>
+          {result.names.map((name) => (
+            <PolicySetLink key={name} name={name} size="sm" />
+          ))}
+          {!result.names.length && <Text size="sm">No PolicySets returned.</Text>}
+        </Stack>
+      ),
     }),
     rpcRead(getPolicySetRead, {
       label: "Read PolicySet",
-      args: ({ args }) => <Text size="sm">{args.name}</Text>,
+      args: ({ args }) => <PolicySetLink name={args.name} size="sm" />,
       result: ({ result }) =>
         result.policySet?.identity ? (
           <ReviewedSet name={result.policySet.identity.name} set={result.policySet} />
@@ -258,29 +272,32 @@ export const policyPresentationGroup: [string, ReadonlyMap<string, ActionPresent
       label: "Find PolicySet UIDs",
       args: ({ args }) => (
         <Text size="sm" lineClamp={2}>
-          {args.names.join(", ")}
+          {args.names.map((name, index) => (
+            <span key={index}>
+              {index > 0 && ", "}
+              <PolicySetLink name={name} />
+            </span>
+          ))}
         </Text>
       ),
       result: ({ result }) => (
         <Stack gap={4}>
           {result.policySetIdentities.map(({ uid, name }, index) => (
-            <Text size="sm" key={index}>
-              {name} · {uid}
-            </Text>
+            <PolicySetLink key={index} uid={uid} name={name} size="sm" />
           ))}
         </Stack>
       ),
     }),
     rpcRead(getPolicyBindingRead, {
       label: "Read PolicyBinding",
-      args: ({ args }) => <Text size="sm">{args.name}</Text>,
+      args: ({ args }) => <PolicyBindingLink name={args.name} size="sm" />,
       result: ({ result }) => {
         const binding = result.binding;
         if (!binding) return <Text size="sm">No PolicyBinding returned.</Text>;
         const uid = bindingSubjectIdentityUid(binding);
         return (
           <Text size="sm">
-            {binding.identity?.name}
+            {binding.identity && <PolicyBindingLink uid={binding.identity.uid} name={binding.identity.name} />}
             {uid && (
               <>
                 {" "}
@@ -302,7 +319,7 @@ export const policyPresentationGroup: [string, ReadonlyMap<string, ActionPresent
         <Stack gap={4}>
           {result.bindings.map((binding) => (
             <Text key={binding.identity?.uid} size="sm">
-              {binding.identity?.name}
+              {binding.identity && <PolicyBindingLink uid={binding.identity.uid} name={binding.identity.name} />}
             </Text>
           ))}
           {result.bindings.length === 0 && <Text size="sm">No PolicyBindings returned.</Text>}
@@ -316,12 +333,28 @@ export const policyPresentationGroup: [string, ReadonlyMap<string, ActionPresent
     }),
     rpcRead(getEgressCredentialRead, {
       label: "Read egress credential definition",
-      args: ({ args }) => <Text size="sm">{args.name}, without its secret value.</Text>,
-      result: ({ result }) => <Text size="sm">{result.record?.identity?.name ?? "No definition returned."}</Text>,
+      args: ({ args }) => (
+        <Text size="sm">
+          <EgressCredentialLink name={args.name} />, without its secret value.
+        </Text>
+      ),
+      result: ({ result }) => {
+        const identity = result.record?.identity;
+        return identity ? (
+          <EgressCredentialLink uid={identity.uid} name={identity.name} size="sm" />
+        ) : (
+          <Text size="sm">No definition returned.</Text>
+        );
+      },
     }),
     rpcRead(getIdentityRead, {
       label: "Read Identity",
-      args: ({ args }) => (args.uid ? <IdentityLink uid={args.uid} size="sm" /> : <Text size="sm">{args.name}</Text>),
+      args: ({ args }) =>
+        args.uid ? (
+          <IdentityLink uid={args.uid} size="sm" />
+        ) : (
+          <ReferenceSelector icon={IdentityIcon} name={args.name} size="sm" />
+        ),
       result: ({ result }) => {
         const identity = result.identity?.identity;
         return identity ? (

@@ -151,6 +151,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
 
 // Without lookups, each record a notification names goes by its ID.
 const unresolvedRecords: RecordNames = {
+  identityName: () => Promise.resolve(undefined),
   environmentName: () => Promise.resolve(undefined),
   volume: () => Promise.resolve(undefined),
   storagePoolName: () => Promise.resolve(undefined),

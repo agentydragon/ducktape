@@ -820,6 +820,7 @@ export function VolumesPage(): JSX.Element {
   const { items, current, status } = useVolumeInventory();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedVolume = searchParams.get("volume");
+  const selectedPool = searchParams.get("pool");
   // Pools have a list but no watch. Re-read their totals when reservations
   // change. A response for an older set of volumes must not replace this one.
   const reservations = useMemo(() => items?.map((v) => [v.poolUid, v.uid] as const) ?? [], [items]);
@@ -908,6 +909,27 @@ export function VolumesPage(): JSX.Element {
           <Text size="sm" role="alert" c="red">
             Could not list storage pools. {displayableError(pools.error)}
           </Text>
+        ) : selectedPool ? (
+          <>
+            <Button
+              size="compact-sm"
+              variant="subtle"
+              onClick={() =>
+                setSearchParams((params) => {
+                  const next = new URLSearchParams(params);
+                  next.delete("pool");
+                  return next;
+                })
+              }
+            >
+              Show all storage pools
+            </Button>
+            {pools.data.some(({ uid }) => uid === selectedPool) ? (
+              <PoolTable pools={pools.data.filter(({ uid }) => uid === selectedPool)} />
+            ) : (
+              <Text size="sm">This storage pool is unavailable.</Text>
+            )}
+          </>
         ) : (
           <PoolTable pools={pools.data} />
         )}

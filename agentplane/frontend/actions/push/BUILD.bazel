@@ -29,6 +29,7 @@ ts_library(
         "//agentplane/frontend/actions:notifications",
         "//agentplane/frontend/environments:storage_pool_pages",
         "//agentplane/frontend/transport:connect",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 

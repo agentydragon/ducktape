@@ -172,6 +172,9 @@ presentations("environments", [
     pendingText: [workspaceVolumePreview],
     checkCompact: async (sidebar) => {
       await expect(sidebar.getByRole("button", { name: /^Deny / })).toBeVisible();
+      const pool = sidebar.getByRole("link", { name: workspacePool.name });
+      await expect(pool).toHaveAttribute("href", `/volumes?pool=${workspacePool.uid}`);
+      await expect(pool.locator("svg")).toBeVisible();
     },
     result: {
       volume: {
