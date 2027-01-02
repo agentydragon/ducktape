@@ -88,11 +88,124 @@
         arguments_json: encode(args),
       });
   }
+
+  const processes = (() => {
+    const limits = new Map();
+    const rpc = async (method, args) => {
+      const call = tools[`processes__${method}`];
+      if (!call) throw new Error(`processes__${method} is unavailable in this cell`);
+      const result = await call({ arguments: args });
+      const data = result.structuredContent;
+      const error = data?.rpc_error ?? data?.error;
+      if (error || result.isError || !data) {
+        throw Object.assign(new Error(`${method}: ${error?.message ?? result.content?.[0]?.text ?? "no RPC result"}`), {
+          rpcResult: result,
+        });
+      }
+      return data;
+    };
+    const executor = (environment_uid) => {
+      if (!limits.has(environment_uid)) {
+        limits.set(
+          environment_uid,
+          rpc("GetExecutor", { environment_uid }).catch((error) => {
+            limits.delete(environment_uid);
+            throw error;
+          })
+        );
+      }
+      return limits.get(environment_uid);
+    };
+
+    // Compare durations in integer nanoseconds so a fractional cap is never rounded up.
+    const nanosPerSecond = 1_000_000_000n;
+    const boundedWait = (cap, remainingMs) => {
+      if (remainingMs <= 0) return "0s";
+      const [, seconds, fraction = ""] = /^(\d+)(?:\.(\d{1,9}))?s$/.exec(cap);
+      const capNs = BigInt(seconds) * nanosPerSecond + BigInt(fraction.padEnd(9, "0"));
+      if (BigInt(remainingMs) * 1_000_000n >= capNs) return cap;
+      return `${Math.floor(remainingMs / 1000)}.${String(remainingMs % 1000).padStart(3, "0")}s`;
+    };
+    const checkDeadline = (deadline) => {
+      if (!Number.isSafeInteger(deadline)) throw new TypeError("deadline must be an integer Unix time in milliseconds");
+    };
+    const target = ({ environment_uid, process_id }) => ({ environment_uid, process_id });
+    const withPage = (handle, page, previous = {}) => {
+      const next_offset = page.next_offset ?? handle.offset;
+      return {
+        handle: { ...target(handle), offset: next_offset },
+        output: {
+          ...page,
+          next_offset,
+          stdout: (previous.stdout ?? "") + (page.stdout ?? ""),
+          stderr: (previous.stderr ?? "") + (page.stderr ?? ""),
+          skipped_bytes: String(BigInt(previous.skipped_bytes ?? "0") + BigInt(page.skipped_bytes ?? "0")),
+        },
+      };
+    };
+    const drained = ({ output }) => output.closed && !output.more;
+    const start = async (command, { environmentUid: environment_uid, cwd, pipeStdin, idleTimeout }, deadline) => {
+      if (typeof cwd !== "string" || !cwd.startsWith("/")) throw new TypeError("cwd must be an absolute path");
+      if (typeof command !== "string" && !Array.isArray(command))
+        throw new TypeError("expected a shell string or argv");
+      const config = await executor(environment_uid);
+      const { process_id, output } = await rpc("StartProcess", {
+        environment_uid,
+        argv: typeof command === "string" ? [config.shell_path, "-c", command] : command,
+        cwd: "file://" + cwd.split("/").map(encodeURIComponent).join("/"),
+        pipe_stdin: pipeStdin,
+        idle_timeout: idleTimeout ?? config.max_idle_timeout,
+        wait: deadline === undefined ? undefined : boundedWait(config.start_wait ?? "0s", deadline - Date.now()),
+      });
+      return withPage({ environment_uid, process_id, offset: "0" }, output);
+    };
+    const read = async (handle, wait) => {
+      const { output } = await rpc("ReadProcess", { ...target(handle), offset: handle.offset, wait });
+      return output;
+    };
+    const collect = async (result, deadline) => {
+      try {
+        while (!drained(result) && Date.now() < deadline) {
+          const config = await executor(result.handle.environment_uid);
+          const remainingMs = deadline - Date.now();
+          if (remainingMs <= 0) break;
+          const page = await read(result.handle, boundedWait(config.max_wait, remainingMs));
+          result = withPage(result.handle, page, result.output);
+        }
+        return result;
+      } catch (error) {
+        throw Object.assign(error, { processResult: result });
+      }
+    };
+
+    return Object.freeze({
+      start: (command, options) => start(command, options),
+      poll: async (handle) => withPage(handle, await read(handle, "0s")),
+      collect: async (handle, { deadline }) => {
+        checkDeadline(deadline);
+        return collect(withPage(handle, {}), deadline);
+      },
+      run: async (command, { deadline, ...options }) => {
+        checkDeadline(deadline);
+        const result = await collect(await start(command, options, deadline), deadline);
+        if (!drained(result)) return result;
+        try {
+          await rpc("ReleaseProcess", target(result.handle));
+        } catch (error) {
+          throw Object.assign(error, { processResult: result });
+        }
+        return { ...result, handle: null };
+      },
+      write: (handle, text, { closeStdin } = {}) =>
+        rpc("WriteProcess", { ...target(handle), text, close_stdin: closeStdin }),
+    });
+  })();
   const timers = new Set();
   const globals = {
     sessionId,
     ALL_TOOLS: catalog,
     tools,
+    processes,
     exit,
     text: (value) => output("text", { data: describe(value) }),
     image: (value, detail) => media("image", "image", value, detail),

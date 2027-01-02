@@ -316,6 +316,184 @@ mod tests {
     }
 
     #[test]
+    fn process_helpers_drain_release_and_resume_at_the_deadline() {
+        use serde_json::{Value, json};
+        use std::sync::mpsc;
+        use tokio::sync::{mpsc as async_mpsc, oneshot};
+        use transport::Callback;
+
+        let (answers, inbound) = mpsc::channel();
+        let (outbound, mut requests) = async_mpsc::unbounded_channel();
+        let (started, handle) = oneshot::channel();
+        let catalog: Vec<_> = [
+            "GetExecutor",
+            "StartProcess",
+            "ReadProcess",
+            "ReleaseProcess",
+            "WriteProcess",
+        ]
+        .map(|method| {
+            json!({
+                "name": format!("processes__{method}"),
+                "tool_name": {"name": method, "namespace": "processes"},
+            })
+        })
+        .into();
+        let worker = std::thread::spawn(move || {
+            super::run(
+                super::Input {
+                    source: r#"
+                        let now = 1000;
+                        Date.now = () => now;
+                        const environmentUid = "fixture-env";
+                        const cwd = "/fixture 100%/#?";
+                        const first = await processes.run("fixture command", {environmentUid, cwd, deadline: 5000});
+                        if (first.handle !== null || first.output.stdout !== "🚀next" || first.output.stderr !== "err" ||
+                            first.output.next_offset !== "9007199254741000" || first.output.skipped_bytes !== "6" ||
+                            first.output.exit_code !== 7 || !first.output.closed || first.output.more) {
+                            throw Error(JSON.stringify(first));
+                        }
+
+                        const rawRead = tools.processes__ReadProcess;
+                        tools.processes__ReadProcess = async (args) => {
+                            const reply = await rawRead(args);
+                            now = 1375;
+                            return reply;
+                        };
+                        const partial = await processes.run(["fixture-program", "arg with spaces"], {
+                            environmentUid, cwd, deadline: 1375, pipeStdin: true, idleTimeout: "3s",
+                        });
+                        tools.processes__ReadProcess = rawRead;
+                        if (partial.handle?.environment_uid !== environmentUid || partial.handle?.offset !== "5" ||
+                            partial.output.stdout !== "hello" || partial.output.closed) throw Error(JSON.stringify(partial));
+                        const saved = JSON.parse(JSON.stringify(partial.handle));
+                        await processes.write(saved, "fixture input\n", {closeStdin: true});
+                        const polled = await processes.poll(saved);
+                        if (polled.output.stderr !== "ack" || polled.handle.offset !== "8") throw Error(JSON.stringify(polled));
+                        const final = await processes.collect(polled.handle, {deadline: 3000});
+                        if (final.handle.offset !== "8" || !final.output.closed || final.output.exit_code !== 0) {
+                            throw Error(JSON.stringify(final));
+                        }
+
+                        const started = await processes.start(["another"], {environmentUid: "other-fixture-env", cwd});
+                        if (started.handle.environment_uid !== "other-fixture-env" || started.handle.offset !== "0") {
+                            throw Error(JSON.stringify(started));
+                        }
+                    "#
+                    .to_owned(),
+                    session_id: "fixture-session".to_owned(),
+                    tools_json: serde_json::to_vec(&catalog).unwrap(),
+                    heap_bytes: 16 * 1024 * 1024,
+                    external_bytes: 4096,
+                    max_pending: 4,
+                },
+                started,
+                outbound,
+                inbound,
+            )
+        });
+        handle.blocking_recv().unwrap();
+
+        let base = json!({"environment_uid":"fixture-env", "process_id":"fixture-first"});
+        let second = json!({"environment_uid":"fixture-env", "process_id":"fixture-second"});
+        let cwd = "file:///fixture%20100%25/%23%3F";
+        let config = json!({"shell_path":"/fixture/shell", "start_wait":"0.125s", "max_wait":"1.5s", "max_idle_timeout":"17s"});
+        let add = |base: &Value, fields: Value| {
+            let mut args = base.as_object().unwrap().clone();
+            args.extend(fields.as_object().unwrap().clone());
+            Value::Object(args)
+        };
+        for (method, args, response) in [
+            (
+                "GetExecutor",
+                json!({"environment_uid":"fixture-env"}),
+                config,
+            ),
+            (
+                "StartProcess",
+                json!({"environment_uid":"fixture-env", "argv":["/fixture/shell", "-c", "fixture command"], "cwd":cwd, "idle_timeout":"17s", "wait":"0.125s"}),
+                json!({"process_id":"fixture-first", "output":{"stdout":"🚀", "next_offset":"9007199254740993", "skipped_bytes":"4", "closed":true, "more":true, "exit_code":7}}),
+            ),
+            (
+                "ReadProcess",
+                add(&base, json!({"offset":"9007199254740993", "wait":"1.5s"})),
+                json!({"output":{"stdout":"next", "stderr":"err", "next_offset":"9007199254741000", "skipped_bytes":"2", "closed":true, "exit_code":7}}),
+            ),
+            ("ReleaseProcess", base.clone(), json!({})),
+            (
+                "StartProcess",
+                json!({"environment_uid":"fixture-env", "argv":["fixture-program", "arg with spaces"], "cwd":cwd, "idle_timeout":"3s", "wait":"0.125s", "pipe_stdin":true}),
+                json!({"process_id":"fixture-second", "output":{}}),
+            ),
+            (
+                "ReadProcess",
+                add(&second, json!({"offset":"0", "wait":"0.375s"})),
+                json!({"output":{"stdout":"hello", "next_offset":"5"}}),
+            ),
+            (
+                "WriteProcess",
+                add(
+                    &second,
+                    json!({"text":"fixture input\n", "close_stdin":true}),
+                ),
+                json!({}),
+            ),
+            (
+                "ReadProcess",
+                add(&second, json!({"offset":"5", "wait":"0s"})),
+                json!({"output":{"stderr":"ack", "next_offset":"8"}}),
+            ),
+            (
+                "ReadProcess",
+                add(&second, json!({"offset":"8", "wait":"1.5s"})),
+                json!({"output":{"next_offset":"8", "closed":true, "exit_code":0}}),
+            ),
+            (
+                "GetExecutor",
+                json!({"environment_uid":"other-fixture-env"}),
+                json!({"max_idle_timeout":"6s"}),
+            ),
+            (
+                "StartProcess",
+                json!({"environment_uid":"other-fixture-env", "argv":["another"], "cwd":cwd, "idle_timeout":"6s"}),
+                json!({"process_id":"fixture-third", "output":{}}),
+            ),
+        ] {
+            let Some(super::FromIsolate::Request {
+                id,
+                request:
+                    super::Request::Callback(Callback::Tool {
+                        namespace,
+                        name,
+                        arguments_json,
+                    }),
+            }) = requests.blocking_recv()
+            else {
+                panic!("missing {method} callback");
+            };
+            assert_eq!(namespace.as_deref(), Some("processes"));
+            assert_eq!(name, method);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&arguments_json).unwrap(),
+                json!({"arguments":args})
+            );
+            answers
+                .send(super::ToIsolate::Result {
+                    id,
+                    answer: Ok(Some(
+                        serde_json::to_vec(&json!({"structuredContent":response})).unwrap(),
+                    )),
+                })
+                .unwrap();
+        }
+        assert!(
+            requests.blocking_recv().is_none(),
+            "unexpected RPC after the final start"
+        );
+        worker.join().unwrap().unwrap();
+    }
+
+    #[test]
     fn media_helpers_throw_before_dispatch_and_normalize_inline_media() {
         use std::sync::mpsc;
         use tokio::sync::{mpsc as async_mpsc, oneshot};
