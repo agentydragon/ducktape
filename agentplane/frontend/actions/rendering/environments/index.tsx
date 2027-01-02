@@ -13,9 +13,17 @@ import {
 } from "../../../../controlplane/environments/api/environment_service_pb";
 import { VolumeLayout, VolumePurpose } from "../../../../proto/volume_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
-import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../../reads/environments";
+import {
+  getEnvironmentByNameRead,
+  getEnvironmentIdentityRecordRead,
+  getEnvironmentRead,
+  getRuntimeDiagnosticsRead,
+  getVolumeRead,
+  listEnvironmentsRead,
+  listVolumesRead,
+} from "../../reads/environments";
 import { EnvironmentResultActions } from "../../../environments/environment_menu";
-import { EnvironmentLink, IdentityLink, VolumeLabel } from "../../../references/links";
+import { EnvironmentLink, IdentityLink, SessionLink, VolumeLabel } from "../../../references/links";
 import { environmentOperatingMode, environmentPhase } from "../../../environments/environment_status";
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
 import { formatBytes } from "../../../ui/format_bytes";
@@ -175,6 +183,46 @@ export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGro
         ) : (
           <Text size="sm">No environment returned.</Text>
         ),
+    }),
+    rpcRead(getEnvironmentByNameRead, {
+      label: "Find Environment by name",
+      args: ({ args }) => <Text size="sm">{args.name}</Text>,
+      result: ({ result }) =>
+        result.environment ? (
+          <Environment value={result.environment} />
+        ) : (
+          <Text size="sm">No Environment returned.</Text>
+        ),
+    }),
+    rpcRead(getEnvironmentIdentityRecordRead, {
+      label: "Read workload Identity",
+      args: ({ args }) => <EnvironmentLink uid={args.environmentUid} size="sm" />,
+      result: ({ result }) =>
+        result.identity ? (
+          <IdentityLink uid={result.identity.uid} recordedName={result.identity.name} size="sm" />
+        ) : (
+          <Text size="sm">No current workload Identity.</Text>
+        ),
+    }),
+    rpcRead(getRuntimeDiagnosticsRead, {
+      label: "Read live Runtime diagnostics",
+      args: ({ args }) => <EnvironmentLink uid={args.environmentUid} size="sm" />,
+      result: ({ result }) => {
+        const status = result.diagnostics?.status;
+        if (!status) return <Text size="sm">No Runtime diagnostics returned.</Text>;
+        const processes = status.processes;
+        return (
+          <Stack gap={4}>
+            <Text size="sm">Runtime boot ID · {status.environmentRuntimeBootId}</Text>
+            <Text size="sm">
+              {processes.length === 1 ? "1 harness process" : `${processes.length} harness processes`}
+            </Text>
+            {[...new Set(processes.flatMap((process) => process.assignedSessionIds))].map((uid) => (
+              <SessionLink key={uid} uid={uid} size="sm" />
+            ))}
+          </Stack>
+        );
+      },
     }),
     rpcRead(listVolumesRead, {
       label: "List volumes",

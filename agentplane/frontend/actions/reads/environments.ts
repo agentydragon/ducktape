@@ -15,6 +15,26 @@ export const getEnvironmentRead: NativeRead<typeof EnvironmentService.method.get
   ({ environmentUid }) => `Environment ${environmentUid}`
 );
 
+export const getEnvironmentByNameRead: NativeRead<typeof EnvironmentService.method.getEnvironmentByName> = nativeRead(
+  EnvironmentService.method.getEnvironmentByName,
+  { name: true, fieldMask: true },
+  ({ name }) => `Environment named ${name}`
+);
+
+export const getEnvironmentIdentityRecordRead: NativeRead<
+  typeof EnvironmentService.method.getEnvironmentIdentityRecord
+> = nativeRead(
+  EnvironmentService.method.getEnvironmentIdentityRecord,
+  { environmentUid: true },
+  ({ environmentUid }) => `Current workload Identity of Environment ${environmentUid}`
+);
+
+export const getRuntimeDiagnosticsRead: NativeRead<typeof EnvironmentService.method.getRuntimeDiagnostics> = nativeRead(
+  EnvironmentService.method.getRuntimeDiagnostics,
+  { environmentUid: true },
+  ({ environmentUid }) => `Live Runtime diagnostics for Environment ${environmentUid}`
+);
+
 export const listVolumesRead: NativeRead<typeof EnvironmentService.method.listVolumes> = nativeRead(
   EnvironmentService.method.listVolumes,
   { afterUid: true },

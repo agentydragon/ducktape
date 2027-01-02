@@ -1,7 +1,15 @@
 import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
 import { volumeNoun } from "../../environments/volume_purpose";
 import { formatBytes } from "../../ui/format_bytes";
-import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../reads/environments";
+import {
+  getEnvironmentByNameRead,
+  getEnvironmentIdentityRecordRead,
+  getEnvironmentRead,
+  getRuntimeDiagnosticsRead,
+  getVolumeRead,
+  listEnvironmentsRead,
+  listVolumesRead,
+} from "../reads/environments";
 import { rpcEntry } from "../rpc";
 import { environmentReference, readDecision, rpcNotification } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision, RecordNames } from "./types";
@@ -15,6 +23,17 @@ export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotifi
   rpcNotification(
     methods.getEnvironment,
     async ({ environmentUid }, records) => `Inspect ${await environmentReference(environmentUid, records)}`
+  ),
+  rpcNotification(methods.getEnvironmentByName, ({ name }) => `Find Environment ${name}`),
+  rpcNotification(
+    methods.getEnvironmentIdentityRecord,
+    async ({ environmentUid }, records) =>
+      `Read the workload Identity of ${await environmentReference(environmentUid, records)}`
+  ),
+  rpcNotification(
+    methods.getRuntimeDiagnostics,
+    async ({ environmentUid }, records) =>
+      `Read live Runtime diagnostics for ${await environmentReference(environmentUid, records)}`
   ),
   rpcNotification(
     methods.resumeEnvironment,
@@ -44,7 +63,15 @@ async function volumeReference(uid: string, records: RecordNames): Promise<strin
     : `the unattached ${formatBytes(volume.capacityBytes)} ${noun}`;
 }
 
-const reads = [listEnvironmentsRead, getEnvironmentRead, listVolumesRead, getVolumeRead];
+const reads = [
+  listEnvironmentsRead,
+  getEnvironmentRead,
+  getEnvironmentByNameRead,
+  getEnvironmentIdentityRecordRead,
+  getRuntimeDiagnosticsRead,
+  listVolumesRead,
+  getVolumeRead,
+];
 
 export function environmentReadDecision(name: string, input: unknown): ActionReadDecision {
   // Resume, the lifecycle calls and unfamiliar operations require full review even without a profile.
