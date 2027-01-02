@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/authentik-jwt-rotation
-    newTag: devel-20261230224516-4e2be0a # {"$imagepolicy": "flux-system:authentik-jwt-rotation:tag"}
+    newTag: devel-20270102024657-f9aaba6 # {"$imagepolicy": "flux-system:authentik-jwt-rotation:tag"}
