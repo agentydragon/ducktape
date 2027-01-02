@@ -254,8 +254,8 @@ conversation. A protobuf `oneof` cannot enforce those rules.
 
 **Superseded for central Sampler Sessions** (operator, 2026-12-31 20:04 UTC): "sessions from sampler can just
 no longer have their attachment to envs in spec and just talk to whatever env has the right identity". Each
-command names an Environment bound to the Session's Identity, and the Identity route checks the binding
-([how a call names its Environment](task_dag.md#sampler_multi_environment_execution--sampler-sessions-use-any-environment-of-their-identity)).
+`processes__*` call names an Environment bound to the Session's Identity, and the Identity route checks the binding
+([ProcessService](../controlplane/environments/api/process_service.proto)).
 Never pick a target by name or an available replacement. Bind operations to the target UID and execution
 incarnation, and surface the outcome of prior calls independently of later failures.
 [Code Mode and recovery](sampling_outside_environments.md#tool-access-and-recovery).
@@ -441,9 +441,8 @@ no cross-service transaction.
   exported snapshot and delayed or missing projections. Managed deletion
   must preserve the applicable seal and export barriers. Surface unexported
   data after forced teardown.
-- Record each command's Environment UID in its executor intent
-  ([Sampler Sessions use any Environment](task_dag.md#sampler_multi_environment_execution--sampler-sessions-use-any-environment-of-their-identity)),
-  so History shows which Environments a Session used. Disclose coverage gaps.
+- History takes the Environments a Session used from its executor intents and the `environment_uid` of its
+  `processes__*` calls. Disclose coverage gaps.
 
 ### Decision: Session and inbox lifetimes after environment deletion
 

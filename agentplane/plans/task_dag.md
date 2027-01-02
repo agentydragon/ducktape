@@ -86,7 +86,6 @@ flowchart TD
     MCP_POD_AUTO --> MCP_POD_MIGRATION[claude-ai works on its own Environments]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
     ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
-    MCP_SANDBOX_RETIRE[In flight: remove sandbox templates, permissions and images]
     CLAUDE_AI_VOLUME_POOL[In flight: claude-ai creates Volumes in its own pool] --> MCP_POD_MIGRATION
 ```
 
@@ -132,15 +131,6 @@ flowchart TD
   pools, bound to its Identity. The pool's capacity bounds its storage.
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
-- **`MCP_SANDBOX_RETIRE` · in flight; the Observer worker, reported by the dispatcher thread 2027-01-02 01:57 UTC.**
-  The `sandbox` group and its executor are gone from staging
-  ([#30227](https://github.com/agentydragon/ducktape/pull/30227), [#30228](https://github.com/agentydragon/ducktape/pull/30228);
-  live 2027-01-02 06:57 UTC), and the last three boxes were deleted at 06:59 UTC. The operator chose removal
-  before the migration, so Haku and `public-coder` lost their self-made command boxes. Left: the templates, the
-  Action Service's Pod and `pods/exec` permissions and the image builds, in
-  [#30229](https://github.com/agentydragon/ducktape/pull/30229) with [#30238](https://github.com/agentydragon/ducktape/pull/30238)
-  merged together; then reserve the unused `EXECUTION_ERROR_KIND_SANDBOX_*` values (14 to 18) in
-  [`action_service.proto`](../action_service/api/action_service.proto).
 
 ### Operator interests, 2026-11-22
 
@@ -212,15 +202,15 @@ are superseded. The chain lives in [section 13](#13-delivery-boundaries-apis-and
 
 ```mermaid
 flowchart LR
-    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Held: per-call command tools, pending the rerun]
-    SAMPLER_PROCESS_RPC_TOOLS[In flight: process tools run commands without an Environment] -. keeps or deletes the per-call tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: readers accept no Environment]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: readers live; one staging process call left]
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending it]
+    SESSION_ENVIRONMENT_SETUP_DESIGN -. Haku preset keeps setup until then .-> CENTRAL_SESSION_ENVIRONMENT_WRITERS
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[In flight: writers stop sending it]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions and inbox through RPCs]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION[In flight: App views show these Sessions]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION[In flight: App lifecycle actions for these Sessions]
     SESSION_HISTORY_PRESENTATION --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. Session state vocabulary .-> NO_ENVIRONMENT_SESSION_STATUS[Decision: report that a Session needs no Environment]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> AUTO_APPROVAL_REVIEWER_PILOT[Proposed: reviewer shadow pilot]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION[Blocked: reviewed lifetimes]
 ```
@@ -935,13 +925,13 @@ flowchart LR
     CLAUDE_CODE_WEB_BRIDGE[Unscheduled: a frontend for Claude Code web sessions]
     SESSION_LAUNCH_FRICTION[Alongside: fewer clicks on reused environments]
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
-    ENVIRONMENT_KUBERNETES_PLACEMENT[In flight: a node selector in an Environment spec]
     SERVICE_CALLER_METHOD_MAP[In flight: one map of callers to RPCs]
     SERVICE_OPERATORS_REMOVAL_DESIGN[Unscheduled: design removal of service operators]
     WAKE_ON_MESSAGE_REVIEW[Decision, unscheduled: reconsider automatic wake on send]
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
     ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
     NAMED_IDENTITY_ACTIONS[In flight: Actions run as the named Identity, then retire the Action Service profile]
+    WAITS_AS_RPCS[Unscheduled: consider serving hand-written waits as RPCs]
     AGENT_THREAD_LIFECYCLE[Unscheduled: agents create, close and leave Threads]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
@@ -1184,8 +1174,8 @@ it runs as, the caller's own by default, and only a person signed in with that I
    Every receiver keeps its `service_delegation` actor, through which approved Actions run.
 
 Step 4 ends the Action Service's own service authority on these receivers, so per-RPC limits on it are moot.
-Agents asking Rai for what they can't do themselves name the operator's Identity. The one hand-written Action,
-`history_wait/wait_for_turn`, keeps both profiles. Operator, 2026-12-31: "I don't like history wait
+Agents asking Rai for what they can't do themselves name the operator's Identity. The hand-written
+`history_wait/wait_for_turn` Action keeps both profiles. Operator, 2026-12-31: "I don't like history wait
 as a thing hence why I don't want to fossilize it into a rpc at least yet".
 
 Without `admin`, receivers still refuse delegated PolicyService writes and `SetEnvironmentIdentity`. Operator,
@@ -1196,7 +1186,19 @@ Without `admin`, receivers still refuse delegated PolicyService writes and `SetE
 `ACTIONS_URI` is a direct caller of no method an Action group exposes, and a named Action succeeds on each
 service after its removal.
 
-#### `AGENT_THREAD_LIFECYCLE` — agents create, close and leave Threads
+#### `WAITS_AS_RPCS` — consider serving hand-written waits as RPCs
+
+**Unscheduled.** Rai, 2027-01-02 12:26 UTC: "i'd leave a todo to consider if we might want to e.g. add the
+wait/blocking behavior into a rpc to just ride on the same mechanism". The mechanism: an RPC annotated as an Action
+becomes a direct tool described by its proto comments, and `agentplane rpc` calls it. These waits are hand-written
+instead: the MCP Edge's `request_action` and `get_action_request` waiting up to a cap; the
+`history_wait/wait_for_turn` and `environment_wait/wait_for_ready` Actions; and the CLI's `actions wait` and
+`environments wait`. Operator, 2026-12-31: "I don't like history wait as a thing hence why I don't want to fossilize
+it into a rpc at least yet".
+
+**Exit:** the operator picks which waits, if any, become RPCs.
+
+### `AGENT_THREAD_LIFECYCLE` — agents create, close and leave Threads
 
 **Unscheduled; operator, 2026-12-30.** `CreateThread`, `SetThreadClosed` and `RevokeParticipant`
 stay operator-only for now. The operator wants to "consider experimenting with giving those
@@ -1218,23 +1220,6 @@ needs its `action` annotation and a membership check in its handler; the Thread 
 Environments page. Confirm the selected Environments together and show which deletions failed.
 Test a mixed result: a denied deletion stays visible, and unselected Environments and replacements
 with the same name are untouched.
-
-### `ENVIRONMENT_KUBERNETES_PLACEMENT` — Kubernetes scheduling details in an Environment spec
-
-**In flight: build go, operator 2027-01-02 09:47 UTC: "Send a PR adding node selector support"; a worker from
-the dispatcher thread builds it.** 09:46 UTC: "Leave a task node to allow those k8s specifics to be given"; 09:39 UTC: "I expect it should be possible to make the rpc accept in Kubernetes specific
-spec details things like node selector". `CreateEnvironment` carries no placement today:
-[`KubernetesPod`](../controlplane/environments/api/environment_service.proto) has only resources, and the
-deployment's [Pod setup](../../cluster/cdk8s/agentplane/environment_pod.py) sets no node selector, affinity or
-tolerations. Add scheduling fields, starting with a node selector, to `KubernetesPod` and then `KubernetesVm`.
-The controller applies them and refuses a key the setup already sets. The Environments settings list the labels
-and values a caller may select, since agents call `CreateEnvironment` too. A node-local workspace Volume already
-pins the Pod to its node, so a conflicting selector is refused. Changing it takes a suspend and resume.
-
-Test an allowed selector on the Pod, a label outside the list, a key the setup sets, and a node-local Volume on
-another node.
-
-**Exit:** on staging, an Environment created with an allowed node selector runs on a matching node.
 
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 
@@ -2064,7 +2049,7 @@ flowchart TD
     ENVIRONMENT_AUTODISKFUL[Decision, unscheduled: auto-diskful storage for Environments]
     ENVIRONMENT_ARCHIVE[Unscheduled: a suspended Environment archived to object storage]
     AGENT_RESUME_NOTICE[Unscheduled: tell agents when their Environment was suspended and resumed]
-    ENVIRONMENT_READINESS_WAIT[Unscheduled: bounded CLI and Action/MCP readiness waits]
+    ENVIRONMENT_READINESS_WAIT[In flight: bounded CLI and Action/MCP readiness waits]
     AGENT_EXECUTOR_LOSS_NOTICE[Unscheduled: tell agents when executor restarts or kills lose their processes]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central Session execution and Environment lifecycle]
     ENVIRONMENT_QUIESCENCE_DESIGN[Decision: Environment stop, Session settlement and unused-Environment deletion]
@@ -2196,9 +2181,14 @@ Test retained, lost and unknown state. Coordinate with `RUNNER_BUSY_TRACKING`.
 
 ### `ENVIRONMENT_READINESS_WAIT` — wait for environment readiness in client adapters
 
-**Unscheduled, clients only.** Consume `WatchEnvironment` in CLI and Action/MCP adapters with
-a caller-selected timeout. Distinguish resume acceptance from readiness and return typed timeout,
-source error or target change. Keep the watch RPC unchanged.
+**In flight; the Helper worker, reported by the dispatcher thread 2027-01-02 13:58 UTC (operator's pick, 12:44 UTC:
+"#2").** [#30495](https://github.com/agentydragon/ducktape/pull/30495) merged `agentplane environments wait` and
+the `environment_wait/wait_for_ready` Action over `WatchEnvironment`. They return ready, not ready, target gone or
+source error, and the watch RPC is unchanged. Left: the staging group
+([#30526](https://github.com/agentydragon/ducktape/pull/30526)), then pointers from the resume and suspend
+descriptions and the guides once the direct tool works live.
+
+**Exit:** a Sampler Session calls the direct tool on staging, and the guides point to it.
 
 ### `AGENT_EXECUTOR_LOSS_NOTICE` — tell agents when executor restarts or kills lose their processes
 
@@ -2224,8 +2214,8 @@ Coordinate lost-state notices with `AGENT_RESUME_NOTICE`.
 
 **Decision, unscheduled.** For [#18311](https://github.com/agentydragon/ducktape/issues/18311),
 compare automatic wake and activity holds, explicit model controls and a combination.
-Map wake, busy and authorization owners. Without a fixed Environment, the question is per call
-(`SAMPLER_MULTI_ENVIRONMENT_EXECUTION`). Cover suspended requests, long jobs, disconnects,
+Map wake, busy and authorization owners. Without a fixed Environment, the question is per
+`processes__*` call, which names its Environment. Cover suspended requests, long jobs, disconnects,
 recovery and eventual idleness. Preserve wake policy, Environment UID and incarnation fences
 and unknown outcomes without replay.
 
@@ -2534,13 +2524,14 @@ flowchart LR
     SESSION_NATIVE_IDENTITY_WORKFLOW[Blocked: native Sessions in a new Environment with an existing Identity]
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
-    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[In flight: Sampler Sessions use any Environment of their Identity]
-    CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
+    CENTRAL_SESSION_ENVIRONMENT_WRITERS[In flight: writers stop sending the Environment]
     CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central execution and Environment lifecycle, section 7]
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction]
     SESSION_IDENTITY_ENFORCEMENT[Blocked: enforce identity in shared Environments]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: services accept a Sampler Session without an Environment]
+    NO_ENVIRONMENT_SESSION_STATUS[Decision: report that a Session needs no Environment]
+    CODE_MODE_SESSION_ID[Unscheduled: Session ID in Code Mode JavaScript]
     SESSION_LIFETIME_IMPLEMENTATION[Blocked: implement reviewed Session and inbox lifetimes]
     CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions and inbox for Sampler Sessions without an Environment]
     DELIVERY_DESTINATION_AUTHORITY_DESIGN[Decision: send authority and internal fencing]
@@ -2550,11 +2541,11 @@ flowchart LR
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
     MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: resolve notices without a live placement]
     ENVIRONMENT_DELETE_OPEN_SESSIONS[Decision, not released: Environment deletion with open Sessions]
-    SESSION_HISTORY_PRESENTATION[In flight: App views show Sessions without an Environment]
+    SESSION_HISTORY_PRESENTATION[In flight: App lifecycle actions for Sessions without an Environment]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
-    CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. if calls wake .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
-    SAMPLER_PROCESS_RPC_TOOLS[In flight: process tools run commands without an Environment] -. keeps or deletes the per-call tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. Session state vocabulary .-> NO_ENVIRONMENT_SESSION_STATUS
+    SESSION_ENVIRONMENT_SETUP_DESIGN -. Haku preset keeps setup until then .-> CENTRAL_SESSION_ENVIRONMENT_WRITERS
     CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
     SESSION_IDENTITY_CONTRACT --> SESSION_IDENTITY_ENFORCEMENT
     SESSION_IDENTITY_CONTRACT --> SESSION_MANAGED_IDENTITY
@@ -2730,63 +2721,13 @@ History. Preserve accepted mail and prevent grant expansion. Align cross-princip
 policy with Identity, attachment and lifetime reviews. Keep History read policy
 on operator hold. Same-principal work can proceed.
 
-### `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` — Sampler Sessions use any Environment of their Identity
+### `CODE_MODE_SESSION_ID` — give Code Mode JavaScript the Session ID
 
-**Held: the routing is merged, and no Session gets these per-call command tools.** [#30303](https://github.com/agentydragon/ducktape/pull/30303), [#30304](https://github.com/agentydragon/ducktape/pull/30304) and
-[#30318](https://github.com/agentydragon/ducktape/pull/30318) route each call by Environment UID; the binding table landed in [#30290](https://github.com/agentydragon/ducktape/pull/30290). Sessions without an
-Environment run commands through the process tools instead (`SAMPLER_PROCESS_RPC_TOOLS`; operator's card,
-2027-01-02 09:24 UTC: "Process tools only"). Sessions with a fixed executor keep their fixed tools until
-`CENTRAL_SESSION_ENVIRONMENT_CONTRACT`. The routing stays until `SAMPLER_PROCESS_RPC_TOOLS` reports: it serves an
-`exec_command` that names `environment_uid` if the operator keeps one, and is deleted otherwise. Each command
-names its Environment. Key the
-Sampler's executor binding by Session and Environment: native execution session, incarnation fence and process
-handles. Record each call's Environment UID in its executor intent, so History shows which Environments a Session
-used. A failure on one Environment leaves the others usable.
+**Unscheduled.** Agents are told to work under `workspace/<Session ID>` in a shared Environment, and Code Mode
+JavaScript has no global for the Session ID. Rai, 2027-01-02 07:17 UTC: "And we can also give agents the session
+ID in code mode JS somewhere".
 
-- **Naming.** Every command tool takes a required `environment_uid`, and process handles keep theirs. Rai,
-  2026-12-31 20:35 UTC: "Environment uid on each command: yes I believe so". There is no Session-level current
-  Environment and no default, and a target is never picked by name.
-- **Discovery.** `ListEnvironments` already returns the caller's own Environments and those it may read. Agents
-  call it directly; the tool description says so.
-- **Working directory.** The Sampler manages none: a command starts in the Environment's workspace root unless it
-  passes `workdir`. The tool description says that other Sessions may share the Environment and asks the agent to
-  work under a directory named by its Session ID, which every command's environment already carries. Rai,
-  2027-01-02 07:15 UTC: "My lean would be towards not managing it and just telling the session something to the
-  effect of "hey you might have other sessions in the same sandbox so prefer to put your stuff into some place
-  under workspace under your session ID"". Code Mode JavaScript gets the
-  Session ID too; today it has no global for it. Rai, 07:17 UTC: "And we can also give agents the session ID in code
-  mode JS somewhere".
-- **Resume notice.** The [incarnation-change notice](../sampler/SPEC.md#harnesshost) names the Environment, with
-  one fence per Session and Environment. Coordinate the wording with `AGENT_RESUME_NOTICE`.
-- **Wake.** A call to a suspended Environment returns `STATE_SUSPENDED` and never wakes it.
-  `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` decides whether a call wakes its target; agents can call
-  `ResumeEnvironment` meanwhile.
-
-Test two Environments of one Identity, a suspended one beside a live one, denial for another Identity's
-Environment, an incarnation change on one, and recovery of handles in both after a Sampler restart.
-
-**Exit:** the operator keeps the per-call tools and a Sampler Session runs them in two Environments on staging,
-or the routing is deleted.
-
-### `SAMPLER_PROCESS_RPC_TOOLS` — use process RPCs as the Sampler's command tools
-
-**In flight: Sessions without an Environment get only the process tools (operator's card, 2027-01-02 09:24 UTC:
-"Process tools only"); the rerun waits for a fresh worker in the new worker Environment (08:58 UTC card: "Fresh
-Environment").** The first run reached every `processes__*` tool from Code Mode, but the old worker Environment's
-Runtime served no ProcessBackendService. Friction read from the code so far: 8 KiB output pages with a
-caller-carried offset, different wait defaults, write then read as two calls, and no PTY. Operator, 08:35 UTC: "I'm thinking that the
-execution tools that sampler sessions could use could end up mostly being just the executor rpcs. Maybe,
-depends on how easy/annoying it would be for agents using that". Sampler Sessions already get the
-`processes__*` direct tools, the same peers as the MCP Edge
-([`test_actions.py`](../../cluster/cdk8s/agentplane/test_actions.py)), and each
-[ProcessService](../controlplane/environments/api/process_service.proto) call names its `environment_uid`.
-The Sampler reader in `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` declares no command tools for a Session without an
-Environment, so trial Sessions use these alone. Compare one real task in a Sampler Session
-using only process tools with the same task using `exec_command`: failed or repeated calls, output handling,
-long-running commands and Code Mode use.
-
-**Exit:** the operator keeps the process tools alone, adds a thin wrapper over ProcessService, or keeps the
-per-call tools of `SAMPLER_MULTI_ENVIRONMENT_EXECUTION`.
+**Exit:** a Code Mode cell reads its own Session ID.
 
 ### `SESSION_ENVIRONMENT_SETUP_DESIGN` — choose where setup belongs
 
@@ -2823,11 +2764,16 @@ Sampler calls get this check from the Environments Identity route.
 
 ### `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` — central Session without an Environment
 
-**In flight. The Dispatcher ([#30325](https://github.com/agentydragon/ducktape/pull/30325), [#30353](https://github.com/agentydragon/ducktape/pull/30353)), History ([#30316](https://github.com/agentydragon/ducktape/pull/30316), [#30350](https://github.com/agentydragon/ducktape/pull/30350)) and card ([#30324](https://github.com/agentydragon/ducktape/pull/30324)) readers
-merged, on the optional field from [#30309](https://github.com/agentydragon/ducktape/pull/30309). The Sampler reader waits for a fresh worker in the new worker
-Environment (dispatcher thread, 2027-01-02 09:25 UTC).** Operator, 08:08 UTC, for this chain: "1234 can proceed via worker orchestration". The
-readers outside the Sampler run beside the routing work, because no writer omits the field before
-`CENTRAL_SESSION_ENVIRONMENT_WRITERS`. Opening a Sampler
+**In flight: every reader is merged and live on staging; one staging process call is left.** The Dispatcher
+([#30325](https://github.com/agentydragon/ducktape/pull/30325), [#30353](https://github.com/agentydragon/ducktape/pull/30353)),
+History ([#30316](https://github.com/agentydragon/ducktape/pull/30316), [#30350](https://github.com/agentydragon/ducktape/pull/30350),
+[#30383](https://github.com/agentydragon/ducktape/pull/30383)), card ([#30324](https://github.com/agentydragon/ducktape/pull/30324)) and
+Sampler ([#30378](https://github.com/agentydragon/ducktape/pull/30378)) readers use the optional field from
+[#30309](https://github.com/agentydragon/ducktape/pull/30309); the Sampler and History images rolled at about 11:13 UTC. The
+system test `session_without_environment_uses_process_tools` covers process calls and History across a Sampler
+restart. On staging, a Session with no Environment chatted, was interrupted, changed effort, used subscriptions
+both ways and read back in History (audit worker, 13:25 UTC). Operator, 08:08 UTC, for this chain: "1234 can
+proceed via worker orchestration". Opening a Sampler
 Session names its Identity, route and
 instructions, and no Environment, setup script or `cwd`. `CentralSamplerV1Placement.executor_environment_uid`
 becomes optional (operator's card pick, 2027-01-02 07:15 UTC): readers accept it missing, writers then stop
@@ -2848,15 +2794,29 @@ Hosted harness Sessions keep their Environment and native placement. Keep logica
 materialization and effects. Preserve stable IDs, frozen prompts, attribution, History order and uncertain
 outcomes. Report a missing target explicitly; never pick a replacement or replay an effect.
 
-**Exit:** on staging, a Sampler Session opened with no Environment chats, runs commands in an Environment it
-names and reads back in History, across a Sampler restart.
+**Exit:** on staging, a Sampler Session with no Environment runs a `processes__*` call in an Environment it names,
+since that depends on the Environment's Runtime serving ProcessBackendService.
+
+An Identity a Sampler Session with no Environment names stays claimed while the Session row exists, even after
+close: the Dispatcher's open-claims query keeps a claim while `environment_deleted_at IS NULL`, always true
+without an Environment. So an Identity the New Session page creates for one Session can't be deleted. Whether a
+closed Session still claims its Identity is `SESSION_AND_INBOX_LIFETIME`'s question.
 
 ### `CENTRAL_SESSION_ENVIRONMENT_WRITERS` — stop sending a Sampler Session's Environment
 
-**Blocked on `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` and `SESSION_HISTORY_PRESENTATION` running on staging;
-build go given.** The App launch form, CLI, presets, MCP Edge and Action callers of `CreateSession`, and gaffer-private
-stop setting `executor_environment_uid`. Check each caller's pinned image first. Sampler presets drop their setup
-script for a short instruction on where to work (`SESSION_ENVIRONMENT_SETUP_DESIGN`).
+**In flight; the App UI and Sampler workers, reported by the dispatcher thread 2027-01-02 13:58 UTC.** Merged:
+the CLI ([#30461](https://github.com/agentydragon/ducktape/pull/30461)); AppService
+([#30472](https://github.com/agentydragon/ducktape/pull/30472)); the staging Threads preset
+([#30493](https://github.com/agentydragon/ducktape/pull/30493)); and the New Session page
+([#30494](https://github.com/agentydragon/ducktape/pull/30494), [#30514](https://github.com/agentydragon/ducktape/pull/30514)),
+which replaced the Environment page's form (operator's card, 12:00 UTC: "Build it, drop inline form"). The page's
+Sampler Environment is optional and None by default. It is required for a preset with a setup script or `cwd`,
+which the App refuses without one. Haku's preset is such a preset until `SESSION_ENVIRONMENT_SETUP_DESIGN`.
+
+- **Left:** the caller list from the Sampler worker: MCP Edge and orchestration presets, Action callers of
+  `CreateSession`, and gaffer-private. Check each caller's pinned image first.
+- **Guides:** [`session_delegation.md`](../action_service/docs/agents/session_delegation.md)'s launch recipe always
+  sends an executor and `cwd`. The audit proposes a chat-only recipe with `central_sampler_v1: {}`, pending the operator.
 
 **Exit:** no new Sampler Session row names an Environment.
 
@@ -2975,6 +2935,8 @@ Review native, central and [managed agents](persistent_agents.md#authority-wake-
   notifications without attachments.
 - **Missing Identity.** Keep [privileged inspection and administration](session_environment_model.md#decision-session-and-inbox-lifetimes-after-environment-deletion)
   distinct from reconciliation. Preserve UID pins across name reuse.
+- **Identity claims without an Environment.** A Sampler Session with no Environment claims its Identity for as
+  long as its row exists, even after close (`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`). Decide whether close releases it.
 - **[Stop and archive](session_lifecycle.md#what-must-stop-settle).** Preserve
   web Stop and Restart (operator, 2026-12-05) and cancellation with a summary
   on reopen (2026-12-12). Decide which retained Sessions block cleanup or
@@ -3013,16 +2975,27 @@ the live-use rule in `LINKED_DELETE_RULES`.
 
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Environment
 
-**In flight: [#30314](https://github.com/agentydragon/ducktape/pull/30314), [#30328](https://github.com/agentydragon/ducktape/pull/30328) and [#30331](https://github.com/agentydragon/ducktape/pull/30331) merged. Lands before `CENTRAL_SESSION_ENVIRONMENT_WRITERS`.** Operator, 08:09 UTC: "App views should also happen so that those
-sessions are visible". A Sampler Session with no Environment appears in the Sessions list, its page sends, and
-it shows the Environments it used, each with its status. Adapt History summaries, Session views, grouping,
-readiness and [filtered listings](../app/TODO.md#session-and-environment-listings).
-Left: History `FindSessions` matches only the announced Environment, so an Environment's Sessions tab misses
-Sessions without an Environment that ran commands there. Make it also match the executor Environments of
-[#30329](https://github.com/agentydragon/ducktape/pull/30329) and, once History projects them, those of
-`processes__*` calls.
-Test visibility and historical reads without a live directory. Retain exact UID
-provenance and access evidence.
+**In flight: only the App lifecycle actions are left.** Operator, 08:09 UTC: "App views should also happen so that
+those sessions are visible". Merged: views ([#30314](https://github.com/agentydragon/ducktape/pull/30314),
+[#30328](https://github.com/agentydragon/ducktape/pull/30328), [#30331](https://github.com/agentydragon/ducktape/pull/30331)),
+`FindSessions` matching executor and `processes__*` Environments ([#30383](https://github.com/agentydragon/ducktape/pull/30383),
+[#30437](https://github.com/agentydragon/ducktape/pull/30437)), and the audit's App fixes for command details,
+browser command release and the Session menu ([#30520](https://github.com/agentydragon/ducktape/pull/30520),
+[#30522](https://github.com/agentydragon/ducktape/pull/30522), [#30523](https://github.com/agentydragon/ducktape/pull/30523)).
+Close, Reopen, Archive and Unarchive failed for these Sessions because the Dispatcher's placement-generation lookup
+compared NULL UIDs with `=`; [#30506](https://github.com/agentydragon/ducktape/pull/30506) fixes it. The audit
+also proposes aligning the browser `FindSessions` fake with `executorEnvironmentUids`, pending the operator.
+
+**Exit:** #30506's image is live, and Close, Reopen, Archive and Unarchive work from the App for a Session with no
+Environment.
+
+### `NO_ENVIRONMENT_SESSION_STATUS` — report that a Session needs no Environment
+
+**Decision, unscheduled.** A Session with no Environment reports `REQUIRED_ENVIRONMENT_AVAILABLE`
+([`session_dispatcher.proto`](../controlplane/session_dispatcher/api/session_dispatcher.proto)), which reads as a
+live executor (audit worker, 2027-01-02 13:25 UTC). Either add a value for "no Environment required", rolled out
+readers first with a named unknown for older writers, or document the field as "no recorded deletion". Keep
+deletion events unchanged. Recommendation: the new value. Question for the operator: which one.
 
 ### Service API transport tracks
 
