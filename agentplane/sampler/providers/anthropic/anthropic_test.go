@@ -313,13 +313,45 @@ func TestAnthropicContextUsesNativeRecordsForToolCallsAndResults(t *testing.T) {
 	if err != nil || len(records) != 1 {
 		t.Fatalf("tool call created a duplicate canonical record: records=%d err=%v", len(records), err)
 	}
-	failed := context.Clone().(*Context)
-	if err := failed.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "failed"}}, true, protocol.RecordOrigin{}); err != nil {
+	var parts []protocol.ContentPart
+	if err := json.Unmarshal([]byte(`[{"type":"input_text","text":"fixture output"},{"type":"input_image","image_url":"data:image/png;base64,AQID"}]`), &parts); err != nil {
 		t.Fatal(err)
 	}
-	projected, err := failed.ProjectRecords(1)
-	if err != nil || len(projected) != 1 || !bytes.Contains(projected[0], []byte(`"is_error":true`)) {
-		t.Fatalf("failed tool result on the wire: %s, err=%v", projected, err)
+	for _, failed := range []bool{false, true} {
+		branch := context.Clone().(*Context)
+		if err := branch.AppendToolResult(calls[0], parts, failed, protocol.RecordOrigin{}); err != nil {
+			t.Fatal(err)
+		}
+		projected, err := branch.ProjectRecords(1)
+		if err != nil || len(projected) != 1 {
+			t.Fatalf("tool result on the wire: %s, err=%v", projected, err)
+		}
+		var message struct {
+			Content []struct {
+				Type    BlockType `json:"type"`
+				IsError bool      `json:"is_error"`
+				Content []struct {
+					Type BlockType `json:"type"`
+					Text string    `json:"text"`
+				} `json:"content"`
+			} `json:"content"`
+		}
+		if err := json.Unmarshal(projected[0], &message); err != nil {
+			t.Fatal(err)
+		}
+		if len(message.Content) != 1 || message.Content[0].Type != BlockToolResult {
+			t.Fatalf("expected one tool result: %s", projected[0])
+		}
+		result := message.Content[0]
+		wantSecond := BlockImage
+		if failed {
+			wantSecond = BlockText
+		}
+		if result.IsError != failed || len(result.Content) != 2 ||
+			result.Content[0].Type != BlockText || result.Content[0].Text != "fixture output" ||
+			result.Content[1].Type != wantSecond {
+			t.Fatalf("unexpected tool result for failed=%t: %s", failed, projected[0])
+		}
 	}
 	if err := context.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "done"}}, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
