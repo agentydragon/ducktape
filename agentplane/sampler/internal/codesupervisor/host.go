@@ -64,7 +64,7 @@ func (h *Host) Store(key string, value json.RawMessage) error {
 
 func (h *Host) Load(ctx context.Context, key string) (json.RawMessage, error) {
 	started := time.Now()
-	value, err := readWithWakeups(ctx, h, "load", func(op context.Context, _ codemetrics.CallTrigger) (json.RawMessage, bool, error) {
+	value, err := readWithWakeups(ctx, h, codemetrics.Load, false, func(op context.Context, _ codemetrics.CallTrigger) (json.RawMessage, bool, error) {
 		value, err := h.store.LoadValue(op, h.cell, key)
 		return value, true, err
 	})
@@ -104,7 +104,7 @@ func (h *Host) Append(events []*codemodepb.CellEvent) ([]int64, error) {
 // WaitCall subscribes before reading. Both a reconnect and the periodic scan
 // cover notifications missed before the subscription or while disconnected.
 func (h *Host) WaitCall(ctx context.Context, seq int64) (*codemodepb.CallResult, error) {
-	return readWithWakeups(ctx, h, "wait_call_result", func(op context.Context, trigger codemetrics.CallTrigger) (*codemodepb.CallResult, bool, error) {
+	return readWithWakeups(ctx, h, codemetrics.WaitCallResult, true, func(op context.Context, trigger codemetrics.CallTrigger) (*codemodepb.CallResult, bool, error) {
 		result, err := h.store.ReadCallResult(op, h.cell, seq)
 		if err == nil && result != nil {
 			codemetrics.CallResultFound(ctx, trigger)
@@ -115,24 +115,41 @@ func (h *Host) WaitCall(ctx context.Context, seq int64) (*codemodepb.CallResult,
 
 // Retry only an idempotent read whose database operation timed out. The host
 // stops this wait when the cell is canceled, times out, or loses its lease.
-func readWithWakeups[T any](ctx context.Context, h *Host, operation string, read func(context.Context, codemetrics.CallTrigger) (T, bool, error)) (T, error) {
+func readWithWakeups[T any](ctx context.Context, h *Host, operation codemetrics.Callback, subscribeBeforeRead bool, read func(context.Context, codemetrics.CallTrigger) (T, bool, error)) (T, error) {
 	var zero T
 	ctx, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	stop := context.AfterFunc(h.ctx, cancelCall)
 	defer stop()
-	wake, gap, end, err := h.wakeup.SubscribeKeyWithRescan(inputChannel, h.cell.InputKey)
-	if err != nil {
-		return zero, err
+	var wake, gap <-chan struct{}
+	var end func()
+	subscribe := func() error {
+		var err error
+		wake, gap, end, err = h.wakeup.SubscribeKeyWithRescan(inputChannel, h.cell.InputKey)
+		return err
 	}
-	defer end()
-	timer := time.NewTicker(h.limits.GetRescanInterval().AsDuration())
-	defer timer.Stop()
+	defer func() {
+		if end != nil {
+			end()
+		}
+	}()
+	if subscribeBeforeRead {
+		if err := subscribe(); err != nil {
+			return zero, err
+		}
+	}
+	var timer *time.Ticker
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	var trigger codemetrics.CallTrigger
 	for {
 		if err := ctx.Err(); err != nil {
 			return zero, err
 		}
+		started := time.Now()
 		op, cancel := context.WithTimeout(ctx, h.limits.GetDbOperationTimeout().AsDuration())
 		result, ready, err := read(op, trigger)
 		timedOut := errors.Is(err, context.DeadlineExceeded) || errors.Is(op.Err(), context.DeadlineExceeded)
@@ -144,12 +161,21 @@ func readWithWakeups[T any](ctx context.Context, h *Host, operation string, read
 			if !timedOut || errors.Is(err, lease.ErrLost) {
 				return zero, err
 			}
-			failure := newCallbackFailure(operation, h.limits.GetDbOperationTimeout().AsDuration(), err)
+			codemetrics.ObserveCallback(ctx, operation, codemetrics.CallbackRetryDeadline, started, 0)
+			failure := newCallbackFailure(string(operation), h.limits.GetDbOperationTimeout().AsDuration(), err)
 			slog.WarnContext(ctx, "Code Mode read timed out; waiting for the next wakeup",
 				"cell_id", h.cell.ID, "operation", operation, "db_operation", failure.dbOperation,
 				"db_operation_budget", failure.budget.String(), "sqlstate", failure.sqlstate, "pg_backend_pid", failure.backendPID)
 		} else if ready {
 			return result, nil
+		}
+		if end == nil {
+			if err := subscribe(); err != nil {
+				return zero, err
+			}
+		}
+		if timer == nil {
+			timer = time.NewTicker(h.limits.GetRescanInterval().AsDuration())
 		}
 		select {
 		case <-wake:
