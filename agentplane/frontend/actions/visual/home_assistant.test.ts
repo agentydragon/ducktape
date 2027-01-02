@@ -785,6 +785,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_state",
+    approval: "compact",
+    compactCardExpands: false,
     async checkReceipt(receipt) {
       await expect(receipt.getByRole("link", { name: "Greenhouse temperature", exact: true })).toBeVisible();
       await expect(receipt.getByText("sensor.greenhouse_temperature", { exact: true })).toHaveCount(0);
@@ -802,6 +804,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_entity",
+    approval: "compact",
+    compactCardExpands: false,
     async checkReceipt(receipt) {
       await expect(receipt.getByRole("link", { name: "Greenhouse fan", exact: true })).toBeVisible();
       await expect(receipt.getByText("fan.greenhouse", { exact: true })).toHaveCount(0);
@@ -816,6 +820,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_device",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { entity_id: "fan.greenhouse" },
     result: {
       success: true,
@@ -831,6 +837,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_search",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { query: "greenhouse", domain_filter: "fan", limit: 12 },
     result: {
       entities: [{ entity_id: "fan.greenhouse", friendly_name: "Greenhouse fan", state: "on" }],
@@ -842,6 +850,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_overview",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { domains: ["sensor"], include_state: true },
     result: {
       domains: {
@@ -862,6 +872,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_list_floors_areas",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: {},
     result: {
       success: true,
@@ -872,6 +884,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_list_services",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { domain: "fan" },
     result: {
       success: true,
