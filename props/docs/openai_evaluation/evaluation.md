@@ -25,17 +25,5 @@ context_window_tokens = 400000
 max_output_tokens = 128000
 ```
 
-## Running Critics
-
-Use [Run and grade one Props critic](../evaluation.md) with `MODEL_NAME=gpt-5-mini`
-and an approved budget (for example, `BUDGET_USD=5`).
-
-## Exporting Results
-
-Use the [shared export procedure](../evaluation_results.md#export) for completed runs.
-
-## Importing Results
-
-Use the [shared import procedure](../evaluation_results.md#import) for matching schemas.
-The [checked-in OpenAI archive](../evaluation_results.md#historical-archives) predates
-the removal of the container log columns.
+For run steps, use [Run and grade one Props critic](../evaluation.md) with
+`MODEL_NAME=gpt-5-mini`.
