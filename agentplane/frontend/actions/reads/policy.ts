@@ -1,7 +1,7 @@
 import { PolicyService } from "../../../policy/api/policy_service_pb";
 import { nativeRead, type NativeRead } from "../rpc";
 
-const methods = PolicyService.method;
+const methods: typeof PolicyService.method = PolicyService.method;
 
 export const listPolicySetNamesRead: NativeRead<typeof methods.listPolicySetNames> = nativeRead(
   methods.listPolicySetNames,
