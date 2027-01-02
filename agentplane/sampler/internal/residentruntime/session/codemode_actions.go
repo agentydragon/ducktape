@@ -86,44 +86,43 @@ func describeProcessHelper(definitions []protocol.CodeToolDefinition, directProc
 			return
 		}
 	}
-	definitions[directProcesses["GetExecutor"]].Description += "\n\n" + processHelperDescription
-}
-
-// hostActionDefinition makes the absence of Agentplane's tool-schema validation visible in ALL_TOOLS.
-func hostActionDefinition(namespace string, action *pb.Action, profiles map[string]*pb.ExecutionProfile) (protocol.CodeToolDefinition, error) {
-	return toolDefinition(namespace, action, profiles, false)
+	contract := definitions[directProcesses["GetExecutor"]].Action
+	if contract.Help != "" {
+		contract.Help += "\n\n"
+	}
+	contract.Help += processHelperDescription
 }
 
 func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb.ExecutionProfile, direct bool) (protocol.CodeToolDefinition, error) {
 	schema := action.GetInputSchema().AsMap()
-	description := action.GetDescription()
 	if direct || len(action.GetAllowedProfileIds()) != 0 {
 		schema = profiledActionSchema(schema, action.GetAllowedProfileIds())
 		if direct {
 			schema["required"] = []string{"arguments"}
-			description += "\nOmit execution_profile_id to call directly as your Session Identity. To request another profile via Actions, specify its ID."
 		} else if action.GetRpcMethod() != "" {
 			schema["required"] = []string{"arguments", "execution_profile_id"}
-			description += "\nDirect RPC unavailable. Submitting this Action requires an explicit execution_profile_id."
-		} else {
-			description += profileDescription(action.GetAllowedProfileIds(), profiles)
 		}
 	}
 	if slices.ContainsFunc(action.GetAllowedProfileIds(), func(id string) bool { return allowsNamedIdentity(profiles[id]) }) {
 		schema["properties"].(map[string]any)["run_as_identity_uid"] = map[string]any{
 			"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-			"description": "UID of the Identity to run as. A person signed in with that Identity's login must approve. Set outside arguments with a caller profile that permits named approval.",
+			"description": "Requires an allowed caller profile that permits named approval.",
 		}
-		description += "\nTo ask an operator to approve and run this Action, select a caller profile that permits named approval and supply run_as_identity_uid."
 	}
-	if action.GetInputSchemaValidation().GetStatus() == pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
-		description += "\n\nWarning: Agentplane does not validate arguments against this tool's input schema."
+	validation := "unspecified"
+	switch action.GetInputSchemaValidation().GetStatus() {
+	case pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED:
+		validation = "enforced"
+	case pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED:
+		validation = "not_enforced"
 	}
 	encodedSchema, err := json.Marshal(schema)
 	if err != nil {
 		return protocol.CodeToolDefinition{}, fmt.Errorf("Action %s/%s input schema: %w", namespace, action.GetName(), err)
 	}
-	return toolcontract.HostActionDefinition(namespace+"__"+action.GetName(), protocol.ToolName{Name: action.GetName(), Namespace: &namespace}, description, encodedSchema)
+	return toolcontract.HostActionDefinition(namespace+"__"+action.GetName(),
+		protocol.ToolName{Name: action.GetName(), Namespace: &namespace}, action.GetDescription(),
+		protocol.CodeActionContract{InputSchema: encodedSchema, Direct: direct, InputSchemaValidation: validation}), nil
 }
 
 func profiledActionSchema(actionSchema map[string]any, allowedProfileIDs []string) map[string]any {
@@ -131,7 +130,6 @@ func profiledActionSchema(actionSchema map[string]any, allowedProfileIDs []strin
 	if len(allowedProfileIDs) != 0 {
 		properties["execution_profile_id"] = map[string]any{
 			"type": "string", "enum": allowedProfileIDs,
-			"description": "Action Service execution profile ID. This is submission metadata, not an Action argument.",
 		}
 	}
 	wrapped := map[string]any{
@@ -151,21 +149,6 @@ func profiledActionSchema(actionSchema map[string]any, allowedProfileIDs []strin
 		}
 	}
 	return wrapped
-}
-
-func profileDescription(allowedProfileIDs []string, profiles map[string]*pb.ExecutionProfile) string {
-	var description strings.Builder
-	description.WriteString("\n\nThis profiled Action takes {arguments, execution_profile_id}. Put the normal Action input inside arguments; choose an allowed profile ID for execution_profile_id. The profile ID is not passed as an Action argument. The Action Service resolves a missing ID when only one profile is allowed and rejects a missing or disallowed choice otherwise. A policy with an execution_profile_id selector matches only that exact ID; a policy without a selector matches only unprofiled submissions.\n\nAllowed execution profiles:")
-	for _, id := range allowedProfileIDs {
-		profile := profiles[id]
-		if profile == nil {
-			fmt.Fprintf(&description, "\n- %s: profile details are unavailable from the current catalog.", id)
-			continue
-		}
-		mode := strings.ToLower(strings.TrimPrefix(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_"))
-		fmt.Fprintf(&description, "\n- %s (%s): %s", profile.GetId(), mode, profile.GetDescription())
-	}
-	return description.String()
 }
 
 func allowsNamedIdentity(profile *pb.ExecutionProfile) bool {

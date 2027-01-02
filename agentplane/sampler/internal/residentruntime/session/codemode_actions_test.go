@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -399,11 +400,9 @@ func TestDirectToolKeepsArgumentsEnvelopeBeforeProfilesArrive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, after, found := strings.Cut(definition.Description, "```json\n")
-		encoded, _, terminated := strings.Cut(after, "\n```")
 		var schema protocol.JSONSchema
-		if !found || !terminated || json.Unmarshal([]byte(encoded), &schema) != nil {
-			t.Fatalf("direct tool description lacks its input schema: %s", definition.Description)
+		if definition.Action == nil || !definition.Action.Direct || json.Unmarshal(definition.Action.InputSchema, &schema) != nil {
+			t.Fatalf("missing direct invocation or schema in selected contract: %+v", definition.Action)
 		}
 		if !slices.Equal(schema.Required, []string{"arguments"}) {
 			t.Fatalf("direct tool does not require the arguments envelope with profiles %v: %v", profiles, schema)
@@ -419,18 +418,31 @@ func TestDirectToolKeepsArgumentsEnvelopeBeforeProfilesArrive(t *testing.T) {
 }
 
 func TestProfiledActionSchemaKeepsRootDefinitionsForReferences(t *testing.T) {
+	target := map[string]any{
+		"type": "object", "required": []any{"uid"}, "additionalProperties": false,
+		"properties": map[string]any{"uid": map[string]any{"type": "string", "pattern": "^[a-z]+$"}},
+	}
 	actionSchema, err := structpb.NewStruct(map[string]any{
 		"type":       "object",
-		"$defs":      map[string]any{"TargetRef": map[string]any{"type": "object", "properties": map[string]any{"uid": map[string]any{"type": "string"}}}},
+		"$defs":      map[string]any{"TargetRef": target},
 		"properties": map[string]any{"target": map[string]any{"$ref": "#/$defs/TargetRef"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapped := profiledActionSchema(actionSchema.AsMap(), []string{"caller", "service"})
+	definition, err := toolDefinition("fixture", &pb.Action{
+		Name: "echo", InputSchema: actionSchema, AllowedProfileIds: []string{"caller", "service"},
+	}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wrapped map[string]any
+	if err := json.Unmarshal(definition.Action.InputSchema, &wrapped); err != nil {
+		t.Fatal(err)
+	}
 	definitions := wrapped["$defs"].(map[string]any)
-	if _, ok := definitions["TargetRef"]; !ok {
-		t.Fatalf("wrapped schema did not hoist Action definitions: %v", wrapped)
+	if !reflect.DeepEqual(definitions["TargetRef"], target) {
+		t.Fatalf("selected schema lost nested constraints: %v", wrapped)
 	}
 	properties := wrapped["properties"].(map[string]any)
 	arguments := properties["arguments"].(map[string]any)
@@ -464,16 +476,16 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 		t.Fatal(err)
 	}
 	definition := oneActionDefinition(t, definitions, "fixture", "echo")
-	for _, text := range []string{
-		"execution_profile_id", "caller (caller_identity)", "service (action_service)", "Use the Session's Identity for the operation.",
-		"Use the Action Service authority for the operation.", "policy without a selector matches only unprofiled submissions",
-	} {
-		if !strings.Contains(definition.Description, text) {
-			t.Errorf("profile-aware tool description missing %q: %s", text, definition.Description)
-		}
+	if definition.Action == nil || definition.Action.Direct {
+		t.Fatalf("selected contract for a profiled non-RPC Action: %+v", definition.Action)
 	}
-	if strings.Contains(definition.Description, "not-allowed") || strings.Contains(definition.Description, "This profile must not appear") {
-		t.Fatalf("tool description exposed a profile outside the Action allowlist: %s", definition.Description)
+	var schema protocol.JSONSchema
+	if err := json.Unmarshal(definition.Action.InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(schema.Properties["execution_profile_id"].Enum, service.allowedProfileIDs) ||
+		!slices.Equal(schema.Required, []string{"arguments", "execution_profile_id"}) {
+		t.Fatalf("selected contract has the wrong profile choices or requirements: %+v", schema)
 	}
 
 	input := json.RawMessage(`{"arguments":{"value":"fixture input"},"execution_profile_id":"service"}`)

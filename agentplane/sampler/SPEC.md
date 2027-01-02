@@ -243,22 +243,14 @@ A cell never waits for either stream. Before the group snapshot arrives, only na
 available. Discovery and invocation withhold an Action while any referenced profile is missing.
 Submission always uses current server-side authorization.
 
-The sampler exposes Action catalog entries as namespaced code-mode
-`tools`. Their descriptions include the complete catalog input schemas in `ALL_TOOLS`. For a profiled
-Action, the sampler offers only IDs in its advertised `allowed_profile_ids`.
-The nested tool takes `{arguments, execution_profile_id}`. The
-Action's original JSON input schema stays under `arguments`, and the selected profile ID is sent as
-submission metadata. For reflected RPC tools, an omitted ID invokes the target directly as the
-Session Identity. If the binding is unavailable, that call fails. Submitting through Actions
-requires explicitly selecting the advertised service profile.
-Unprofiled Actions keep their original raw input shape.
-
-Profile descriptions give the model the profile's ID, mode, and server-provided description. A
-`caller_identity` profile makes the Session's retained Identity incarnation the effective principal;
-an `action_service` profile uses the Action Service's own service identity. Profile mode does not
-determine the approval result: policy evaluation may include an exact `execution_profile_id`, and a
-policy without that selector matches only unprofiled submissions. If no policy approves a request,
-it waits for an operator decision.
+The sampler exposes Action catalog entries as namespaced code-mode `tools`. In `ALL_TOOLS`,
+`name` and `description` identify the tool and its purpose. The selected entry's `action`
+holds its complete `input_schema`, `direct` invocation flag, `input_schema_validation` status,
+and optional `help`. The schema enumerates the Action's allowed execution profile IDs when offered.
+For profiled Actions and reflected RPCs, the schema describes the `arguments` wrapper and the
+applicable submission metadata. Unprofiled non-RPC Actions keep their original raw input shape.
+The [Action lifecycle guide](../action_service/docs/agents/action_lifecycle.md#approval-profiles)
+describes profile selection and how to fetch profile details.
 
 The Go delegate handler submits each invocation under the exact Identity retained with its logical
 Session. Neither JavaScript nor Action arguments supply that effective caller. The sampler
