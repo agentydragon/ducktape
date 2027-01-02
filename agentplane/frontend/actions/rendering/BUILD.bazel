@@ -709,6 +709,7 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//agentplane/frontend/actions:count",
         "//agentplane/frontend/actions:history_reads",
         "//agentplane/frontend/references:links",
         "//agentplane/history_service/api:history_service_pb",

@@ -1,3 +1,4 @@
+import { count } from "../../count";
 import { Stack, Text } from "@mantine/core";
 import { HistoryService } from "../../../../history_service/api/history_service_pb";
 import { TurnStatus } from "../../../../proto/event_pb";
@@ -140,6 +141,6 @@ export const historyPresentationGroup: ReturnType<typeof rpcPresentationGroup> =
         {evidenceTarget(args.entity)} in <SessionLink id={args.sessionId} />.
       </Text>
     ),
-    result: ({ result }) => <Text size="sm">Returned {result.frames.length} frames.</Text>,
+    result: ({ result }) => <Text size="sm">Returned {count(result.frames.length, "frame")}.</Text>,
   }),
 ]);

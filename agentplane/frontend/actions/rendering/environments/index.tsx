@@ -122,7 +122,6 @@ function NewVolume({ args }: { args: CreateVolumeRequest }): ReactNode {
   );
 }
 
-
 function NewEnvironment({ args }: { args: CreateEnvironmentRequest }): ReactNode {
   const backend = args.spec?.backend;
   const nodeSelector = Object.entries(backend?.case === "kubernetesPod" ? backend.value.nodeSelector : {}).sort(

@@ -54,8 +54,25 @@ export const findSessionsRead: NativeRead<typeof methods.findSessions> = nativeR
   ({ environmentUid }) => `Sessions associated with Environment ${environmentUid}`
 );
 
+function historyEntityName(kind: SessionViewEntityKind): string {
+  switch (kind) {
+    case SessionViewEntityKind.VIEW_STATE:
+      return "view state";
+    case SessionViewEntityKind.ITEM:
+      return "item";
+    case SessionViewEntityKind.CONFIRMED_INPUT:
+      return "confirmed input";
+    case SessionViewEntityKind.LIFECYCLE:
+      return "lifecycle event";
+    case SessionViewEntityKind.COMMAND:
+      return "command";
+    default:
+      return "History record";
+  }
+}
+
 export function evidenceTarget(entity: EntityKey | undefined): string {
-  return entity ? `${SessionViewEntityKind[entity.entityKind]} ${entity.entityId}` : "Unspecified History record";
+  return entity ? `${historyEntityName(entity.entityKind)} ${entity.entityId}` : "unspecified History record";
 }
 
 export const readEntityEvidenceRead: NativeRead<typeof methods.readEntityEvidence> = nativeRead(
