@@ -136,7 +136,6 @@ from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import (
     CENTRAL_SAMPLER_DIRECT_ANTHROPIC,
-    CHATGPT_SUB_ROUTES,
     DIRECT_ANTHROPIC_ROUTES,
     STAGING_APP_MODELS,
 )
@@ -172,6 +171,7 @@ from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH_LITE,
     BASALT_QWEN4_ABLITERATED,
     GPT6_3_ASTRA_RESPONSES,
+    GPT6_RESPONSES_ROUTES,
     QWEN4_AUTO_COMPACT_TOKENS,
     Provider,
     Route,
@@ -944,7 +944,7 @@ def environment(*, code_mode_pool: bool = False) -> Environment:
                 # Direct OpenAI routes were individually probed across Lite compaction, but not
                 # against each other. Keep their account-backed histories out of this subscription group.
                 # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
-                "chatgpt-sub-gpt6": [route.id for route in CHATGPT_SUB_ROUTES if route != GPT6_3_ASTRA_RESPONSES],
+                "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES if route != GPT6_3_ASTRA_RESPONSES],
             },
             connections={
                 "llm-ingress": sampler_config.Connection(
