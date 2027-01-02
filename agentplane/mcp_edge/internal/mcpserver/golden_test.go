@@ -30,11 +30,7 @@ var goldenJSON []byte
 
 type goldenVectors struct {
 	Server struct {
-		Name         string `json:"name"`
-		Instructions []struct {
-			MaxWaitSeconds float64 `json:"max_wait_seconds"`
-			Text           string  `json:"text"`
-		} `json:"instructions"`
+		Name string `json:"name"`
 	} `json:"server"`
 	Catalog        json.RawMessage `json:"catalog"`
 	DirectListings []goldenListing `json:"direct_listings"`
@@ -332,12 +328,4 @@ func toolValue(t *testing.T, tool map[string]any) map[string]any {
 		fields["annotations"] = parsed
 	}
 	return fields
-}
-
-func TestInstructionsNameTheConfiguredWaitLimit(t *testing.T) {
-	for _, vector := range jsonassert.Decode[goldenVectors](t, goldenJSON).Server.Instructions {
-		if got := instructions(vector.MaxWaitSeconds); got != vector.Text {
-			t.Errorf("instructions(%v) = %q, want %q", vector.MaxWaitSeconds, got, vector.Text)
-		}
-	}
 }

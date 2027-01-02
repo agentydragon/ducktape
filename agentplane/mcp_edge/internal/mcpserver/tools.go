@@ -22,8 +22,6 @@ import (
 type tools struct {
 	core              pb.ActionServiceClient
 	logger            *slog.Logger
-	docsURL           string
-	docsTimeout       time.Duration
 	maxWaitSeconds    float64
 	directWaitSeconds float64
 }

@@ -46,14 +46,10 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  string docs_url = 5 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.min_len = 1
-  ];
-  google.protobuf.Duration docs_timeout = 17 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).duration.gt = {}
-  ];
+  // CLEANUP(added 2027-01-02): remove the rendered keys once every staging
+  // MCP Edge replica uses the reflected Docs tool, then reserve these fields.
+  string docs_url = 5;
+  google.protobuf.Duration docs_timeout = 17;
   // How long tools/list waits for the Action Service's group list. Past it, the list leaves out direct Action tools.
   google.protobuf.Duration tool_list_timeout = 26 [
     (buf.validate.field).required = true,

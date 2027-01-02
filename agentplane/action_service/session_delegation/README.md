@@ -1,7 +1,7 @@
 # Actions on existing Environments and Sessions
 
 Agent workflow: [Session delegation](../docs/agents/session_delegation.md), available with
-`agentplane guide /actions/session_delegation.md` and MCP `get_guide(path="/actions/session_delegation.md")`.
+`agentplane guide /actions/session_delegation.md` and MCP `docs__GetGuide(path="/actions/session_delegation.md")`.
 
 Each Action group names a `grpc_endpoints` entry. The `grpc` groups offer the annotated methods of one
 service on it; `history_wait` runs a hand-written wait against History.

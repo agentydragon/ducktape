@@ -8,7 +8,7 @@ waits, and exit status. `agentplane --help` is what an
 agent reads first; each command's `--help` says what it wraps and the exit codes that matter.
 For the end-to-end child Session workflow, read the Actions
 [Session delegation guide](../action_service/docs/agents/session_delegation.md) with
-`agentplane guide /actions/session_delegation.md` or MCP `get_guide(path="/actions/session_delegation.md")`.
+`agentplane guide /actions/session_delegation.md` or MCP `docs__GetGuide(path="/actions/session_delegation.md")`.
 
 The CLI overlaps `curl` and the Action Service's MCP tools on purpose. All three reach one backend
 authority (the Environment's bound Identity, authenticated by its workload SVID) and differ in what the caller has to write.
