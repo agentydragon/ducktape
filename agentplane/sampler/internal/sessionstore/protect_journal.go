@@ -1,7 +1,6 @@
 package sessionstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -270,9 +269,7 @@ func (s *Store) recordJournalProtection(ctx context.Context, initial journalProt
 		if err != nil {
 			return err
 		}
-		if !slices.EqualFunc(previous, current, func(a, b repackStorage) bool {
-			return a.first == b.first && a.last == b.last && a.block == b.block && bytes.Equal(a.payload, b.payload)
-		}) {
+		if !slices.EqualFunc(previous, current, repackStorage.equal) {
 			return ErrJournalBatchChanged
 		}
 		return sqlcdb.New(tx).SetJournalVerifiedThrough(ctx, int32(verified), sessionID)
