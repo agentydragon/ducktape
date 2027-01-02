@@ -132,8 +132,8 @@ agentplane rpc sessions GetSubscription '{"sessionId":"SESSION_ID","subscription
 
 If reported, `providerStatus` carries the last successful check and the current source error.
 If it is absent, health is unknown. For inbox delivery failures, call
-`agentplane rpc sessions GetMailboxStatus '{"sessionId":"SESSION_ID"}'` and inspect `latestNotice.state`
-and `latestNotice.reason`. If creation or delivery fails,
+`agentplane rpc sessions GetMailboxStatus '{"sessionId":"SESSION_ID"}'` and inspect `status.latestNotice.state`
+and `status.latestNotice.reason`. If creation or delivery fails,
 use a bounded status check or explain the limitation; do not claim monitoring is active.
 A notice waits until the Environment runs again.
 Automatic wake requires wake on send and cannot override a manual stop.
