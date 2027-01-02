@@ -13,7 +13,9 @@ external work and `text()` for output.
 Filter `ALL_TOOLS` rather than printing the whole catalog, for example
 `text(ALL_TOOLS.filter(({name}) => name.startsWith("processes__")))`. Entries give the callable
 `name`, underlying `tool_name`, and a `description` with argument and result types when available.
-Configured Actions include the full input JSON Schema. Action results are MCP `CallToolResult`s:
+For a selected Action, read `action.input_schema` for the full JSON Schema, `action.direct` for
+whether it can invoke the service directly, and `action.input_schema_validation` for whether the
+Action Service enforces the schema. Any additional help is in `action.help`. Action results are MCP `CallToolResult`s:
 inspect `content`, `structuredContent`, and `isError`. Action execution failures can carry a typed
 `ExecutionError` in `structuredContent.error`; direct RPC errors use `structuredContent.rpc_error`.
 
@@ -33,6 +35,8 @@ Use `new ArrayBuffer(n)` or `new SharedArrayBuffer(n)` for fixed-size buffers. S
 
 `setTimeout(callback, millis = 0)` returns a timer ID; `clearTimeout(id)` cancels it. An unawaited
 timer does not keep the cell alive. To wait for it, await a Promise resolved by the callback.
+The supervisor's `max_timers` setting limits pending timers per cell, separately from callback slots.
+When that limit is reached, cancel a pending timer or let it fire before scheduling another.
 Await the tools and timers you need. Cell completion waits for output, `yield_control()`, and pending
 `store()` and `notify()` calls. It does not order them against other operations in the cell.
 `exit()` stops JavaScript. Required callbacks still finish and can fail the cell.
