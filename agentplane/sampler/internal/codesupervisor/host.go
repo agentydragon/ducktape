@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
@@ -61,11 +62,12 @@ func (h *Host) Store(key string, value json.RawMessage) error {
 	return err
 }
 
-func (h *Host) Load(key string) (json.RawMessage, error) {
-	ctx, cancel := h.dbContext()
-	defer cancel()
+func (h *Host) Load(ctx context.Context, key string) (json.RawMessage, error) {
 	started := time.Now()
-	value, err := h.store.LoadValue(ctx, h.cell, key)
+	value, err := readWithWakeups(ctx, h, "load", func(op context.Context, _ codemetrics.CallTrigger) (json.RawMessage, bool, error) {
+		value, err := h.store.LoadValue(op, h.cell, key)
+		return value, true, err
+	})
 	outcome := valueOutcome(err)
 	if err == nil && value == nil {
 		outcome = codemetrics.CallbackNoSavedValue
@@ -102,27 +104,52 @@ func (h *Host) Append(events []*codemodepb.CellEvent) ([]int64, error) {
 // WaitCall subscribes before reading. Both a reconnect and the periodic scan
 // cover notifications missed before the subscription or while disconnected.
 func (h *Host) WaitCall(ctx context.Context, seq int64) (*codemodepb.CallResult, error) {
+	return readWithWakeups(ctx, h, "wait_call_result", func(op context.Context, trigger codemetrics.CallTrigger) (*codemodepb.CallResult, bool, error) {
+		result, err := h.store.ReadCallResult(op, h.cell, seq)
+		if err == nil && result != nil {
+			codemetrics.CallResultFound(ctx, trigger)
+		}
+		return result, result != nil, err
+	})
+}
+
+// Retry only an idempotent read whose database operation timed out. The host
+// stops this wait when the cell is canceled, times out, or loses its lease.
+func readWithWakeups[T any](ctx context.Context, h *Host, operation string, read func(context.Context, codemetrics.CallTrigger) (T, bool, error)) (T, error) {
+	var zero T
 	ctx, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	stop := context.AfterFunc(h.ctx, cancelCall)
 	defer stop()
 	wake, gap, end, err := h.wakeup.SubscribeKeyWithRescan(inputChannel, h.cell.InputKey)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	defer end()
 	timer := time.NewTicker(h.limits.GetRescanInterval().AsDuration())
 	defer timer.Stop()
 	var trigger codemetrics.CallTrigger
 	for {
-		op, cancel := context.WithTimeout(ctx, h.limits.GetDbOperationTimeout().AsDuration())
-		result, err := h.store.ReadCallResult(op, h.cell, seq)
-		cancel()
-		if err == nil && result != nil {
-			codemetrics.CallResultFound(ctx, trigger)
+		if err := ctx.Err(); err != nil {
+			return zero, err
 		}
-		if result != nil || err != nil {
-			return result, err
+		op, cancel := context.WithTimeout(ctx, h.limits.GetDbOperationTimeout().AsDuration())
+		result, ready, err := read(op, trigger)
+		timedOut := errors.Is(err, context.DeadlineExceeded) || errors.Is(op.Err(), context.DeadlineExceeded)
+		cancel()
+		if ctx.Err() != nil {
+			return zero, ctx.Err()
+		}
+		if err != nil {
+			if !timedOut || errors.Is(err, lease.ErrLost) {
+				return zero, err
+			}
+			failure := newCallbackFailure(operation, h.limits.GetDbOperationTimeout().AsDuration(), err)
+			slog.WarnContext(ctx, "Code Mode read timed out; waiting for the next wakeup",
+				"cell_id", h.cell.ID, "operation", operation, "db_operation", failure.dbOperation,
+				"db_operation_budget", failure.budget.String(), "sqlstate", failure.sqlstate, "pg_backend_pid", failure.backendPID)
+		} else if ready {
+			return result, nil
 		}
 		select {
 		case <-wake:
@@ -132,7 +159,7 @@ func (h *Host) WaitCall(ctx context.Context, seq int64) (*codemodepb.CallResult,
 		case <-timer.C:
 			trigger = codemetrics.CallRescan
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return zero, ctx.Err()
 		}
 	}
 }

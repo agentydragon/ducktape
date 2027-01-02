@@ -2,6 +2,7 @@ package codesupervisor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync/atomic"
 	"testing"
@@ -130,6 +131,79 @@ type waitCallStore struct {
 	cells
 	results chan *codemodepb.CallResult
 	reads   chan struct{}
+}
+
+type readTimeoutStore struct {
+	cells
+	result *codemodepb.CallResult
+	reads  chan struct{}
+	first  bool
+}
+
+func (s *readTimeoutStore) attempt() error {
+	s.reads <- struct{}{}
+	if !s.first {
+		s.first = true
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func (s *readTimeoutStore) LoadValue(context.Context, *codestore.Cell, string) (json.RawMessage, error) {
+	return json.RawMessage(`"saved"`), s.attempt()
+}
+
+func (s *readTimeoutStore) ReadCallResult(context.Context, *codestore.Cell, int64) (*codemodepb.CallResult, error) {
+	return s.result, s.attempt()
+}
+
+func TestTimedOutReadsRetryOnWakeAndStopWithHost(t *testing.T) {
+	for _, mode := range []string{"load", "call result", "stop"} {
+		t.Run(mode, func(t *testing.T) {
+			store := &readTimeoutStore{
+				result: &codemodepb.CallResult{Result: &codemodepb.CallResult_Error{Error: "fixture result"}},
+				reads:  make(chan struct{}, 2),
+			}
+			wakes := fakeWakeups{input: make(chan struct{}, 1), gap: make(chan struct{}, 1)}
+			limits := fixtureLimits()
+			limits.RescanInterval = durationpb.New(time.Hour)
+			host, stop := newHost(t.Context(), store, wakes, fixtureCell(), limits)
+			defer stop()
+			done := make(chan error, 1)
+			go func() {
+				if mode == "call result" {
+					got, err := host.WaitCall(t.Context(), 1)
+					if err == nil && got != store.result {
+						err = errors.New("wrong call result")
+					}
+					done <- err
+				} else {
+					got, err := host.Load(t.Context(), "fixture-key")
+					if err == nil && string(got) != `"saved"` {
+						err = errors.New("wrong saved value")
+					}
+					done <- err
+				}
+			}()
+			receive(t, store.reads)
+			switch mode {
+			case "stop":
+				stop()
+				if err := receive(t, done); !errors.Is(err, context.Canceled) {
+					t.Fatalf("canceled read = %v", err)
+				}
+				return
+			case "load":
+				wakes.gap <- struct{}{}
+			default:
+				wakes.input <- struct{}{}
+			}
+			if err := receive(t, done); err != nil {
+				t.Fatal(err)
+			}
+			receive(t, store.reads)
+		})
+	}
 }
 
 func (s waitCallStore) ReadCallResult(ctx context.Context, _ *codestore.Cell, _ int64) (*codemodepb.CallResult, error) {
