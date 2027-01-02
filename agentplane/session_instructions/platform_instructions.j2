@@ -43,16 +43,14 @@ Use `agentplane guide PATH` or omit PATH for the index.
 
 - Services and permissions: `/platform.md`
 - Proxy credentials and refusals: `/egress/credentials.md`
-- List Action names: `agentplane actions list GROUP | jq -c '{group,name,title}'`. Read one schema: `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`.
+- Find Actions: `agentplane actions list GROUP | jq -c '{group,name,title}'`. Schema: `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`.
 - Submit and track an Action: `/actions/action_lifecycle.md`. Recover a lost reply: `/actions/recovery.md`
 - When you start or take over a worker, run `agentplane notifications subscribe session WORKER_SESSION_ID --event SESSION_EVENT_NAME_TURN_ENDED --event SESSION_EVENT_NAME_CLOSED --event SESSION_EVENT_NAME_FAILED`.
   Verify the result separately.
-- For worker follow-ups, use `agentplane notifications send SESSION_ID --body '…'` when authorized.
-  No Action approval needed: `/notifications/messages.md`.
-- Delegate or recover your Session's tool calls after compaction: `/actions/session_delegation.md`
+- Follow up with `agentplane notifications send SESSION_ID --body '…'` when authorized (no Action approval): `/notifications/messages.md`.
+- Delegate or recover tool calls after compaction: `/actions/session_delegation.md`
 - Check Kubernetes access: `/actions/kubernetes.md`. Request a temporary grant: `/actions/grants.md`
-- List watches with `agentplane notifications subscriptions`; run `agentplane notifications cancel ID` when done with a watch you created.
-  Guides: `/notifications/subscriptions.md`, `/notifications/github.md`.
+- List watches: `agentplane notifications subscriptions`. Cancel your unused watches: `agentplane notifications cancel ID`. See `/notifications/subscriptions.md`, `/notifications/github.md`.
 - Handle a notice: `/notifications/inbox_handling.md`.
 
 Before protected calls, check `agentplane egress rules` and applicable Action policy. Use authorized

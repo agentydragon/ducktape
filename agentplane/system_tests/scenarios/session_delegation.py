@@ -187,7 +187,7 @@ async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
             output = one(o for o in request.tool_outputs if o.call_id == call.call_id)
             return one(line for block in output.blocks for line in block.splitlines() if line.startswith("{"))
 
-        subscription = json_format.Parse(await command(subscribe), session_dispatcher_pb2.MailboxSubscription)
+        subscription = json_format.Parse(await command(subscribe), session_dispatcher_pb2.MailboxSubscription())
         async for attempt in exception_attempts(timeout=30, interval=1):
             with attempt:
                 raw = await command(
