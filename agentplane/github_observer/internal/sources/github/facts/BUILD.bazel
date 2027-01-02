@@ -11,4 +11,5 @@ go_test(
     name = "facts_test",
     srcs = ["project_test.go"],
     embed = [":facts"],
+    deps = ["//agentplane/testing/jsonassert"],
 )

@@ -438,7 +438,7 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 			return githubstate.Ingest{}, ErrMissingRepository
 		}
 	}
-	fact, err := facts.Project(event, raw)
+	fact, err := facts.ProjectObject(event, body)
 	if err != nil {
 		return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
 	}
