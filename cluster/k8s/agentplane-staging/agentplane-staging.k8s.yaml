@@ -7475,9 +7475,11 @@ data:
     Pass `until: "WATCH_UNTIL_DECISION"` to stop after the decision or
     `until: "WATCH_UNTIL_TERMINAL"` to follow execution
     (the default). `wait_seconds: 0` reads once; a positive value waits up to the tool's advertised cap.
-    A timeout returns the latest receipt. Check `action_request.state` and
-    `action_request.execution.result`. For Actions that run MCP tools, the wait also relays native
-    content blocks and error flag when available.
+    A timeout returns the latest receipt. Read `action_request` in the last JSON text block and check
+    its `state` before starting dependent work. Without native result blocks, the same JSON is also in
+    `structuredContent`. When native blocks come first, the backend error flag is preserved and
+    `action_request` omits `execution.result`. Use `actions__GetActionRequest` to read the full stored
+    receipt by ID.
 
     `decision_pending` means waiting for an operator. An allow decision is not execution success.
     Read the current decision, execution, and result, page through events, or list matching requests:
@@ -7707,7 +7709,7 @@ data:
     ## Lost submission response
 
     In MCP, call `wait_for_action` with `{"idempotency_key":"ORIGINAL_KEY","wait_seconds":0}`
-    or use `request_id` if you know it. Inspect `action_request` in the reply.
+    or use `request_id` if you know it. Inspect `action_request` in the last text block.
 
     In Code Mode, call `tools.actions__QueryActionRequests({arguments: {idempotency_key: key}})`
     with the original key or `tools.actions__GetActionRequest({arguments: {request_id: id}})` by ID.
@@ -8229,11 +8231,10 @@ data:
 
     Direct MCP tools normally return the Action's structured result after their bounded wait. If the
     structured response instead contains an Action `request_id` and `state`, that is a lifecycle receipt,
-    not the Session result. Call `wait_for_action` for the same request and read
-    `action_request.execution.result` once it succeeds. CLI workflows likewise need their Action result
-    read after the receipt. For Action lifecycle
-    details, read `/actions/action_lifecycle.md`; for lost responses and unknown outcomes, read
-    `/actions/recovery.md`.
+    not the Session result. Call `wait_for_action` for the same request and check `action_request.state`
+    in the last text block. Read native result blocks if present; otherwise read
+    `action_request.execution.result`. See `/actions/action_lifecycle.md` for the receipt contract and
+    `/actions/recovery.md` for lost responses.
   code_mode-reference.md: |
     # Code Mode reference
 
