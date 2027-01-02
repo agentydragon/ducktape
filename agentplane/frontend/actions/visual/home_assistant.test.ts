@@ -186,6 +186,7 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_get_automation",
+    approval: "compact",
     arguments: { identifier: "automation.study_lighting" },
     result: {
       success: true,
@@ -241,6 +242,7 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_get_scene",
+    approval: "compact",
     arguments: { scene_id: "scene.reading" },
     result: {
       success: true,
@@ -269,6 +271,7 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_get_script",
+    approval: "compact",
     arguments: { script_id: "script.read_a_book" },
     result: {
       success: true,
@@ -347,6 +350,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_list_dashboard_resources",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { limit: 10 },
     result: {
       success: true,
@@ -375,6 +380,7 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_get_category",
+    approval: "compact",
     arguments: { scope: "automation" },
     result: {
       success: true,
@@ -405,6 +411,7 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_get_label",
+    approval: "compact",
     arguments: { label_id: "maintenance" },
     result: {
       success: true,
@@ -429,6 +436,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_list_groups",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { limit: 5 },
     result: { success: true, groups: [{ entity_id: "group.study_lights", name: "Study lights", state: "off" }] },
     resultText: "Study lights",
@@ -463,6 +472,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_config_list_helpers",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { helper_type: "input_boolean", limit: 5 },
     result: {
       success: true,
