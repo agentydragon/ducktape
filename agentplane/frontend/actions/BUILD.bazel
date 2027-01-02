@@ -86,6 +86,16 @@ ts_library(
 )
 
 ts_library(
+    name = "policy_reads",
+    srcs = ["reads/policy.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":rpc",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+ts_library(
     name = "session_reads",
     srcs = ["reads/sessions.ts"],
     tsconfig = TSCONFIG,
@@ -525,6 +535,7 @@ ts_library(
         ":integration_preview_schemas",
         ":kubernetes_action_schemas",
         ":policy_expiry",
+        ":policy_reads",
         ":presentation",
         ":rpc",
         ":session_reads",
