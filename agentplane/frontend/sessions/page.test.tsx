@@ -1478,7 +1478,7 @@ it("submits input to an unplaced Sampler Session before the Environment watch ca
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "Continue without an Environment" } }]);
 });
 
-it("shows each recorded executor Environment by UID, even without a live inventory row", async () => {
+it("shows recorded executor Environments by UID in the Session menu dialog", async () => {
   const oldestUid = "21000000-0000-4000-8000-000000000002";
   const suspended = suspendedEnvironment("suspended-executor", "21000000-0000-4000-8000-000000000003");
   environments = [inventoryEnvironment(), suspended];
@@ -1492,9 +1492,13 @@ it("shows each recorded executor Environment by UID, even without a live invento
   };
   const container = await renderAfterSessionsSnapshot();
 
-  const targets = [...container.querySelectorAll("li")].filter((row) =>
-    /composer-test|21000000|suspended-executor/.test(row.textContent ?? "")
-  );
+  expect(container.textContent).not.toContain("suspended-executor");
+  await act(async () => button(container, "More").click());
+  const item = menuItem([...document.querySelectorAll('[role="menuitem"]')], "Executor Environments");
+  expect(item).toBeDefined();
+  await act(async () => (item as HTMLElement).click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const targets = [...dialog.querySelectorAll("li")];
   expect(targets.map((row) => row.textContent)).toEqual([
     "composer-testReady",
     "21000000Not in inventory",
