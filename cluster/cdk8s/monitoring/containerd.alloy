@@ -1,0 +1,24 @@
+// containerd's own metrics. Every Talos node's machine config serves them on host loopback
+// (cluster/terraform/main/containerd-metrics.tf).
+prometheus.scrape "containerd" {
+  targets = [{
+    "__address__" = "127.0.0.1:11234",
+    "instance"    = sys.env("NODE_NAME"),
+    "node"        = sys.env("NODE_NAME"),
+  }]
+  job_name        = "containerd"
+  metrics_path    = "/v1/metrics"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.containerd.receiver]
+}
+
+// The endpoint serves about 2,000 series, mostly per-method gRPC counters that the kubelet's
+// runtime metrics already cover. Keep metadata garbage collection.
+prometheus.relabel "containerd" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|containerd_gc_.*"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.mimir.receiver]
+}

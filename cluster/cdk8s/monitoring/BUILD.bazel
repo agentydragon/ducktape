@@ -120,6 +120,7 @@ py_library(
     srcs = ["alloy.py"],
     data = [
         "config.alloy",
+        "containerd.alloy",
         "journal.alloy",
         "kube-audit.alloy",
         "node.alloy",
