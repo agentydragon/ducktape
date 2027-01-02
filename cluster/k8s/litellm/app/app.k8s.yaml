@@ -229,16 +229,16 @@ data:
           max_input_tokens: 1000000
           max_output_tokens: 128000
           max_tokens: 128000
-      - model_name: anthropic-api/ant-messages/claude-opus-5-5
+      - model_name: anthropic-api/ant-messages/claude-opus-5-6
         litellm_params:
-          model: anthropic/claude-opus-5-5
+          model: anthropic/claude-opus-5-6
           api_key: os.environ/ANTHROPIC_API_KEY
         model_info:
           mode: chat
           supports_function_calling: true
-      - model_name: anthropic-api/ant-messages/claude-sonnet-5-5
+      - model_name: anthropic-api/ant-messages/claude-sonnet-5-6
         litellm_params:
-          model: anthropic/claude-sonnet-5-5
+          model: anthropic/claude-sonnet-5-6
           api_key: os.environ/ANTHROPIC_API_KEY
         model_info:
           mode: chat
@@ -311,14 +311,14 @@ data:
           api_key: os.environ/GROQ_API_KEY
         model_info:
           mode: audio_transcription
-      - model_name: google/goog-generate/gemini-3.7-flash
+      - model_name: google/goog-generate/gemini-4-hydrogen
         litellm_params:
-          model: gemini/gemini-3.7-flash
+          model: gemini/gemini-4-hydrogen
           api_key: os.environ/GEMINI_API_KEY
         model_info:
           mode: chat
           supports_function_calling: true
-          max_input_tokens: 1048576
+          max_input_tokens: 983040
           max_output_tokens: 65536
           max_tokens: 65536
       - model_name: google/goog-generate/gemini-3.5-flash-lite

@@ -202,13 +202,13 @@ data:
               },
               {
                 "contextWindow": 1048576,
-                "id": "google/goog-generate/gemini-3.7-flash",
+                "id": "google/goog-generate/gemini-4-hydrogen",
                 "input": [
                   "text",
                   "image"
                 ],
                 "maxTokens": 65536,
-                "name": "Gemini 3.7 Flash (Google AI via LiteLLM)",
+                "name": "Gemini 4 Hydrogen (Google AI via LiteLLM)",
                 "reasoning": true
               },
               {

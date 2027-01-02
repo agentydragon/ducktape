@@ -36,7 +36,7 @@ spec:
         kind: HelmRepository
         name: seaweedfs-operator
         namespace: flux-system
-      version: 0.1.49
+      version: 0.2.4
   install:
     crds: CreateReplace
     remediation:
@@ -45,6 +45,8 @@ spec:
   upgrade:
     crds: CreateReplace
   values:
+    rbac:
+      clusterWide: true
     replicaCount: 1
     webhook:
       enabled: false

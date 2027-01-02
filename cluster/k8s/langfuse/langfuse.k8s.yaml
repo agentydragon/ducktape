@@ -330,7 +330,7 @@ spec:
         kind: HelmRepository
         name: langfuse
         namespace: langfuse
-      version: 2.3.0
+      version: 2.4.3
   install:
     strategy:
       name: RetryOnFailure

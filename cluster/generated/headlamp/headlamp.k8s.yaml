@@ -30,7 +30,7 @@ spec:
         kind: HelmRepository
         name: headlamp
         namespace: headlamp
-      version: 0.46.0
+      version: 0.47.0
   install:
     remediation:
       retries: 3
@@ -39,6 +39,8 @@ spec:
     remediation:
       retries: 3
   values:
+    clusterRoleBinding:
+      create: false
     config:
       oidc:
         externalSecret:
