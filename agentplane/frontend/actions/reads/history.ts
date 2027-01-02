@@ -1,4 +1,9 @@
-import { HistoryService, type ReadSessionEventsRequest } from "../../../history_service/api/history_service_pb";
+import {
+  type EntityKey,
+  HistoryService,
+  type ReadSessionEventsRequest,
+  SessionViewEntityKind,
+} from "../../../history_service/api/history_service_pb";
 import { nativeRead, type NativeRead } from "../rpc";
 
 export const getSessionSummaryRead: NativeRead<typeof HistoryService.method.getSessionSummary> = nativeRead(
@@ -20,6 +25,48 @@ export const listSessionTurnsRead: NativeRead<typeof HistoryService.method.listS
   { sessionId: true, limit: true, beforeTurnId: true },
   // The limit and starting turn only shape the returned page.
   ({ sessionId }) => `Turns of Session ${sessionId}`
+);
+
+const methods = HistoryService.method;
+
+export const readEventBodiesRead: NativeRead<typeof methods.readEventBodies> = nativeRead(
+  methods.readEventBodies,
+  { sessionId: true, reads: true, maxBytes: true },
+  ({ sessionId, reads }) => `${count(reads.length, "selected event body")} from Session ${sessionId}`
+);
+
+export const readSessionObservationsRead: NativeRead<typeof methods.readSessionObservations> = nativeRead(
+  methods.readSessionObservations,
+  { sessionId: true, beforeCursor: true, afterCursor: true, limit: true },
+  ({ sessionId }) => `Observations of Session ${sessionId}`
+);
+
+export const batchGetSessionSummariesRead: NativeRead<typeof methods.batchGetSessionSummaries> = nativeRead(
+  methods.batchGetSessionSummaries,
+  { sessionIds: true },
+  ({ sessionIds }) => `Summaries for ${count(sessionIds.length, "selected Session")}`
+);
+
+export const findSessionsRead: NativeRead<typeof methods.findSessions> = nativeRead(
+  methods.findSessions,
+  { environmentUid: true, limit: true, afterSessionId: true },
+  ({ environmentUid }) => `Sessions associated with Environment ${environmentUid}`
+);
+
+export function evidenceTarget(entity: EntityKey | undefined): string {
+  return entity ? `${SessionViewEntityKind[entity.entityKind]} ${entity.entityId}` : "Unspecified History record";
+}
+
+export const readEntityEvidenceRead: NativeRead<typeof methods.readEntityEvidence> = nativeRead(
+  methods.readEntityEvidence,
+  { sessionId: true, entity: true, projectionEpoch: true, afterCursor: true, limit: true },
+  ({ sessionId, entity }) => `Evidence for ${evidenceTarget(entity)} in Session ${sessionId}`
+);
+
+export const readNativeFramesRead: NativeRead<typeof methods.readNativeFrames> = nativeRead(
+  methods.readNativeFrames,
+  { sessionId: true, entity: true, observationCursor: true, projectionEpoch: true, afterSequence: true, limit: true },
+  ({ sessionId, entity }) => `Native frames for ${evidenceTarget(entity)} in Session ${sessionId}`
 );
 
 function count(n: number, noun: string): string {
