@@ -3378,43 +3378,46 @@ describe("recovery presentation", () => {
   );
 });
 
-it("reads an older original on a fresh Session page while the History window is unavailable", async () => {
-  const sid = SESSION.metadata.sessionId;
-  const old = {
-    sessionId: sid,
-    commandId: "older",
-    ...COMMAND_TARGET,
-    state: DeliveryState.UNKNOWN,
-    operation: Operation.SUBMIT_INPUT,
-    reason: "runner disconnected before confirmation",
-  };
-  const latest = { ...old, commandId: "newer", state: DeliveryState.RUNNER_ADMITTED, reason: "" };
-  vi.mocked(listSessionDispatches).mockImplementation(async (_, options) =>
-    create(ListSessionDispatchesResponseSchema, {
-      dispatches: [options?.pageToken ? old : latest],
-      nextPageToken: options?.pageToken ? "" : "second",
-    })
-  );
-  vi.mocked(getDispatch).mockResolvedValue({
-    ...dispatchReceipt("older", DeliveryState.UNKNOWN, old.reason, "2026-01-01T00:00:00Z"),
-    ...old,
-    command: message("older"),
-  });
-  const container = await render(sessionPageState({ windowError: "History unavailable" }));
-  await act(async () => button(container, "More").click());
-  const item = menuItem([...document.querySelectorAll('[role="menuitem"]')], "Delivery history");
-  await act(async () => (item as HTMLElement).click());
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("newer");
-  expect(getDispatch).not.toHaveBeenCalled();
-  await act(async () => buttonIn(dialog, "Older")!.click());
-  expect(dialog.textContent).toContain("Outcome unknown");
-  expect(dialog.textContent).toContain(old.reason);
-  await act(async () => buttonIn(dialog, "Show original command")!.click());
-  expect(dialog.textContent).toContain("Test input older");
-  expect(getDispatch).toHaveBeenCalledWith(sid, "older", expect.any(AbortSignal));
-  expect(submitInput).not.toHaveBeenCalled();
-});
+it.each([COMMAND_TARGET.environmentUid, ""])(
+  "reads an older original for Environment %s when the History window is unavailable",
+  async (environmentUid) => {
+    const sid = SESSION.metadata.sessionId;
+    const old = {
+      sessionId: sid,
+      commandId: "older",
+      environmentUid,
+      state: DeliveryState.UNKNOWN,
+      operation: Operation.SUBMIT_INPUT,
+      reason: "runner disconnected before confirmation",
+    };
+    const latest = { ...old, commandId: "newer", state: DeliveryState.RUNNER_ADMITTED, reason: "" };
+    vi.mocked(listSessionDispatches).mockImplementation(async (_, options) =>
+      create(ListSessionDispatchesResponseSchema, {
+        dispatches: [options?.pageToken ? old : latest],
+        nextPageToken: options?.pageToken ? "" : "second",
+      })
+    );
+    vi.mocked(getDispatch).mockResolvedValue({
+      ...dispatchReceipt("older", DeliveryState.UNKNOWN, old.reason, "2026-01-01T00:00:00Z"),
+      ...old,
+      command: message("older"),
+    });
+    const container = await render(sessionPageState({ windowError: "History unavailable" }));
+    await act(async () => button(container, "More").click());
+    const item = menuItem([...document.querySelectorAll('[role="menuitem"]')], "Delivery history");
+    await act(async () => (item as HTMLElement).click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("newer");
+    expect(getDispatch).not.toHaveBeenCalled();
+    await act(async () => buttonIn(dialog, "Older")!.click());
+    expect(dialog.textContent).toContain("Outcome unknown");
+    expect(dialog.textContent).toContain(old.reason);
+    await act(async () => buttonIn(dialog, "Show original command")!.click());
+    expect(dialog.textContent).toContain("Test input older");
+    expect(getDispatch).toHaveBeenCalledWith(sid, "older", expect.any(AbortSignal));
+    expect(submitInput).not.toHaveBeenCalled();
+  }
+);
 
 it("keeps delivery history reachable before the conversation has any History window", async () => {
   vi.mocked(listSessionDispatches).mockResolvedValue(create(ListSessionDispatchesResponseSchema));

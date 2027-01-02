@@ -24,7 +24,6 @@ export function StoredCommandDetails({ receipt }: { receipt: Dispatch }): JSX.El
       if (
         !command ||
         command.commandId !== receipt.commandId ||
-        !receipt.environmentUid ||
         row?.environmentUid !== receipt.environmentUid ||
         row.operation !== receipt.operation
       )
