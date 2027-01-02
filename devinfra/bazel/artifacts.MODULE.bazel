@@ -269,8 +269,8 @@ http_file(
 # takes it as CHROMIUM_HEADLESS_SHELL); the visual tests find the binary in the runfiles of
 # //testing/browser:launcher. The rest of the archive (libs, .pak, icudtl.dat, ...)
 # rides along as its runfiles, because the executable loads those from its own directory.
-# Pinned to the `chromium-headless-shell` browserVersion in Playwright 1.65.3's browsers.json, the
-# Chromium that Playwright release is tested against; keep in step with `playwright==1.65.3` in
+# Pinned to the `chromium-headless-shell` browserVersion in Playwright 1.66.1's browsers.json, the
+# Chromium that Playwright release is tested against; keep in step with `playwright==1.66.1` in
 # pyproject.toml. To bump: read browserVersion for `chromium-headless-shell` from
 # playwright/driver/package/browsers.json in the Python wheel, then take the sha256 of
 # https://storage.googleapis.com/chrome-for-testing-public/<browserVersion>/linux64/chrome-headless-shell-linux64.zip
@@ -290,9 +290,9 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 """,
-    sha256 = "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458",
+    sha256 = "5a72bbd73f9031eaca95a604d8e0c2a88286bf35109f2036928ca28c0152a430",
     strip_prefix = "chrome-headless-shell-linux64",
-    urls = ["https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip"],
+    urls = ["https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/linux64/chrome-headless-shell-linux64.zip"],
 )
 
 # mktxp's config templates, which //cluster/cdk8s/monitoring:mktxp fills in. Pinned to the
