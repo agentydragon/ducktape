@@ -12,7 +12,6 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
-	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"google.golang.org/protobuf/proto"
 )
@@ -47,9 +46,7 @@ func assertNotification(t *testing.T, output toolOutput, callID string, parts ..
 }
 
 func TestPoolCellRunsExecutorCallbackWithoutLegacyHost(t *testing.T) {
-	h := newHarness(t, func(config *samplerconfig.Settings) {
-		config.CodeModeHost = proto.String(filepath.Join(t.TempDir(), "no-legacy-host"))
-	})
+	h := newHarnessWithLegacyHost(t, filepath.Join(t.TempDir(), "no-legacy-host"))
 	sessionID := h.createSession(t, t.TempDir())
 	h.submitInput(t, sessionID, "pool-only", "Run the fixture callback.")
 	h.provider.next(t).respond(customToolCall("pool-callback", "exec", `const result = await tools.exec_command({cmd: "printf fixture-pool-callback"});

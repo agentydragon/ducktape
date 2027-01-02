@@ -111,8 +111,6 @@ def settings(
         platform_instructions="Fixture Agentplane guidance.",
         service_caller_methods=service_caller_methods([SESSIONS_URI]),
         # Still required by the production schema until the old settings are retired.
-        code_mode_host="/test/unused-code-mode-host",
-        code_mode_backend=config_pb2.CODE_MODE_BACKEND_POSTGRES_POOL,
         code_mode_pool_calls=config_pb2.CodeModePoolCallLimits(
             max_in_flight=8, rescan_interval=duration_pb2.Duration(nanos=100_000_000)
         ),
