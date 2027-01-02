@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from x.habitify_mcp.habitify_client import HabitifyClient, HabitifyError
 from x.habitify_mcp.types import HabitResult, HabitsResult, LogResult, Status, StatusResult
-from x.habitify_mcp.utils.habit_resolver import resolve_habit
+from x.habitify_mcp.utils.habit_resolver import resolve_habit, resolve_named_habit
 
 
 def _require_habit_identifier(*, id: str | None, name: str | None, action: str = "use") -> None:
@@ -30,22 +30,9 @@ async def get_habit(client: HabitifyClient, *, id: str | None = None, name: str 
         return HabitResult(habit=habit)
 
     # Resolve by name
-    habits = await client.get_habits()
-    habit_name = name.lower().strip()  # type: ignore[union-attr]
-    matching_habits = [h for h in habits if habit_name in h.name.lower()]
-
-    if not matching_habits:
-        raise HabitifyError(f'No habit found with name containing "{name}"')
-
-    exact_match = next((h for h in matching_habits if h.name.lower() == habit_name), None)
-    if exact_match:
-        return HabitResult(habit=exact_match, match_type="exact")
-
-    if len(matching_habits) == 1:
-        return HabitResult(habit=matching_habits[0], match_type="partial")
-
-    matches = ", ".join(f"{h.name} ({h.id})" for h in matching_habits[:5])
-    raise HabitifyError(f'Multiple habits found matching "{name}": {matches}')
+    assert name is not None
+    habit, match_type = resolve_named_habit(await client.get_habits(), name)
+    return HabitResult(habit=habit, match_type=match_type)
 
 
 async def get_habit_status(
