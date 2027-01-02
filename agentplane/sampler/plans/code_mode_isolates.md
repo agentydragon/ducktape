@@ -1,7 +1,7 @@
 # Keeping Code Mode state across Sampler rollouts
 
-**Implementation plan.** Task DAG node:
-[`CODE_MODE_POOL_ACTIVATION`](../../plans/task_dag.md#code_mode_pool_activation--run-code-mode-cells-in-the-owned-postgresql-pool).
+[Serving supervisor](../docs/code_mode_supervisor.md) · [Storage protocol](../docs/code_mode_storage.md)
+
 Let a Session move between Sampler replicas with its saved values and unread results intact, and give
 running JavaScript a bounded chance to finish. When a rollout does interrupt a cell, the next owner must
 be able to say what happened.
@@ -51,63 +51,7 @@ load the ID. Neither needs the old process.
 - Placement and worker unit are configuration, behind one protocol.
 - Every memory, byte and time limit is a required setting.
 
-## Today
-
-Each Sampler replica starts the pinned upstream `codex-code-mode-host` (Codex 0.171.0) as a stdio child
-process ([`codemode/process.go`](../internal/codemode/process.go)) and runs every code-mode Session it
-owns in that one process ([SPEC](../SPEC.md#runtime-and-effects)).
-
-| Unit              | What it holds                                                                             | Where                                                                                                                                    |
-| ----------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Cell (one `exec`) | A fresh V8 isolate on its own OS thread                                                   | [`runtime/mod.rs`](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/runtime/mod.rs#L128)                |
-| Session           | `store`/`load` values, the cell table and the tool catalog revision, in the host's memory | [`session_runtime/mod.rs`](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/session_runtime/mod.rs#L40) |
-| Sampler replica   | The host process, shared by every Session and Identity the replica owns                   | [`codemode/manager.go`](../internal/codemode/manager.go)                                                                                 |
-
-So the isolate is per cell, not per Session, in Codex and in this proposal alike: each `exec` gets a fresh
-isolate, and the [advertised contract](../internal/toolcontract/exec_description.txt) says so. A cell
-starts with a copy of its Session's values
-([L170](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/session_runtime/mod.rs#L170))
-and the host merges the cell's writes when it finishes; a cancelled cell's writes are dropped
-([`commit_completion`](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/session_runtime/mod.rs#L286)).
-Codex's `main` branch is unchanged on these points.
-
-This plan covers only the Sampler's host. Wrapped Codex in an Environment runs its own code mode
-inside its app-server, for models whose catalog entry sets `tool_mode: code_mode_only`
-([protocol roster](../../env/native/docs/protocol_roster.md)). As of Codex 0.162.1 its code-mode
-workers are children of the app-server, inside the Environment and charged to the harness budget
-([Codex executor](../../env/runtime/execution/docs/codex_executor.md#scope-in-codex-01621)).
-
-Every change of lease owner loses the Session's live cells, handles and saved values; the new owner
-settles them as lost (SPEC, the paragraph on the Code Mode host process generation). In the
-[staging investigation](../debug/code_mode_host_loss/README.md), owner changes caused all 260 observed
-losses and the host never crashed; rollouts caused 66%.
-
-Nothing limits one isolate's memory. Codex clears the requested heap limit
-([`service.rs`](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/service.rs#L73)),
-so the only bound is the Sampler container's 4 GiB, shared with the Go service. Saved values have no byte
-limit.
-
-Other facts the design builds on:
-
-- The Sampler records intents, provider recipes and conversation controls as binary protos
-  ([`intentrecord`](../internal/intentrecord/)), so a cell's tool intents already have a durable home.
-- Any Sampler replica admits a command and sends a payloadless `NOTIFY`; lease owners scan for their own
-  work and other replicas claim unowned Sessions ([README](../README.md)). The shared
-  [`wakeups`](../../postgres/wakeups/hub.go) Hub and [`lease`](../../postgres/lease/lease.go) package
-  carry this pattern across Agentplane.
-- Reflected RPC tools call the target service directly as the Session's Identity: the Sampler's service
-  SVID plus a [delegation envelope](../../docs/delegated_authorization.md)
-  ([`actions/client.go`](../internal/actions/client.go)). A delegating actor "can assert any live
-  Identity" on the methods it is trusted for.
-- [`internal/acceptance`](../internal/acceptance/) runs the Sampler's production parts in one process with
-  the real host, the native executor and PostgreSQL, including host-loss and store tests.
-- [Routing by `environment_uid`](../../controlplane/environments/runtimeproxy/SPEC.md#destination-and-deadline) is in place, and
-  [ProcessService](../../controlplane/environments/api/process_service.proto) runs processes that no execution
-  session holds; the Sampler still uses the session-bound Executor
-  ([`EXECUTOR_SESSION_RETIREMENT`](../../plans/task_dag.md#executor_session_retirement--move-the-sampler-to-processservice-and-retire-opensession)).
-  Such processes could outlive a handoff; today a lost host abandons them.
-
-## Scope of an owned host
+## Code Mode surface
 
 Keep the helpers in the [advertised contract](../internal/toolcontract/exec_description.txt): `ALL_TOOLS`,
 `tools`, timers, `notify`, `exit`, `yield_control` and text, image, audio and generated-image output.
@@ -183,14 +127,13 @@ sandboxed V8 152.2.0 Linux release artifacts as
 Bazel pins the archive and bindings by digest for each supported target. The worker neither fetches
 them at runtime nor builds V8 from C++ as part of ordinary remote builds. At startup the worker must
 confirm the V8 sandbox is enabled before executing JavaScript. Keep the unprivileged process, seccomp,
-V8 memory limits, and Pod memory backstop described below. Building and publishing the worker does
-not activate it on staging; activation is a separate configuration change.
+V8 memory limits, and Pod memory backstop described below. The [supervisor deployment contract](../docs/code_mode_supervisor.md#deployment) owns the image, settings and grant checks.
 
 The boundary that matters is between Sessions, since they can belong to different Identities. Cells in
 one Session deliberately share saved values and reach the same workspace through authorized tools, so
 walling them off from each other buys little.
 
-A process per cell is built (decision 1). The protocol would not change with another worker unit:
+The supervisor uses one process per cell. The protocol would not change with another worker unit:
 
 | Worker unit        | Separates                         | Costs ([measured](#worker-cost-measured-2026-12-31))                                       |
 | ------------------ | --------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -306,10 +249,6 @@ The costs:
   Batching output keeps that rate bounded.
 - Output volume lands in the database until the Sampler reads it and the cleanup removes it.
 
-This replaces the earlier draft's gRPC stream per cell. That needed replica discovery, reattachment with
-replay after a handoff, and a buffer for events while no Sampler was attached. Durable rows make all
-three unnecessary.
-
 ## What crosses a handoff
 
 - **Before tool dispatch**, record the tool intent ([`intentrecord`](../internal/intentrecord/)) apart
@@ -358,76 +297,6 @@ cell 7's `Finished` row commits, the old supervisor may exit even if nobody has 
 Sampler answers that wait from the rows. Only live cells hold up a drain, up to its deadline. Supervisors
 claim per cell, so load spreads again as cells finish.
 
-## Staging cutover
-
-Staging now runs new cells through the supervisor and worker pool. The pool-only Sampler was
-deployed before its former host and backend settings were removed. Roll back by pinning a pool-only
-Sampler image that accepts the current settings, leaving the supervisor and its database grants in place.
-
-### Pool activation gates
-
-These were the planned checks for the cutover. Unchecked items do not have recorded staging evidence here.
-
-- [ ] **Compatible images and database grants.** Pin the Sampler reader and the supervisor with its
-      bundled worker on the same Code Mode output protocol. Provision the supervisor login through
-      CNPG first. Then roll the Sampler with that role in its settings and verify the restricted
-      grants it installs at startup. Deploy the supervisor only after verifying the grants and
-      setting the tested cell, output, and drain limits.
-- [ ] **Readiness and drain.** The staging **supervisor deployment PR** wires Kubernetes'
-      `readinessProbe.grpc` to the numeric port in the supervisor's `health_listen` setting, using the
-      default gRPC health service. [The server stays reachable during drain](https://github.com/agentydragon/ducktape/pull/29686)
-      and reports `NOT_SERVING`. Do not use that service for liveness. Verify this inequality against
-      the rendered staging manifest, with all durations in seconds:
-      `terminationGracePeriodSeconds > drain_grace + cancel_budget + worker_reap_timeout`.
-      Verify a draining Pod becomes unready without being restarted.
-- [ ] **Supervisor container memory.** Size the container's memory limit for the idle supervisor
-      plus max live cells per supervisor × (V8 heap limit + external memory limit + unread
-      output allowance + measured per-worker overhead). Leave headroom for transient output copies. Use a retaining workload for sizing: [the staging measurements](https://github.com/agentydragon/ducktape/pull/29697)
-      found about 255 MiB of worker PSS for 20 cells retaining heap and external memory and about
-      81 MiB for 20 timer cells. At the configured concurrency, verify that a cell exceeding its
-      V8 limits fails on its own, the other cells keep running, and the container is not OOM-killed.
-- [ ] **Landlock on every eligible node class.** Require Linux 6.12 or later and Landlock ABI 6 or
-      later inside the actual supervisor container under its staging seccomp policy. Run a real sandboxed
-      cell on every eligible class. A worker that refuses to start on an unsupported host verifies
-      fail-closed behavior but does not satisfy this gate. Run these tests in a dedicated Kubernetes
-      test Pod with the deployment image, user, and seccomp profile, disposable PostgreSQL, and a hard
-      Landlock ABI preflight.
-- [ ] **Owner handoff and terminal call settlement.** Handoff with an unresolved worker call preserves
-      the live cell, its saved values, and the same intent ID. It neither replays the call nor reports a
-      lost legacy host. A cancelled cell's active owner can still commit a known tool result. A terminal
-      cell's unresolved call from a fenced owner is recorded as unknown without replay. Verify actual
-      legacy host loss still receives the legacy notice.
-- [ ] **Supervisor loss while waiting.** The serving path must run `RecoverLostCodeModeCells` under
-      the current Session owner on an observer timeout or a periodic sweep. A dead supervisor cannot
-      write `Finished`; without the sweep a wait can keep reporting `Script running`. Kill a supervisor
-      after a worker starts and while the observer is waiting. Verify the sweep records a terminal
-      worker-loss event after the lease expires and the observer returns it with any committed partial
-      output.
-- [ ] **Serving result retention.** The deployed Sampler runs the cleanup of uncollected results
-      ([decision 6](#open-decisions)). With the rendered staging settings, verify that an
-      uncollected result expires after the configured retention time. Separately, exceed the
-      per-Session byte cap and verify eviction starts with the oldest finished cell, without
-      evicting another Session's results. For both cases, `wait` on the removed result must
-      report that it expired.
-- [ ] **Output and rollback.** Check a typed media round trip and verify that committing the tool
-      reply advances the cursor and releases unread output credit. Verify existing handles keep routing
-      to their original backend when the default changes in either direction. Rehearse reverting to
-      `codex_stdio` with a live pool cell, keeping the supervisor and its grants so the handle and
-      results stay usable.
-- [ ] **Legacy drain and reset notice.** Allow legacy cells the existing Sampler drain opportunity
-      before terminating a replica. Announce before switching that legacy in-memory saved values
-      cannot move into PostgreSQL and will reset once.
-
-### Remaining work before removing the legacy host
-
-The Sampler serves pool callbacks for the lifetime of the Session owner. The pool and legacy stdio
-host share the owner's Executor binding, so the pool can settle callbacks while the legacy host
-is down or reconnecting. The legacy host is still required for legacy cells.
-
-Keep the pinned Codex host and its image layer through the rollback window. Remove both in the last
-PR, after staging has run the pool successfully and no rollback config or running image still needs
-the old host.
-
 ## Open decisions
 
 Decision 3 waits until per-Session placement is scheduled. Decision 7 is an unscheduled to-do.
@@ -466,10 +335,15 @@ Decision 3 waits until per-Session placement is scheduled. Decision 7 is an unsc
 
 ## Acceptance checks and measurements
 
-Build the behavioral acceptance checks on [`internal/acceptance`](../internal/acceptance/), which already kills the host in
-`TestCodeModeHostLossSettlesAndResetsJavaScriptState`.
+Use the existing [Sampler acceptance harness](../internal/acceptance/) and
+[supervisor integration tests](../internal/codesupervisortest/) for additional placement and staging checks.
+Verify a cell can hit its V8 limit at the configured supervisor concurrency without interrupting
+other cells or exceeding the Pod memory limit; include real cells on each eligible node class.
+Use the current image, user, seccomp policy and Landlock preflight.
+For deployed settings, verify expiry by time and by oldest-first eviction over the per-Session cap,
+including isolation from another Session and the expired handle response.
 
-1. Run the build example. Kill the worker, then the Sampler owner, before dispatch, after dispatch, and
+1. Kill the worker, then the Sampler owner, before dispatch, after dispatch, and
    after completion but before collection. Check saved values, unread output and that nothing dispatches
    twice. Repeat with two cells writing the same key, and with an un-awaited `store`.
 2. Measure start latency, idle supervisor memory and peak memory for our process-per-cell worker at

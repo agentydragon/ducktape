@@ -1,18 +1,14 @@
 # Codex feature parity
 
-Codex `rust-v0.162.1` features the central sampler has not ported yet. Ported behavior is in
-[SPEC.md](../SPEC.md); some gaps have `TODO`s in the code (timezone, steering stream cuts and pending-input ordering,
-cell resource limits). Base-instruction pruning is also unimplemented: provider requests carry the
-full bundled instructions. Features left out on purpose
-are in the [README](../README.md#codex-features-left-out).
+Candidate workflows for the central Sampler. [Sampler contract](../SPEC.md) ·
+[Deliberate Codex omissions](../README.md#codex-features-left-out)
 
 ## Selected workflow work
 
 The daily CI agent remains a proposed use of delegation. The operator deferred broad
 disruption testing pending a [concrete failure in normal use](../../plans/task_freezer.md#central_sampler_reliability_followup--investigate-instability-observed-in-normal-use).
 See the [current work lanes](../../plans/task_dag.md#operator-interests-2026-11-22).
-The [delegation interfaces and scripted workflows](../../plans/session_delegation_workflows.md)
-are implemented and exposed in staging; natural-agent usability remains open. Use Codex
+Evaluate natural-agent usability of [Session delegation](../../plans/session_delegation_workflows.md). Use Codex
 multi-agent v2, its agent message board and Claude Code subagents as reference designs for that
 remaining usability work. Agent discovery/use and sound domain contracts are acceptance criteria.
 The gaps below are candidates when the chosen workflow needs them, not a competing feature-parity queue.

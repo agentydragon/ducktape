@@ -23,8 +23,8 @@ output, `wait` on a finished cell, and recovery after a handoff.
 | `code_mode_cell_activity` | Event rows                       | Session ID    | The Session's lease owner; other Sampler replicas claim the Session if it has no owner |
 | `code_mode_cell_input`    | A result row or a cancel request | Session, cell | The supervisor holding the cell                                                        |
 
-The schema is installed by the Sampler before any Code Mode client uses it. The stdio host does not
-write these tables. Application transactions maintain the cursor and append events in sequence.
+The Sampler installs the schema before any Code Mode client uses it. Application transactions
+maintain the cursor and append events in sequence.
 Finishing appends the final event, releases the lease, then sets `finished_at`, in one transaction.
 
 Catalogs are keyed by the SHA-256 digest of their exact UTF-8 JSON bytes. Cells with the same enabled
@@ -35,7 +35,8 @@ The foreign key prevents removal while a cell needs the catalog.
 
 When the Sampler commits the final result to the conversation, it marks it collected in the same
 transaction, clears the source and catalog reference, and deletes events and call results.
-Uncollected results retain those payloads until they expire. Both paths keep the small cell row:
+Uncollected results retain those payloads until the configured age limit or per-Session byte cap
+expires them; the cap evicts oldest finished results first. Both paths keep the small cell row:
 subsequent `wait` reports **already collected** or **expired**, respectively. A handle with no row
 is unknown. This result cleanup does not delete cell identity rows or saved values.
 
