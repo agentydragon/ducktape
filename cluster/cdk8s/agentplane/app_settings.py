@@ -216,6 +216,8 @@ def settings(
     frontend_config: public_config_pb2.FrontendConfig,
     thread_service_enabled: bool = False,
 ) -> config_pb2.Settings:
+    sessions_service = session_dispatcher.sessions_service(namespace)
+    sessions_tls = workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI)
     configured = config_pb2.Settings(
         database_pool=database_pool_pb2.DatabasePool(max_open=16, max_idle=8),
         session_page_size=200,
@@ -248,17 +250,15 @@ def settings(
         action_federation=action_federation,
         frontend_config=frontend_config,
         kubevirt_console_namespace=namespace,
-        session_dispatcher_target=session_dispatcher.sessions_service(namespace).authority,
+        session_dispatcher_target=sessions_service.authority,
         policy_service_target=policy_controller.tls_service(namespace).authority,
         policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
         # Every in-cluster caller uses the app's mounted service SVID, so no peer names a bearer
         # token file.
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
-        session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
+        session_dispatcher_tls=sessions_tls,
         environment_service=config_pb2.EnvironmentServicePeer(
-            target=session_dispatcher.sessions_service(namespace).authority,
-            request_timeout=Duration(seconds=20),
-            tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
+            target=sessions_service.authority, request_timeout=Duration(seconds=20), tls=sessions_tls
         ),
         thread_service=config_pb2.ThreadServicePeer(
             target=threads.service(namespace).authority,

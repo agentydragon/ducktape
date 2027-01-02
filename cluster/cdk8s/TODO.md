@@ -11,13 +11,14 @@ The [rendered-tree check](../docs/cdk8s.md#sops-secrets-in-a-converted-directory
 local Flux `targetNamespace` overrides. Report consumers it cannot resolve because their
 namespace or selector labels come from outside the render. Keep access grants explicit.
 
-Done: all resolvable consumers are checked and any unresolved cases are described without
+Acceptance: all resolvable consumers are checked and any unresolved cases are described without
 claiming the render proves live readiness or maintaining a duplicate provider roster.
 
 ## Fleet rule references
 
-`reference_kind_mismatches` is a same-App kind-mismatch check, not missing-reference
-validation. It skips unknown namespaces and suppresses a mismatch when the expected kind
+`reference_kind_mismatches` is limited to wrong-kind matches by name and explicit
+namespace in the same App. Unknown names and namespaces pass.
+It suppresses a mismatch when the expected kind
 exists anywhere in the App, since external producers may also exist. Whole-tree resolution
 must distinguish:
 
@@ -31,7 +32,7 @@ Report unresolved external producers as a coverage limit. Do not invent consumer
 `provides` records or add readiness edges for every reference. The correct boundary is
 where the necessary inputs already coexist; a global cdk8s App is not a prerequisite.
 
-Done: precise coverage and diagnostics, with no false promise that synthesis proves
+Acceptance: precise coverage and diagnostics, with no false promise that synthesis proves
 live Secret existence or service readiness.
 
 ## Lightweight settings imports
@@ -42,7 +43,7 @@ modules, updating all callers. Follow the application-owned schema pattern:
 `agentplane/llm_ingress/config.proto` for Agentplane services. Inspect transitive imports too: a settings
 module importing runtime helpers still pulls those runtimes into synthesis.
 
-Done: synthesis imports the deployment contract without importing service runtimes.
+Acceptance: synthesis imports the deployment contract without importing service runtimes.
 Measure before changing Bazel test sizes; removing an import is not timing evidence.
 
 ## Cilium peer references
@@ -52,7 +53,7 @@ construct within a resource chart, or exported labels passed explicitly across c
 Sharing a label value prevents spelling drift; it does not prove a workload exists or
 that policy permits traffic.
 
-Done per neighborhood: producer and consumers share labels without import cycles or a
+Acceptance per neighborhood: producer and consumers share labels without import cycles or a
 new peer registry.
 
 ## Watch GitHub secret inputs declaratively (deferred)
@@ -70,7 +71,7 @@ watch with Workspace UID/resourceVersion annotations is a verified alternative;
 see [the spike](../debug/native_secret_watch.md). The production implementation
 is deferred by decision on 2026-10-30.
 
-Done: changing or recreating any input Secret promptly reconciles the Workspace,
+Acceptance: changing or recreating any input Secret promptly reconciles the Workspace,
 including changes outside the rotator; retries survive controller restarts, no
 credential values are copied into Workspace metadata/spec, and the rotator no
 longer needs Workspace patch permission. Keep OpenTofu as the sole GitHub secret
