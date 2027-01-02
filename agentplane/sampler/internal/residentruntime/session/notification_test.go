@@ -1,7 +1,6 @@
 package session
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,9 +14,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -296,38 +293,27 @@ func TestNotificationIsDiscardedWhenTurnDoesNotComplete(t *testing.T) {
 }
 
 func TestCodeModeAcknowledgesNotificationOnlyAfterDurableQueue(t *testing.T) {
-	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
-	manager, peers := newFakeCodeModeManager(t)
-	manager.store = store
-	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, &executor.Executor{})
+	store, dsn := storetest.NewWithDSN(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = code.Detach(ctx)
-	})
-	peer := peers()[0]
-
-	if err := peer.SendNotification(1, code.ID(), "cell-1", "between turns"); err != nil {
-		t.Fatal(err)
+	callbacks := newFixturePoolTools(t, &CodeMode{store: store, owner: owner})
+	callbacks.serve(t, dsn)
+	if reply := callbacks.notify(t, "between turns"); reply.GetError() != "Cannot notify without an active turn." {
+		t.Fatalf("between-turn notification reply = %v", reply)
 	}
-	runtimetesting.ReceiveDelegateResponse(t, peer, 1, "error")
 	if count := queuedNotifications(t, store, session.ConversationID); count != 0 {
 		t.Fatalf("rejected notification was queued: %d", count)
 	}
 
 	startTurnForStore(t, store, session, owner, "turn")
-	if err := peer.SendNotification(2, code.ID(), "cell-1", "progress"); err != nil {
-		t.Fatal(err)
+	if reply := callbacks.notify(t, "progress"); reply.GetCommitted() == nil {
+		t.Fatalf("notification reply = %v", reply)
 	}
-	runtimetesting.ReceiveDelegateResponse(t, peer, 2, "ok")
 	if count := queuedNotifications(t, store, session.ConversationID); count != 1 {
 		t.Fatalf("acknowledged notification is not durably queued: count=%d", count)
-	}
-	if code.Err() != nil {
-		t.Fatalf("notification failed the binding: %v", code.Err())
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -115,6 +116,40 @@ func TestPoolExecContinuesThroughOwnerChange(t *testing.T) {
 		Input: `{"code":"text('fixture durable exec')","yield_time_ms":0}`,
 	}
 	store, _, owner, runtime, tools := newPoolAdvanceFixture(t, original)
+	intent, callbacks := beginFixturePoolExec(t, runtime, tools)
+
+	if err := store.Release(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := store.Claim(ctx, owner.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CheckRecovery(ctx, successor); err != nil {
+		t.Fatalf("the durable pending origin should be recoverable: %v", err)
+	}
+	const partial = "fixture output from existing pool worker"
+	callbacks.finishWithText(t, partial)
+	if resumed, err := runtime.resumePoolExec(ctx, successor, intent); err != nil || !resumed {
+		t.Fatalf("resume exec = %v, %v", resumed, err)
+	}
+	conversation, err := store.Read(ctx, successor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := testsupport.ResponsesItems(t, conversation.Transcript)
+	reply := items[len(items)-1]
+	if reply.CallID != original.CallID || len(reply.Output) < 2 || !strings.Contains(reply.Output[1].Text, partial) {
+		t.Fatalf("recovered reply = %+v", reply)
+	}
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell WHERE origin_intent_id=$1`, intent); count != 1 {
+		t.Fatalf("recovery scheduled another worker: %d rows", count)
+	}
+}
+
+func beginFixturePoolExec(t *testing.T, runtime *Driver, tools *CodeMode) (string, fixturePoolTools) {
+	t.Helper()
+	ctx, store, owner := t.Context(), runtime.store, tools.owner
 	conversation, err := store.Read(ctx, owner)
 	if err != nil {
 		t.Fatal(err)
@@ -137,41 +172,7 @@ func TestPoolExecContinuesThroughOwnerChange(t *testing.T) {
 		t.Fatalf("worker claim = %+v, %v", claim, err)
 	}
 
-	if err := store.Release(ctx, owner); err != nil {
-		t.Fatal(err)
-	}
-	successor, err := store.Claim(ctx, owner.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.CheckRecovery(ctx, successor); err != nil {
-		t.Fatalf("the durable pending origin should be recoverable: %v", err)
-	}
-	const partial = "fixture output from existing pool worker"
-	_, err = worker.Append(ctx, claim, []*codemodepb.CellEvent{
-		{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{Content: &codemodepb.Output_Text{Text: partial}}}},
-	}, 512)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := worker.Finish(ctx, claim, &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, 512); err != nil {
-		t.Fatal(err)
-	}
-	if resumed, err := runtime.resumePoolExec(ctx, successor, intent); err != nil || !resumed {
-		t.Fatalf("resume exec = %v, %v", resumed, err)
-	}
-	conversation, err = store.Read(ctx, successor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	items := testsupport.ResponsesItems(t, conversation.Transcript)
-	reply := items[len(items)-1]
-	if reply.CallID != original.CallID || len(reply.Output) < 2 || !strings.Contains(reply.Output[1].Text, partial) {
-		t.Fatalf("recovered reply = %+v", reply)
-	}
-	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell WHERE origin_intent_id=$1`, intent); count != 1 {
-		t.Fatalf("recovery scheduled another worker: %d rows", count)
-	}
+	return intent, fixturePoolTools{handle: claim.ID, runtime: runtime, tools: tools, worker: worker, claim: claim}
 }
 
 func newPoolAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*sessionstore.Store, *sessionstore.Session, sessionstore.Owner, *Driver, *CodeMode) {
@@ -329,20 +330,9 @@ func TestPoolCallbackSettlesWhileLegacyHostReconnects(t *testing.T) {
 func TestPoolUnconfirmedActionCanLookUpReceiptWithoutResubmitting(t *testing.T) {
 	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
 	service.recoveryErr = status.Error(codes.Unavailable, "fixture lookup unavailable")
-	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
-	startTurnForStore(t, store, session, owner, "fixture-pool-action")
-	binder := NewCodeModeToolBinder(store, client, settings.ToolBudgets{})
-	tools, err := binder.Bind(t.Context(), owner, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service.publish(t, tools)
-	callbacks := newFixturePoolTools(t, tools)
-
-	group := "fixture"
-	unconfirmed := callbacks.settle(t, &codemodepb.InvokeTool{
-		Namespace: &group, Name: "echo", ArgumentsJson: []byte(`{"value":"fixture input"}`),
-	})
+	turn := service.openTurn(t, client, "fixture-pool-action")
+	callbacks := turn.callbacks
+	unconfirmed := callbacks.settle(t, echoAction(fixtureInput))
 	key := service.recoveredSubmission(t).GetIdempotencyKey()
 	for _, want := range []string{key, "outcome unknown", "Submit response lost", "fixture lookup unavailable"} {
 		if !strings.Contains(unconfirmed.GetError(), want) {
@@ -385,8 +375,8 @@ func TestPoolUnconfirmedActionCanLookUpReceiptWithoutResubmitting(t *testing.T) 
 	if count != 1 {
 		t.Fatalf("got %d submissions after receipt lookups; want one", count)
 	}
-	assertActionAttribution(t, service, session)
-	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
+	assertActionAttribution(t, service, turn.session)
+	storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }
 
 type fixturePoolTools struct {
@@ -408,18 +398,24 @@ func newFixturePoolTools(t *testing.T, tools *CodeMode) fixturePoolTools {
 	t.Helper()
 	ctx := t.Context()
 	store, owner := tools.store, tools.owner
-	const handle = "fixture-pool-tool-cell"
+	handle := uuid.NewString()
 	origin := uuid.NewString()
+	// Notifications resolve their originating model call through this request.
+	call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: uuid.NewString(), Input: `{"code":"fixture"}`}
+	request, err := proto.Marshal(&intentrecord.CellRequest{Call: call.Proto()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	postgres.Exec(t, store.DB(), `INSERT INTO sampler_intent
 		(id, conversation_id, generation, effect_kind, request_proto, result_proto)
-		VALUES ($1,$2,$3,'cell','','')`, origin, owner.ConversationID, owner.Generation)
+		VALUES ($1,$2,$3,'cell',$4,'')`, origin, owner.ConversationID, owner.Generation, request)
 	if err := store.ScheduleCodeModeCell(ctx, owner, handle, origin, &codemodepb.CellStart{
 		Source: "fixture", Limits: fixturePoolLimits(),
 	}, []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
 	worker := codestore.New(store.DB())
-	claim, err := worker.Claim(ctx, uuid.New(), 1, 1, time.Minute)
+	claim, err := worker.Claim(ctx, uuid.New(), 2, 1, time.Minute)
 	if err != nil || claim == nil {
 		t.Fatalf("worker claim = %+v, %v", claim, err)
 	}
@@ -428,15 +424,70 @@ func newFixturePoolTools(t *testing.T, tools *CodeMode) fixturePoolTools {
 	return fixturePoolTools{handle: handle, runtime: runtime, tools: tools, worker: worker, claim: claim}
 }
 
-func (f fixturePoolTools) settle(t *testing.T, input *codemodepb.InvokeTool) *codemodepb.CallResult {
+func (f fixturePoolTools) finishWithText(t *testing.T, text string) {
 	t.Helper()
 	ctx := t.Context()
-	invocation := &codemodepb.Call{Request: &codemodepb.Call_InvokeTool{InvokeTool: input}}
 	if _, err := f.worker.Append(ctx, f.claim, []*codemodepb.CellEvent{
-		{Payload: &codemodepb.CellEvent_Call{Call: invocation}},
+		{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{Content: &codemodepb.Output_Text{Text: text}}}},
 	}, 512); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.worker.Finish(ctx, f.claim, &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, 512); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f fixturePoolTools) serve(t *testing.T, dsn string) {
+	t.Helper()
+	driver := f.runtime
+	driver.settings.Settings.CodeModePoolCalls = &samplerconfig.CodeModePoolCallLimits{
+		MaxInFlight: new(int32(2)), RescanInterval: durationpb.New(time.Hour),
+	}
+	hub := testwakeups.NewHub(t, dsn, codemodepool.ActivityChannel)
+	driver.poolRead = &CodeModePoolReader{Observer: codemodepool.NewObserver(driver.store, hub, 1)}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- driver.servePoolCalls(ctx, f.tools, f.claim.SessionID) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("serve callbacks: %v", err)
+		}
+	})
+}
+
+func (f fixturePoolTools) notify(t *testing.T, text string) *codemodepb.CallResult {
+	t.Helper()
+	seq := f.appendCall(t, &codemodepb.Call{Request: &codemodepb.Call_Notify{Notify: &codemodepb.Notify{Text: text}}})
+	return f.waitReply(t, seq)
+}
+
+func (f fixturePoolTools) appendCall(t *testing.T, invocation *codemodepb.Call) int64 {
+	t.Helper()
+	seq, err := f.worker.Append(t.Context(), f.claim, []*codemodepb.CellEvent{
+		{Payload: &codemodepb.CellEvent_Call{Call: invocation}},
+	}, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return seq[0]
+}
+
+func (f fixturePoolTools) waitReply(t *testing.T, seq int64) *codemodepb.CallResult {
+	t.Helper()
+	var reply *codemodepb.CallResult
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		var err error
+		reply, err = f.worker.ReadCallResult(t.Context(), f.claim, seq)
+		return err == nil && reply != nil, fmt.Sprintf("reply = %v, error = %v", reply, err)
+	})
+	return reply
+}
+
+func (f fixturePoolTools) settle(t *testing.T, input *codemodepb.InvokeTool) *codemodepb.CallResult {
+	t.Helper()
+	ctx := t.Context()
+	f.appendCall(t, &codemodepb.Call{Request: &codemodepb.Call_InvokeTool{InvokeTool: input}})
 	pending, err := f.runtime.store.UnansweredCodeModeCalls(ctx, f.tools.owner, 1)
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("pending calls = %+v, %v", pending, err)

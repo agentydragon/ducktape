@@ -11,20 +11,19 @@ import (
 	"testing"
 	"time"
 
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
-
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
@@ -296,24 +295,24 @@ func (s *codeModeActionService) publish(t *testing.T, code *CodeMode) {
 }
 
 type actionTurn struct {
-	store   *sessionstore.Store
-	owner   sessionstore.Owner
-	session *sessionstore.Session
-	code    *CodeMode
-	peer    *runtimetesting.CodeModePeer
+	store     *sessionstore.Store
+	owner     sessionstore.Owner
+	session   *sessionstore.Session
+	code      *CodeMode
+	callbacks fixturePoolTools
+	dsn       string
 }
 
 func (s *codeModeActionService) openTurn(t *testing.T, client *actions.Client, commandID string) actionTurn {
 	t.Helper()
-	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
-	session, err := store.GetSessionForConversation(t.Context(), owner)
+	store, dsn := storetest.NewWithDSN(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	startTurnForStore(t, store, session, owner, commandID)
-	manager, peers := newFakeCodeModeManager(t)
-	manager.store, manager.actions = store, client
-	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, nil)
+	code, err := NewCodeModeToolBinder(store, client, settings.ToolBudgets{}).Bind(t.Context(), owner, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +320,7 @@ func (s *codeModeActionService) openTurn(t *testing.T, client *actions.Client, c
 		t.Fatal("Action-capable Code Mode unexpectedly has an attached environment executor")
 	}
 	s.publish(t, code)
-	return actionTurn{store: store, owner: owner, session: session, code: code, peer: peers()[0]}
+	return actionTurn{store: store, owner: owner, session: session, code: code, callbacks: newFixturePoolTools(t, code), dsn: dsn}
 }
 
 func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.T) {
@@ -332,10 +331,7 @@ func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.
 		t.Run(terminal.String(), func(t *testing.T) {
 			service, client := newCodeModeActionService(t, terminal, false, false)
 			turn := service.openTurn(t, client, "action-turn")
-			if err := turn.peer.Send(actionDelegateFrame(1, turn.code.ID())); err != nil {
-				t.Fatal(err)
-			}
-			assertActionDelegateOutcome(t, turn.peer, 1, terminal)
+			assertActionOutcome(t, turn.callbacks.settle(t, echoAction(fixtureInput)), terminal)
 			assertActionReceiptEvents(t, turn.store, turn.session.ID, terminal)
 			storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 			assertActionAttribution(t, service, turn.session)
@@ -488,11 +484,8 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 		t.Fatalf("selected contract has the wrong profile choices or requirements: %+v", schema)
 	}
 
-	input := json.RawMessage(`{"arguments":{"value":"fixture input"},"execution_profile_id":"service"}`)
-	if err := turn.peer.Send(actionDelegateFrameWithInput(30, turn.code.ID(), input)); err != nil {
-		t.Fatal(err)
-	}
-	assertActionDelegateOutcome(t, turn.peer, 30, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	input := `{"arguments":{"value":"fixture input"},"execution_profile_id":"service"}`
+	assertActionOutcome(t, turn.callbacks.settle(t, echoAction(input)), pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
 	assertActionReceiptProfile(t, turn.store, turn.session.ID, "service", pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE)
 
@@ -514,25 +507,18 @@ func TestCodeModeReflectedActionOnlySubmitsExplicitNamedIdentity(t *testing.T) {
 		{Id: "caller-without-named", Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY},
 	}
 	turn := service.openTurn(t, client, "named-reflected-action-turn")
-	for i, tc := range []struct{ input, message string }{
+	for _, tc := range []struct{ input, message string }{
 		{`{"arguments":{}}`, "Direct RPC is unavailable"},
 		{`{"arguments":{},"execution_profile_id":"caller"}`, "Direct RPC is unavailable"},
 		{`{"arguments":{},"execution_profile_id":"caller-without-named","run_as_identity_uid":"` + operatorUID + `"}`, "requires an explicit caller profile that permits named approval"},
 	} {
-		id := int64(30 + i)
-		if err := turn.peer.Send(actionDelegateFrameWithInput(id, turn.code.ID(), json.RawMessage(tc.input))); err != nil {
-			t.Fatal(err)
-		}
-		failure := runtimetesting.ReceiveDelegateResponse(t, turn.peer, id, "error")
-		if !strings.Contains(failure.Message, tc.message) {
-			t.Fatalf("reflected input %s produced %q, want %q", tc.input, failure.Message, tc.message)
+		failure := turn.callbacks.settle(t, echoAction(tc.input))
+		if !strings.Contains(failure.GetError(), tc.message) {
+			t.Fatalf("reflected input %s produced %q, want %q", tc.input, failure.GetError(), tc.message)
 		}
 	}
-	input := json.RawMessage(`{"arguments":{"value":"test payload"},"execution_profile_id":"caller","run_as_identity_uid":"` + operatorUID + `"}`)
-	if err := turn.peer.Send(actionDelegateFrameWithInput(33, turn.code.ID(), input)); err != nil {
-		t.Fatal(err)
-	}
-	assertActionDelegateOutcome(t, turn.peer, 33, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	input := `{"arguments":{"value":"test payload"},"execution_profile_id":"caller","run_as_identity_uid":"` + operatorUID + `"}`
+	assertActionOutcome(t, turn.callbacks.settle(t, echoAction(input)), pb.ActionState_ACTION_STATE_SUCCEEDED)
 	request := service.recoveredSubmission(t)
 	if request.GetRunAsIdentityUid() != operatorUID || request.GetExecutionProfileId() != "caller" || request.GetDecidedOnly() {
 		t.Fatalf("unexpected submission envelope: %v", request)
@@ -545,19 +531,18 @@ func TestCodeModeReflectedActionOnlySubmitsExplicitNamedIdentity(t *testing.T) {
 func TestCodeModePendingActionWatchDoesNotBlockCellNotification(t *testing.T) {
 	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, false, true)
 	turn := service.openTurn(t, client, "pending-action-turn")
-	if err := turn.peer.Send(actionDelegateFrame(10, turn.code.ID())); err != nil {
-		t.Fatal(err)
-	}
+	other := newFixturePoolTools(t, turn.code)
+	turn.callbacks.serve(t, turn.dsn)
+	seq := turn.callbacks.appendCall(t, &codemodepb.Call{Request: &codemodepb.Call_InvokeTool{InvokeTool: echoAction(fixtureInput)}})
 	channeltest.ReceiveWithin(t, 3*time.Second, service.watchStarted, "pending Action watch")
-	if err := turn.peer.SendNotification(11, turn.code.ID(), "unrelated-cell", "still running"); err != nil {
-		t.Fatal(err)
+	if reply := other.notify(t, "still running"); reply.GetCommitted() == nil {
+		t.Fatalf("notification reply = %v", reply)
 	}
-	runtimetesting.ReceiveDelegateResponse(t, turn.peer, 11, "ok")
 	if count := queuedNotifications(t, turn.store, turn.session.ConversationID); count != 1 {
 		t.Fatalf("pending Action prevented durable cell notification: queued=%d", count)
 	}
 	close(service.releaseWatch)
-	assertActionDelegateOutcome(t, turn.peer, 10, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionOutcome(t, turn.callbacks.waitReply(t, seq), pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
 	storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }
@@ -565,69 +550,9 @@ func TestCodeModePendingActionWatchDoesNotBlockCellNotification(t *testing.T) {
 func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
 	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
 	turn := service.openTurn(t, client, "uncertain-action-turn")
-	if err := turn.peer.Send(actionDelegateFrame(20, turn.code.ID())); err != nil {
-		t.Fatal(err)
-	}
-	assertActionDelegateOutcome(t, turn.peer, 20, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionOutcome(t, turn.callbacks.settle(t, echoAction(fixtureInput)), pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
 	service.recoveredSubmission(t)
-	storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
-}
-
-func TestCodeModeUnconfirmedActionRejectsOnlyTheToolCall(t *testing.T) {
-	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
-	service.recoveryErr = status.Error(codes.Unavailable, "lookup unavailable")
-	turn := service.openTurn(t, client, "unconfirmed-action-turn")
-	if err := turn.peer.Send(actionDelegateFrame(20, turn.code.ID())); err != nil {
-		t.Fatal(err)
-	}
-	reply := runtimetesting.ReceiveDelegateResponse(t, turn.peer, 20, "error")
-	key := service.recoveredSubmission(t).GetIdempotencyKey()
-	for _, want := range []string{key, "outcome unknown", "Submit response lost", "lookup unavailable"} {
-		if !strings.Contains(reply.Message, want) {
-			t.Fatalf("delegate error %q lacks %q", reply.Message, want)
-		}
-	}
-	// The Service is reachable again, but the original decision is still pending.
-	service.mu.Lock()
-	service.recoveryErr = nil
-	service.mu.Unlock()
-	for i, input := range []map[string]string{
-		{"idempotency_key": key},
-		{"request_id": actionFixtureRequestID},
-		{},
-		{"idempotency_key": key, "request_id": actionFixtureRequestID},
-		{"idempotency_key": "missing"},
-	} {
-		id := int64(21 + i)
-		args, err := json.Marshal(input)
-		if err != nil {
-			t.Fatal(err)
-		}
-		frame := actionDelegateFrameWithInput(id, turn.code.ID(), args)
-		frame.Request.Invocation.ToolName = codemode.ToolName{Name: receiptTool}
-		frame.Request.Invocation.RuntimeToolCallID = fmt.Sprintf("lookup-%d", id)
-		if err := turn.peer.Send(frame); err != nil {
-			t.Fatal(err)
-		}
-		if i >= 2 {
-			runtimetesting.ReceiveDelegateResponse(t, turn.peer, id, "error")
-			continue
-		}
-		reply := runtimetesting.ReceiveDelegateResponse(t, turn.peer, id, "ok")
-		receipt := new(pb.ActionRequest)
-		if err := protojson.Unmarshal(reply.Value.Result, receipt); err != nil || receipt.GetId() != actionFixtureRequestID ||
-			receipt.GetIdempotencyKey() != key || receipt.GetState() != pb.ActionState_ACTION_STATE_DECISION_PENDING {
-			t.Fatalf("recovered receipt: %v %v", receipt, err)
-		}
-	}
-	assertActionAttribution(t, service, turn.session)
-	service.mu.Lock()
-	count := len(service.submissions)
-	service.mu.Unlock()
-	if count != 1 {
-		t.Fatalf("got %d submissions after receipt lookups", count)
-	}
 	storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }
 
@@ -648,22 +573,10 @@ func (s *codeModeActionService) recoveredSubmission(t *testing.T) *pb.SubmitActi
 	return proto.CloneOf(s.submissions[0])
 }
 
-func actionDelegateFrame(id int64, sessionID string) codemode.Frame {
-	return actionDelegateFrameWithInput(id, sessionID, json.RawMessage(`{"value":"fixture input"}`))
-}
+const fixtureInput = `{"value":"fixture input"}`
 
-func actionDelegateFrameWithInput(id int64, sessionID string, input json.RawMessage) codemode.Frame {
-	namespace := "fixture"
-	return codemode.Frame{
-		Type: codemode.DelegateRequest, ID: &id, SessionID: sessionID,
-		Request: &codemode.Delegate{
-			Type: "tool/invoke",
-			Invocation: codemode.ToolInvocation{
-				CellID: "action-cell", RuntimeToolCallID: "runtime-action-call", ToolName: codemode.ToolName{Name: "echo", Namespace: &namespace},
-				ToolKind: "function", Input: input,
-			},
-		},
-	}
+func echoAction(input string) *codemodepb.InvokeTool {
+	return &codemodepb.InvokeTool{Namespace: new("fixture"), Name: "echo", ArgumentsJson: []byte(input)}
 }
 
 func oneActionDefinition(t *testing.T, definitions []protocol.CodeToolDefinition, group, action string) protocol.CodeToolDefinition {
@@ -690,12 +603,8 @@ func assertActionReceiptProfile(t *testing.T, store *sessionstore.Store, session
 	t.Fatalf("durable Action receipts do not contain profile %q", profileID)
 }
 
-func assertActionDelegateOutcome(t *testing.T, peer *runtimetesting.CodeModePeer, wantID int64, state pb.ActionState) {
+func assertActionOutcome(t *testing.T, response *codemodepb.CallResult, state pb.ActionState) {
 	t.Helper()
-	response := runtimetesting.ReceiveDelegateResponse(t, peer, wantID, "ok")
-	if response.Value == nil || response.Value.Type != "tool/result" {
-		t.Fatalf("Action delegate response=%+v, want a tool/result for id=%d", response, wantID)
-	}
 	var result struct {
 		IsError           bool `json:"isError"`
 		StructuredContent struct {
@@ -703,8 +612,8 @@ func assertActionDelegateOutcome(t *testing.T, peer *runtimetesting.CodeModePeer
 			State  string `json:"state"`
 		} `json:"structuredContent"`
 	}
-	if err := json.Unmarshal(response.Value.Result, &result); err != nil {
-		t.Fatalf("decode Action tool result %s: %v", response.Value.Result, err)
+	if err := json.Unmarshal(response.GetToolResultJson(), &result); err != nil {
+		t.Fatalf("decode Action tool result %v: %v", response, err)
 	}
 	switch state {
 	case pb.ActionState_ACTION_STATE_SUCCEEDED:
@@ -797,13 +706,10 @@ func assertActionReceiptEvents(t *testing.T, store *sessionstore.Store, sessionI
 	}
 }
 
-func TestDuplicateToolFinishesCellWithoutHostDispatch(t *testing.T) {
+func TestDuplicateToolFinishesCellWithoutWorkerDispatch(t *testing.T) {
 	call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "catalog-outage", Input: `{"code":"text(1)"}`}
-	store, owner, runtime, live, code, _ := newCodeModeAdvanceFixture(t, call)
-	session, err := store.GetSessionForConversation(t.Context(), owner)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner, runtime, code := newPoolAdvanceFixture(t, call)
+	runtime.pool = &ownerPool{tools: code}
 	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, false, false)
 	service.duplicate = true
 	identity, err := session.ExecutionIdentity()
@@ -820,8 +726,8 @@ func TestDuplicateToolFinishesCellWithoutHostDispatch(t *testing.T) {
 		t.Fatalf("cold catalog tools=%v error=%v", tools, err)
 	}
 	service.publish(t, code)
-	// No fake host response. Preparation must finish the intent on its own.
-	result, err := advanceFixture(t, runtime, owner, live, session)
+	// No worker is running. Preparation must finish the intent on its own.
+	result, err := advanceFixture(t, runtime, owner, nil, session)
 	if err != nil || result != sessionstore.TurnCell {
 		t.Fatalf("advance = (%q, %v), want model-visible tool failure", result, err)
 	}
