@@ -12,6 +12,7 @@ import httpx
 import pytest
 import pytest_bazel
 from fastapi import FastAPI
+from httpx_sse import EventSource
 from pydantic import SecretStr
 
 from dashboard.aiquota.collector import SnapshotFeed
@@ -164,20 +165,6 @@ def cookie(settings: DashboardSettings) -> dict[str, str]:
     return {"Cookie": f"{config.session_cookie_name}={signed}"}
 
 
-async def _next_event(lines: AsyncIterator[str]) -> tuple[str, str]:
-    event: str | None = None
-    data: str | None = None
-    async for line in lines:
-        if line.startswith("event: "):
-            event = line.removeprefix("event: ")
-        elif line.startswith("data: "):
-            data = line.removeprefix("data: ")
-        elif not line and event is not None:
-            assert data is not None
-            return event, data
-    raise AssertionError("event stream ended before an event")
-
-
 async def test_session_probe_checks_only_browser_cookie_and_never_caches(app: FastAPI, cookie: dict[str, str]) -> None:
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app.test") as client:
         for headers in ({}, {"Authorization": "Bearer example-valid-token"}):
@@ -285,28 +272,26 @@ async def test_quota_stream_delivers_while_spending_waits_for_postgres(app: Fast
         ):
             assert spend.headers["content-type"].startswith("text/event-stream")
             assert quota.headers["content-type"].startswith("text/event-stream")
-            quota_lines = quota.aiter_lines().__aiter__()
-            event, data = await _next_event(quota_lines)
-            assert event == "view"
-            event, data = await _next_event(quota_lines)
-            assert event == "health"
-            quota_health = SourceHealth.model_validate_json(data)
+            quota_events = EventSource(quota).aiter_sse()
+            assert (await anext(quota_events)).event == "view"
+            frame = await anext(quota_events)
+            assert frame.event == "health"
+            quota_health = SourceHealth.model_validate_json(frame.data)
             assert quota_health.source == "quota"
             assert quota_health.status is HealthStatus.UNAVAILABLE
             assert not quota_health.waiting
-            spend_lines = spend.aiter_lines().__aiter__()
-            event, data = await _next_event(spend_lines)
-            assert event == "health"
-            waiting_health = SourceHealth.model_validate_json(data)
+            spend_events = EventSource(spend).aiter_sse()
+            frame = await anext(spend_events)
+            assert frame.event == "health"
+            waiting_health = SourceHealth.model_validate_json(frame.data)
             assert waiting_health.source == "spend"
             assert waiting_health.status is HealthStatus.UNAVAILABLE
             assert waiting_health.waiting
             reader.recover()
-            event, data = await _next_event(spend_lines)
-            assert event == "view"
-            event, data = await _next_event(spend_lines)
-            assert event == "health"
-            spend_health = SourceHealth.model_validate_json(data)
+            assert (await anext(spend_events)).event == "view"
+            frame = await anext(spend_events)
+            assert frame.event == "health"
+            spend_health = SourceHealth.model_validate_json(frame.data)
             assert spend_health.status is HealthStatus.HEALTHY
             assert not spend_health.waiting
 

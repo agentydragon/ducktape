@@ -6,14 +6,12 @@
 
 ## CodeQL
 
-[codeql.yml](../../.github/workflows/codeql.yml) scans all six configured languages
-nightly on the default branch and on manual dispatch. It serializes scans and limits
-language jobs to two concurrent runners. PR/push triggers are deliberately absent:
-default setup's per-update language fan-out competed with required CI for runners.
-Findings arrive after merge, on the next successful scan. Manual dispatch can scan a
-selected branch when earlier feedback is useful.
+[codeql.yml](../../.github/workflows/codeql.yml) runs nightly and on manual dispatch.
+It has no PR/push trigger because default setup's per-update language fan-out
+competed with required CI for runners. Scheduled findings arrive after merge;
+dispatch a selected branch when earlier feedback is useful.
 
-For a missing scan, check the scheduled or manual workflow run and its six analyses
+For a missing scan, check the scheduled or manual workflow run and its analyses
 under **Security → Code scanning**. The
 `gh api repos/agentydragon/ducktape/code-scanning/default-setup` readback should
 report `state: not-configured`. If the generated `dynamic/github-code-scanning/codeql`

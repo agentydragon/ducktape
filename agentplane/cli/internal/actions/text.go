@@ -24,10 +24,6 @@ func indented(message proto.Message) (string, error) {
 	return out.String(), nil
 }
 
-func actionEnumText(value string, prefix string) string {
-	return strings.ToLower(strings.TrimPrefix(value, prefix))
-}
-
 func actionLine(action *action_servicepb.Action) (string, error) {
 	line := invocation.Fields(action.GetGroup()+"/"+action.GetName(), invocation.FirstLine(action.GetDescription()))
 	if action.GetProfileMode() == action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_PROFILED {
@@ -43,7 +39,7 @@ func receiptLine(r *action_servicepb.ActionRequest) (string, error) {
 	if _, err := checkedReceipt(r); err != nil {
 		return "", err
 	}
-	state := actionEnumText(r.GetState().String(), "ACTION_STATE_")
+	state := invocation.EnumSuffix(r.GetState().String(), "ACTION_STATE_")
 	line := invocation.Fields(r.GetId(), state, r.GetAction().GetGroup()+"/"+r.GetAction().GetName(), strconv.Quote(r.GetTitle()))
 	if profile := r.GetExecutionProfile(); profile != nil {
 		line += "  profile: " + profile.GetId() + " (" + invocation.FirstLine(profile.GetDescription()) + ")"
@@ -100,7 +96,7 @@ func resultText(result *structpb.Value) (string, error) {
 }
 
 func eventLine(event *action_servicepb.ActionEvent) (string, error) {
-	line := invocation.Fields(strconv.Itoa(int(event.GetSequence())), actionEnumText(event.GetState().String(), "ACTION_STATE_"))
+	line := invocation.Fields(strconv.Itoa(int(event.GetSequence())), invocation.EnumSuffix(event.GetState().String(), "ACTION_STATE_"))
 	if event.GetAt() != nil {
 		if err := event.GetAt().CheckValid(); err != nil {
 			return "", invocation.InvalidResponse("at: %v", err)
@@ -122,6 +118,6 @@ func cancellationLine(cancellation *action_servicepb.CancelActionRequestResponse
 	if err != nil {
 		return "", err
 	}
-	outcome := actionEnumText(cancellation.GetOutcome().String(), "CANCELLATION_OUTCOME_")
+	outcome := invocation.EnumSuffix(cancellation.GetOutcome().String(), "CANCELLATION_OUTCOME_")
 	return invocation.Fields(outcome, requestLine), nil
 }
