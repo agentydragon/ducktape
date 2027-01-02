@@ -59,6 +59,14 @@ def _samples() -> str:
                 "code_mode_cell_claim_duration_seconds_bucket", f'{labels},le="{bucket}"', count, counter=True
             )
     samples.series("code_mode_worker_exits_total", f'{supervisor},reason="exited"', 6, counter=True)
+    for labels, count in (
+        (f'{supervisor},operation="store",outcome="ok"', 40),
+        (f'{supervisor},operation="load",outcome="failed"', 4),
+        (f'{supervisor},operation="store",outcome="limit",limit_reason="saved_value"', 7),
+        (f'{supervisor},operation="tool_call",outcome="limit",limit_reason="call_result_bytes"', 5),
+        (f'{sampler},operation="notify",outcome="limit",limit_reason="call_result_bytes"', 3),
+    ):
+        samples.series("code_mode_callbacks_total", labels, count, counter=True)
     for bucket, count in (("16777216", 2), ("33554432", 5), ("+Inf", 6)):
         samples.series(
             "code_mode_worker_sampled_peak_pss_bytes_bucket", f'{supervisor},le="{bucket}"', count, counter=True
@@ -100,10 +108,16 @@ async def test_code_mode_dashboard_visual(tmp_path: Path, test_outputs: BoundTes
             ("Claims by scan trigger", "rescan"),
             ("Tool calls by scan trigger", "dispatch · notify"),
             ("Tool calls by scan trigger", "result · rescan"),
+            ("Callbacks by outcome", "load · failed"),
+            ("Callbacks by outcome", "store · limit · saved_value"),
+            ("Callbacks by outcome", "tool_call · limit · call_result_bytes"),
+            ("Callbacks by outcome", "notify · limit · call_result_bytes"),
         ):
             await expect(
                 page.get_by_role("region", name=title, exact=True).get_by_text(legend, exact=True)
             ).to_be_visible()
+        callbacks = page.get_by_role("region", name="Callbacks by outcome", exact=True)
+        await expect(callbacks.get_by_text("store · ok", exact=True)).to_have_count(0)
 
 
 if __name__ == "__main__":

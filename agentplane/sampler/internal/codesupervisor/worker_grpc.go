@@ -337,6 +337,16 @@ func (r *workerRPC) YieldOutput(ctx context.Context, _ *codemodepb.YieldOutputRe
 }
 
 func (r *workerRPC) Complete(ctx context.Context, request *codemodepb.CompleteRequest) (*codemodepb.CompleteResponse, error) {
+	reason := request.GetLimitReason()
+	switch reason {
+	case codemodepb.LimitReason_LIMIT_REASON_UNSPECIFIED:
+	case codemodepb.LimitReason_LIMIT_REASON_MEMORY:
+		if request.GetError() == "" {
+			return nil, status.Error(codes.InvalidArgument, "a worker memory limit requires a failed completion")
+		}
+	default:
+		return nil, status.Error(codes.InvalidArgument, "unsupported worker completion limit reason")
+	}
 	r.mu.Lock()
 	if r.ctx.Err() != nil || r.host.ctx.Err() != nil {
 		r.mu.Unlock()
@@ -384,9 +394,7 @@ func (r *workerRPC) Complete(ctx context.Context, request *codemodepb.CompleteRe
 		r.outcome = &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}
 	} else {
 		r.outcome = failed(request.GetError())
-		if reason := request.GetLimitReason(); reason == codemodepb.LimitReason_LIMIT_REASON_MEMORY {
-			r.outcome.LimitReason = reason
-		}
+		r.outcome.LimitReason = reason
 	}
 	close(r.completed)
 	return &codemodepb.CompleteResponse{}, nil

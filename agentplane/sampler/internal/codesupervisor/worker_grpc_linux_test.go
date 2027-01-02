@@ -127,6 +127,45 @@ func TestWorkerRPCRejectsOnlyInvalidOrOversizedRequests(t *testing.T) {
 	}
 }
 
+func TestWorkerCompletionRejectsInapplicableLimitReasons(t *testing.T) {
+	ctx, rpc, client, _ := setupWorkerRPC(t, rpcStore{})
+	commands, err := client.Commands(ctx, &codemodepb.CommandsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := commands.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	const failure = "fixture failure"
+	for _, reason := range []codemodepb.LimitReason{
+		codemodepb.LimitReason_LIMIT_REASON_RUNTIME,
+		codemodepb.LimitReason_LIMIT_REASON_SAVED_VALUE,
+		codemodepb.LimitReason_LIMIT_REASON_CALL_RESULT_BYTES,
+	} {
+		_, err := client.Complete(ctx, &codemodepb.CompleteRequest{
+			Outcome: &codemodepb.CompleteRequest_Error{Error: failure}, LimitReason: reason,
+		})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("completion with %v: %v", reason, err)
+		}
+	}
+	const memory = codemodepb.LimitReason_LIMIT_REASON_MEMORY
+	if _, err := client.Complete(ctx, &codemodepb.CompleteRequest{
+		Outcome: &codemodepb.CompleteRequest_Succeeded{Succeeded: &codemodepb.Committed{}}, LimitReason: memory,
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("successful completion with memory limit: %v", err)
+	}
+	if _, err := client.Complete(ctx, &codemodepb.CompleteRequest{
+		Outcome: &codemodepb.CompleteRequest_Error{Error: failure}, LimitReason: memory,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, rpc.completed)
+	if got := rpc.outcome; got.GetStatus() != codemodepb.Finished_STATUS_FAILED || got.GetLimitReason() != memory {
+		t.Fatalf("worker outcome = %v, want memory limit failure", got)
+	}
+}
+
 func TestWorkerOutputCreditWaitsForCommit(t *testing.T) {
 	firstAppend := make(chan struct{})
 	commit := make(chan struct{})
