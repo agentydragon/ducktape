@@ -69,7 +69,7 @@ func (a *commands) listCommand() *cobra.Command {
 			if !found {
 				return invocation.ClientFailure(invocation.ExitNotFound, "NOT_FOUND", "no ActionGroup %q", args[0])
 			}
-			return invocation.ShowProto(a.Invocation, actions, actionLine, protojson.MarshalOptions{})
+			return invocation.ShowProto(a.Invocation, actions, protojson.MarshalOptions{})
 		}),
 	}
 }
@@ -103,7 +103,7 @@ func (t target) read(ctx context.Context, client action_servicepb.ActionServiceC
 }
 
 func (a *commands) printReceipt(r *action_servicepb.ActionRequest) error {
-	return invocation.ShowProto(a.Invocation, []*action_servicepb.ActionRequest{r}, receiptLine, protojson.MarshalOptions{})
+	return invocation.ShowProto(a.Invocation, []*action_servicepb.ActionRequest{r}, protojson.MarshalOptions{})
 }
 
 func (a *commands) getCommand() *cobra.Command {
@@ -201,7 +201,7 @@ func (a *commands) printResult(r *action_servicepb.ActionRequest) error {
 	if result == nil {
 		result = structpb.NewNullValue()
 	}
-	return invocation.ShowProto(a.Invocation, []*structpb.Value{result}, resultText, protojson.MarshalOptions{})
+	return invocation.ShowProto(a.Invocation, []*structpb.Value{result}, protojson.MarshalOptions{})
 }
 
 func (a *commands) submitCommand() *cobra.Command {
@@ -311,10 +311,10 @@ func (a *commands) post(ctx context.Context, client action_servicepb.ActionServi
 }
 
 func actionState(value string) (action_servicepb.ActionState, error) {
-	name := "ACTION_STATE_" + strings.ToUpper(value)
-	state := action_servicepb.ActionState(action_servicepb.ActionState_value[name])
-	if !actionstate.Valid(state) {
-		return 0, invocation.UsageFailure("unknown Action state %q", value)
+	number, ok := action_servicepb.ActionState_value[value]
+	state := action_servicepb.ActionState(number)
+	if !ok || !actionstate.Valid(state) {
+		return 0, invocation.UsageFailure("--state wants a full ActionState such as ACTION_STATE_SUCCEEDED, got %q", value)
 	}
 	return state, nil
 }
@@ -351,10 +351,10 @@ unlimited). To continue, pass the last item's id as --after.`,
 				}
 				return response.GetActionRequests(), nil
 			}
-			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, (*action_servicepb.ActionRequest).GetId, receiptLine, protojson.MarshalOptions{})
+			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, (*action_servicepb.ActionRequest).GetId, protojson.MarshalOptions{})
 		}),
 	}
-	command.Flags().StringArrayVar(&states, "state", nil, "only requests in this state; repeatable")
+	command.Flags().StringArrayVar(&states, "state", nil, "full ActionState such as ACTION_STATE_SUCCEEDED; repeatable")
 	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
 	command.Flags().StringVar(&after, "after", "", "continue after this request id")
 	return command
@@ -383,7 +383,7 @@ func (a *commands) eventsCommand() *cobra.Command {
 				}
 				return response.GetEvents(), nil
 			}
-			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, (*action_servicepb.ActionEvent).GetSequence, eventLine, protojson.MarshalOptions{})
+			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, (*action_servicepb.ActionEvent).GetSequence, protojson.MarshalOptions{})
 		}),
 	}
 	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
@@ -416,7 +416,7 @@ the original and do not repeat work. After an ambiguous failure (3), cancel agai
 			default:
 				return invocation.InvalidResponse("unrecognized cancellation outcome %q", response.GetOutcome())
 			}
-			if err := invocation.ShowProto(a.Invocation, []*action_servicepb.CancelActionRequestResponse{response}, cancellationLine, protojson.MarshalOptions{}); err != nil {
+			if err := invocation.ShowProto(a.Invocation, []*action_servicepb.CancelActionRequestResponse{response}, protojson.MarshalOptions{}); err != nil {
 				return err
 			}
 			return invocation.ExitWith(code)

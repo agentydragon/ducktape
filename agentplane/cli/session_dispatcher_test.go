@@ -190,7 +190,7 @@ func TestCreateSessionReportsOriginalPinsWhenDispatcherRefuses(t *testing.T) {
 	sessions := &createSessionFixture{createErr: status.Error(codes.FailedPrecondition, "environment identity changed")}
 	env := environmentVars(environmentEndpoint(t, environments))
 	listService(env, "sessions", sessionCreateEndpoint(t, sessions))
-	code, stdout, stderr := invoke(env, "--json", "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
+	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
 		"--environment", "environment-one", "--identity-uid", "original-identity", "--spec", `{"placement":{"centralSamplerV1":{}}}`)
 	if code != invocation.ExitRefused || stdout != "" || !strings.Contains(stderr, "environment-uid-1") || !strings.Contains(stderr, "original-identity") {
 		t.Fatalf("create after replacement: exit %d, stdout %q, stderr %q; want failure with original UIDs", code, stdout, stderr)
@@ -235,7 +235,7 @@ func TestReflectedDispatcher(t *testing.T) {
 	if err := protojson.Unmarshal([]byte(out), &spec); code != 0 || err != nil || spec.GetName() != "SessionSpec" || len(spec.Field) == 0 {
 		t.Fatalf("imported type descriptor: %d %v %s", code, err, errout)
 	}
-	code, out, errout = invoke(env, "--json", "rpc", "sessions", "GetDispatch")
+	code, out, errout = invoke(env, "rpc", "sessions", "GetDispatch")
 	var info struct {
 		Method struct {
 			Name    string

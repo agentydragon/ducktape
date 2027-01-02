@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codesupervisor"
-	fixturepostgres "github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 // This source is linked only into the outage test's supervisor.
@@ -17,7 +17,7 @@ func init() {
 		dsn := os.Getenv("TEST_PG_WAIT_SNAPSHOT_DSN")
 		path := os.Getenv("TEST_PG_WAIT_SNAPSHOT_PATH")
 		return &waitSnapshotHandler{Handler: base(), snapshot: func(ctx context.Context) error {
-			return fixturepostgres.WriteWaitSnapshot(ctx, dsn, path)
+			return postgres.WriteWaitSnapshot(ctx, dsn, path)
 		}}
 	}
 }

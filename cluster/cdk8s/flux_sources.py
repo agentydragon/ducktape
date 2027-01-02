@@ -43,13 +43,13 @@ class Sources:
             chart,
             "external-secrets-source",
             url="https://github.com/external-secrets/external-secrets.git",
-            tag="v2.15.0",
+            tag="v3.0.0",
         )
         self.prometheus_operator = _source(
             chart,
             "prometheus-operator-source",
             url="https://github.com/prometheus-operator/prometheus-operator.git",
-            tag="v0.95.2",
+            tag="v0.96.0",
             description="Prometheus Operator CRDs, split out of the kube-prometheus-stack HelmRelease so a "
             "ServiceMonitor's dependency is the CRD and not Prometheus being healthy. The tag tracks "
             "kube-prometheus-stack's appVersion - bump both together.",
@@ -64,7 +64,7 @@ class Sources:
             chart,
             "sshpiper-source",
             url="https://github.com/tg123/sshpiper.git",
-            tag="v1.6.2",
+            tag="v1.6.4",
             # Keep only the CRD. In particular, plugin/kubernetes/sample.yaml is an example
             # Pipe, not a production route to apply. Flux generates a kustomization.yaml for
             # this plain-YAML path.

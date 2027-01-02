@@ -3,7 +3,7 @@ module ducktape.build/cli-proxy-api
 go 1.26.10
 
 require (
-	github.com/MoeForge/moego v0.1.0-alpha.5
+	github.com/MoeForge/moego v0.1.0-alpha.6
 	github.com/andybalholm/brotli v1.0.6
 	github.com/atotto/clipboard v0.1.4
 	github.com/charmbracelet/bubbles v1.0.0

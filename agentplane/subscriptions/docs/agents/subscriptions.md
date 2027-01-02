@@ -47,17 +47,18 @@ To cancel, call `sessions__CancelSubscription` with top-level `session_id` and
 For a worker, follow completed turns, closure and failures in your current Session's inbox:
 
 ```bash
-agentplane notifications subscribe session WATCHED_SESSION_ID --event turn_ended --event closed --event failed
+agentplane notifications subscribe session WATCHED_SESSION_ID \
+  --event SESSION_EVENT_NAME_TURN_ENDED --event SESSION_EVENT_NAME_CLOSED --event SESSION_EVENT_NAME_FAILED
 ```
 
-Declare at least one interest. Repeat `--event` to select more:
+Declare at least one interest by its exact protobuf enum name. Repeat `--event` to select more:
 
-- `turn_started`: a new active turn is observed.
-- `turn_ended`: a previously active turn is gone from observed activity.
-- `closed`: the Session closes or is archived.
-- `failed`: a new materialization or setup failure, Central Sampler block, native harness launch
+- `SESSION_EVENT_NAME_TURN_STARTED`: a new active turn is observed.
+- `SESSION_EVENT_NAME_TURN_ENDED`: a previously active turn is gone from observed activity.
+- `SESSION_EVENT_NAME_CLOSED`: the Session closes or is archived.
+- `SESSION_EVENT_NAME_FAILED`: a new materialization or setup failure, Central Sampler block, native harness launch
   failure or unexpected exit, or deletion of a required Environment.
-- `status_changed`: the initial snapshot and every meaningful status change. This can be noisy.
+- `SESSION_EVENT_NAME_STATUS_CHANGED`: the initial snapshot and every meaningful status change. This can be noisy.
 
 Use `--session INBOX_SESSION_ID` to choose another inbox you own.
 The two Session IDs must differ. You can follow a Session with your Identity UID automatically.
@@ -118,8 +119,7 @@ not proof that the current head passed required checks.
 ## Health, expiry, and cleanup
 
 Inspect `agentplane notifications subscription ID` (or `agentplane notifications subscriptions` to list) for source failures
-and expiry: the text line shows `expires TIME` and `error KIND` while a failure persists, and `--json`
-has `errorKind`, `error`, `errorSince` and `retryAt`. For a GitHub pull request, `github.subject.retryAt`
+and expiry. Read `expiresAt` and the failure fields `errorKind`, `error`, `errorSince` and `retryAt` in the response. For a GitHub pull request, `github.subject.retryAt`
 shows the next mergeability refresh while the result is pending, without a failure or an inbox notice.
 On inbox reads, `inbox.deliveryError` says why a
 notice could not be delivered and `notice` how far the latest one got. If creation or delivery fails,

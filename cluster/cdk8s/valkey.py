@@ -30,7 +30,7 @@ NAME = "valkey"
 NAMESPACE = "valkey-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/valkey"
 _RELEASE = "redis-operator"
-_OPERATOR_TAG = "v0.27.0"
+_OPERATOR_TAG = "v0.28.1"
 # Lets a `volumeClaimTemplate` edit reach the operator's StatefulSet, which the operator
 # otherwise keeps unchanged: it deletes the StatefulSet without its Pods and creates the new
 # one, which adopts them. An existing Pod keeps its old claim until that claim and the Pod are
@@ -41,7 +41,7 @@ _RECREATE_ANNOTATIONS = {
 }
 
 
-_CHART = ChartPin(repository="https://ot-container-kit.github.io/helm-charts", chart="redis-operator", version="0.27.0")
+_CHART = ChartPin(repository="https://ot-container-kit.github.io/helm-charts", chart="redis-operator", version="0.28.1")
 
 
 def chart(app: App) -> Chart:

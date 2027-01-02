@@ -8,7 +8,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_rulespb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -20,80 +19,6 @@ func rulesWith(targets string) string {
 	return fmt.Sprintf(`{"identity":{"name":"test-agent","uid":"test-uid"},"policies":[{"name":"test-policy","rules":[
 		{"hosts":["api.example.test"],"methods":{"values":["GET"]},"credential":{"name":"test-credential","description":"d","placeholder":"agentplane-credential-test-credential","targets":%s}},
 		{"hosts":["open.example.test"],"credential":null}]}]}`, targets)
-}
-
-func TestRulesTextShowsHowToPresentTheCredential(t *testing.T) {
-	const rule = "test-policy  api.example.test  GET  *  credential test-credential: send "
-	const openRule = "test-policy  open.example.test  *  *"
-	cases := []struct{ name, targets, want string }{
-		{
-			"scheme token", `[{"method":"METHOD_SCHEME_TOKEN","header":"Authorization","scheme":"Bearer"}]`,
-			"Authorization: Bearer agentplane-credential-test-credential",
-		},
-		{
-			"whole header value", `[{"method":"METHOD_WHOLE_VALUE","header":"X-Test-Key"}]`,
-			"X-Test-Key: agentplane-credential-test-credential",
-		},
-		{
-			"basic username", `[{"method":"METHOD_BASIC_USERNAME","header":"Authorization"}]`,
-			"Authorization: Basic with the username agentplane-credential-test-credential",
-		},
-		{
-			"basic password", `[{"method":"METHOD_BASIC_PASSWORD","header":"Authorization"}]`,
-			"Authorization: Basic with the password agentplane-credential-test-credential",
-		},
-		{
-			"basic whole", `[{"method":"METHOD_BASIC_WHOLE","header":"Authorization"}]`,
-			"Authorization: Basic with the whole user:password agentplane-credential-test-credential",
-		},
-		{
-			"JSON field", `[{"method":"METHOD_JSON_FIELD","field":"token"}]`,
-			`the top-level JSON field "token" as agentplane-credential-test-credential`,
-		},
-		{
-			"several targets are alternatives",
-			`[{"method":"METHOD_SCHEME_TOKEN","header":"Authorization","scheme":"Bearer"},{"method":"METHOD_WHOLE_VALUE","header":"X-Test-Key"}]`,
-			"Authorization: Bearer agentplane-credential-test-credential  or  X-Test-Key: agentplane-credential-test-credential",
-		},
-		{
-			"a method from a newer service is named", `[{"method":99}]`,
-			"99 agentplane-credential-test-credential (see --json)",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			rules := &egressrulespb.GetRulesResponse{}
-			if err := protojson.Unmarshal([]byte(rulesWith(tc.targets)), rules); err != nil {
-				t.Fatal(err)
-			}
-			stdout, err := rulesText(rules)
-			want := "identity  test-agent  test-uid\n" + rule + tc.want + "  d\n" + openRule
-			if err != nil || strings.TrimSpace(stdout) != want {
-				t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
-			}
-		})
-	}
-}
-
-func TestRulesTextShowsPostgresConnectionDetailsAndPasswordPlaceholder(t *testing.T) {
-	rules := &egressrulespb.GetRulesResponse{
-		Identity: &identitypb.Identity{Name: "test-agent", Uid: "test-uid"},
-		Policies: []*egressrulespb.Policy{{Name: "database", Rules: []*egressrulespb.Rule{{
-			Postgres: &egressrulespb.PostgresRule{
-				Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
-				Username: "app-reader", ClusterInternal: true,
-			},
-			Credential: &egressrulespb.Credential{
-				Name: "db-reader", Placeholder: "agentplane-credential-db-reader", Description: "read-only database login",
-				Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_POSTGRES_PASSWORD}},
-			},
-		}}}},
-	}
-	stdout, err := rulesText(rules)
-	want := "identity  test-agent  test-uid\ndatabase  postgres postgres.example.test:6432  databases \"application\",\"analytics\"  username \"app-reader\"  cluster-internal  credential db-reader: send PostgreSQL password agentplane-credential-db-reader  read-only database login"
-	if err != nil || strings.TrimSpace(stdout) != want {
-		t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
-	}
 }
 
 // egressFake records the actual gRPC metadata received from the CLI.
@@ -125,16 +50,12 @@ func TestEgressRulesUsesGRPCAndDisplaysTheResponse(t *testing.T) {
 	if err := protojson.Unmarshal([]byte(rulesWith(`[]`)), fake.response); err != nil {
 		t.Fatal(err)
 	}
-	code, output, stderr := invoke(egressEnv(endpoint), "egress", "rules", "--json")
+	code, output, stderr := invoke(egressEnv(endpoint), "egress", "rules")
 	if code != 0 || decodeObject(t, output)["identity"] == nil || strings.Join(fake.authorization(), ",") != "Bearer "+testCredential {
 		t.Fatalf("exit %d, output %q, stderr %q, authorization %v", code, output, stderr, fake.authorization())
 	}
-	code, output, _ = invoke(egressEnv(endpoint), "egress", "rules")
-	if code != 0 || !strings.Contains(output, "api.example.test") {
-		t.Errorf("exit %d, output %q", code, output)
-	}
 	fake.response.Policies = nil
-	code, output, _ = invoke(egressEnv(endpoint), "egress", "rules", "--json")
+	code, output, _ = invoke(egressEnv(endpoint), "egress", "rules")
 	if code != 0 || !strings.Contains(output, `"policies":[]`) {
 		t.Errorf("empty rules: exit %d, output %q", code, output)
 	}

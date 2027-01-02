@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -18,7 +17,6 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const notificationsHelp = `All notification commands call
@@ -27,12 +25,6 @@ the Session Dispatcher, which owns every Session's inbox (its SessionDispatcherS
 Subscriptions deliver notices to a Session inbox, so a long wait costs no turn; send puts a message in
 another Session's inbox. Inbox reads are non-destructive; acknowledgement advances the handled prefix.
 No command here reports an Action outcome; cancel removes a subscription and never cancels an Action.`
-
-const (
-	githubEventPrefix  = "GITHUB_EVENT_NAME_"
-	sessionEventPrefix = "SESSION_EVENT_NAME_"
-	failureKindPrefix  = "SOURCE_FAILURE_KIND_"
-)
 
 var notificationJSONOptions = protojson.MarshalOptions{EmitUnpopulated: true}
 
@@ -116,17 +108,18 @@ func (a *commands) notificationSessionID(flag string) (string, error) {
 	return sessionID, nil
 }
 
-// parseEvents parses NAME[:ACTION[,ACTION]] filters. selectedEvents canonicalizes them after adding presets.
+// parseEvents parses exact protobuf event names and optional webhook actions. selectedEvents canonicalizes them after adding presets.
 func parseEvents(specs []string) ([]*notificationspb.GitHubEventFilter, error) {
 	var filters []*notificationspb.GitHubEventFilter
 	for _, spec := range specs {
 		name, actions, hasActions := strings.Cut(spec, ":")
-		event := notificationspb.GitHubEventName(notificationspb.GitHubEventName_value[githubEventPrefix+strings.ToUpper(name)])
-		if name == "" || event == notificationspb.GitHubEventName_GITHUB_EVENT_NAME_UNSPECIFIED {
-			return nil, invocation.UsageFailure("--event wants NAME[:ACTION[,ACTION]] with a GitHub event name such as issue_comment, got %q", spec)
+		number, ok := notificationspb.GitHubEventName_value[name]
+		event := notificationspb.GitHubEventName(number)
+		if !ok || event == notificationspb.GitHubEventName_GITHUB_EVENT_NAME_UNSPECIFIED {
+			return nil, invocation.UsageFailure("--event wants a full GitHubEventName such as GITHUB_EVENT_NAME_ISSUE_COMMENT[:ACTION[,ACTION]], got %q", spec)
 		}
 		if event == notificationspb.GitHubEventName_GITHUB_EVENT_NAME_MERGEABILITY_CHANGED && hasActions {
-			return nil, invocation.UsageFailure("--event mergeability_changed does not accept actions")
+			return nil, invocation.UsageFailure("--event %s does not accept actions", event)
 		}
 		filter := &notificationspb.GitHubEventFilter{Event: event}
 		if actions != "" {
@@ -242,7 +235,7 @@ func branchHeadEvents() []*notificationspb.GitHubEventFilter {
 }
 
 func addGitHubSubscriptionFlags(command *cobra.Command, events *[]string, checks *bool, checksHelp string, lifetime *optionalInt, key, session *string) {
-	command.Flags().StringArrayVar(events, "event", nil, "repeatable GitHub event selector NAME[:ACTION[,ACTION]]")
+	command.Flags().StringArrayVar(events, "event", nil, "repeatable full GitHubEventName[:ACTION[,ACTION]], e.g. GITHUB_EVENT_NAME_ISSUE_COMMENT:created")
 	command.Flags().BoolVar(checks, "checks", false, checksHelp)
 	command.Flags().Var(lifetime, "lifetime-days", "subscription lifetime in days (service default 7)")
 	command.Flags().StringVar(key, "key", "", "idempotency key; derived from the source if absent")
@@ -264,9 +257,10 @@ func (a *commands) subscribeSessionCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "session SESSION_ID --event EVENT [--event EVENT]... [--session INBOX_SESSION_ID] [--key KEY] [--lifetime-days N]",
 		Short: "Follow selected events on another Session in your inbox",
-		Long: `Select turn_started, turn_ended, closed, failed or status_changed. Status_changed includes
-the initial snapshot. Observations may coalesce, so short turns may be missed. Requires read
-access to the watched Session and ownership of a different receiving Session.`,
+		Long: `Select full protobuf enum names: SESSION_EVENT_NAME_TURN_STARTED, SESSION_EVENT_NAME_TURN_ENDED,
+SESSION_EVENT_NAME_CLOSED, SESSION_EVENT_NAME_FAILED or SESSION_EVENT_NAME_STATUS_CHANGED.
+The status-changed event includes the initial snapshot. Observations may coalesce, so short turns may
+be missed. Requires read access to the watched Session and ownership of a different receiving Session.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
 				return err
@@ -276,9 +270,10 @@ access to the watched Session and ownership of a different receiving Session.`,
 			}
 			interests = nil
 			for _, name := range events {
-				event := notificationspb.SessionEventName(notificationspb.SessionEventName_value[sessionEventPrefix+strings.ToUpper(name)])
-				if name != strings.ToLower(name) || event == notificationspb.SessionEventName_SESSION_EVENT_NAME_UNSPECIFIED {
-					return invocation.UsageFailure("unknown Session event %q: choose turn_started, turn_ended, closed, failed or status_changed", name)
+				number, ok := notificationspb.SessionEventName_value[name]
+				event := notificationspb.SessionEventName(number)
+				if !ok || event == notificationspb.SessionEventName_SESSION_EVENT_NAME_UNSPECIFIED {
+					return invocation.UsageFailure("--event wants a full SessionEventName such as SESSION_EVENT_NAME_TURN_ENDED, got %q", name)
 				}
 				interests = append(interests, event)
 			}
@@ -294,7 +289,7 @@ access to the watched Session and ownership of a different receiving Session.`,
 			return a.createSubscription(ctx, svc, source, key, recipient, lifetime)
 		}),
 	}
-	command.Flags().StringArrayVar(&events, "event", nil, "Session event to follow (required, repeatable)")
+	command.Flags().StringArrayVar(&events, "event", nil, "full SessionEventName such as SESSION_EVENT_NAME_TURN_ENDED (required, repeatable)")
 	command.Flags().Var(&lifetime, "lifetime-days", "subscription lifetime in days (service default 7)")
 	command.Flags().StringVar(&key, "key", "", "idempotency key (default session:SESSION_ID)")
 	command.Flags().StringVar(&recipient, "session", "", "receiving Session ID (default AGENTPLANE_SESSION_ID)")
@@ -335,7 +330,8 @@ With no interest flags, the service's pull-request defaults apply. Select any co
 events) and --checks (unfiltered check_run plus status facts). --checks includes check runs in progress and
 allows the service to repair current check facts. Selections combine. --event adds a granular event filter
 when used with an interest flag. By itself, it replaces the service defaults, for example --event
-issue_comment:created or --event mergeability_changed. mergeability_changed takes no action suffix.
+GITHUB_EVENT_NAME_ISSUE_COMMENT:created or --event GITHUB_EVENT_NAME_MERGEABILITY_CHANGED.
+The mergeability selector takes no action suffix.
 The idempotency key is derived from the source, so repeating the command returns the same subscription,
 and a transient failure (3) is retried by running it again. Pass --key to override the derived key.
 Exit 4 when a changed --lifetime-days (1-30, default 7) meets the same key, because renew changes the
@@ -453,10 +449,10 @@ replaces the defaults when used alone.`,
 }
 
 func (a *commands) showSubscription(subscription *notificationspb.Subscription) error {
-	if subscription == nil && a.JSON() {
-		return a.ShowValue(nil, "")
+	if subscription == nil {
+		return a.ShowJSON(nil)
 	}
-	return invocation.ShowProto(a.Invocation, []*notificationspb.Subscription{subscription}, subscriptionLine, notificationJSONOptions)
+	return invocation.ShowProto(a.Invocation, []*notificationspb.Subscription{subscription}, notificationJSONOptions)
 }
 
 func (a *commands) subscriptionsCommand() *cobra.Command {
@@ -492,7 +488,7 @@ func (a *commands) subscriptionsCommand() *cobra.Command {
 				return out, nil
 			}
 			cursor := func(sub *notificationspb.Subscription) string { return strconv.FormatInt(sub.GetVersion(), 10) }
-			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, cursor, subscriptionLine, notificationJSONOptions)
+			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, cursor, notificationJSONOptions)
 		}),
 	}
 	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
@@ -574,102 +570,6 @@ the inbox.`,
 	}
 	command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
 	return command
-}
-
-func subscriptionLine(subscription *notificationspb.Subscription) (string, error) {
-	if subscription == nil {
-		return "", invocation.InvalidResponse("no subscription in the response")
-	}
-	line := invocation.Fields(subscription.Id, sourceLabel(subscription.Source), "v"+strconv.FormatInt(subscription.GetVersion(), 10))
-	if subscription.ExpiresAt != nil {
-		if err := subscription.ExpiresAt.CheckValid(); err != nil {
-			return "", invocation.InvalidResponse("expires_at: %v", err)
-		}
-		line = invocation.Fields(line, "expires "+subscription.ExpiresAt.AsTime().UTC().Format(time.RFC3339))
-	}
-	if subscription.Cancelled {
-		line += "  cancelled"
-	}
-	if subscription.ErrorKind != nil {
-		line += "  error " + invocation.EnumSuffix(subscription.ErrorKind.String(), failureKindPrefix)
-	}
-	if github := subscription.GetGithub(); github != nil {
-		for _, grant := range github.GetAccess() {
-			line = invocation.Fields(line, githubHealth(fmt.Sprintf("access[%d]", grant.GetInstallationId()), grant))
-		}
-		if v := github.GetSubject(); v != nil {
-			line = invocation.Fields(line, githubHealth("subject", v))
-		}
-		for _, component := range []struct {
-			name   string
-			status *notificationspb.GitHubRefreshStatus
-		}{
-			{"checks", github.GetCheckRuns()},
-			{"statuses", github.GetCommitStatuses()},
-			{"reviews", github.GetReviews()},
-			{"conversation comments", github.GetIssueComments()},
-			{"inline comments", github.GetReviewComments()},
-		} {
-			if component.status != nil {
-				line = invocation.Fields(line, githubHealth(component.name, component.status))
-			}
-		}
-	}
-
-	return line, nil
-}
-
-// Each GitHub observation is refreshed independently; a successful read is timestamped,
-// not a claim that no later event was missed. --json retains the full service response.
-func githubHealth(name string, s interface {
-	GetLastSuccessAt() *timestamppb.Timestamp
-	GetErrorKind() notificationspb.SourceFailureKind
-	GetError() string
-	GetRetryAt() *timestamppb.Timestamp
-},
-) string {
-	state := "not yet checked"
-	if at := s.GetLastSuccessAt(); at != nil {
-		state = "ok at " + at.AsTime().UTC().Format(time.RFC3339)
-	}
-	if kind := s.GetErrorKind(); kind != 0 {
-		state = invocation.EnumSuffix(kind.String(), failureKindPrefix)
-	}
-	if msg := s.GetError(); msg != "" {
-		state += ": " + msg
-	}
-	if at := s.GetRetryAt(); at != nil {
-		state += "; retry " + at.AsTime().UTC().Format(time.RFC3339)
-	}
-	return name + ": " + state
-}
-
-func sourceLabel(source *notificationspb.Source) string {
-	switch provider := source.GetProvider().(type) {
-	case *notificationspb.Source_Session:
-		return "session " + provider.Session.GetSessionId()
-	case *notificationspb.Source_Actions:
-		return "actions " + provider.Actions.GetRequestId()
-	case *notificationspb.Source_Github:
-		return fmt.Sprintf("github %s %s", provider.Github.GetRepository(), subjectLabel(provider.Github.GetSubject()))
-	default:
-		return "unknown source"
-	}
-}
-
-func subjectLabel(subject *notificationspb.GitHubSubject) string {
-	switch kind := subject.GetSubject().(type) {
-	case *notificationspb.GitHubSubject_PullRequest:
-		return fmt.Sprintf("pull_request:%d", kind.PullRequest.GetNumber())
-	case *notificationspb.GitHubSubject_Issue:
-		return fmt.Sprintf("issue:%d", kind.Issue.GetNumber())
-	case *notificationspb.GitHubSubject_Branch:
-		return "branch:" + kind.Branch.GetName()
-	case *notificationspb.GitHubSubject_Commit:
-		return "commit:" + kind.Commit.GetSha()
-	default:
-		return "unknown subject"
-	}
 }
 
 type commands struct {

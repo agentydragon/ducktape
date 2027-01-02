@@ -32,7 +32,7 @@ func TestSubmitWritesItsGeneratedKeyBeforeTheRPCAndGetFindsIt(t *testing.T) {
 		}
 		return &action_servicepb.SubmitActionRequestResponse{ActionRequest: submittedReceipt(request)}, nil
 	}
-	if code := c.run("actions", "submit", "test-group/test-action", "--title", "test title", "--json"); code != 0 {
+	if code := c.run("actions", "submit", "test-group/test-action", "--title", "test title"); code != 0 {
 		t.Fatalf("submit exit %d, stderr %q", code, c.stderr.String())
 	}
 	line := decodeObject(t, c.stderr.String())["idempotency_key"]
@@ -48,19 +48,8 @@ func TestSubmitWritesItsGeneratedKeyBeforeTheRPCAndGetFindsIt(t *testing.T) {
 		created.IdempotencyKey = key
 		return &action_servicepb.QueryActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{created}}, nil
 	}
-	if code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "get", "--key", key, "--json"); code != 0 || decodeObject(t, stdout)["id"] != "test-submitted-request" {
+	if code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "get", "--key", key); code != 0 || decodeObject(t, stdout)["id"] != "test-submitted-request" {
 		t.Errorf("get by generated key: exit %d, stdout %q", code, stdout)
-	}
-}
-
-func TestSubmitAnnouncesAGeneratedKeyAsJSONUnderJSON(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.submit = func(_ context.Context, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
-		return &action_servicepb.SubmitActionRequestResponse{ActionRequest: submittedReceipt(request)}, nil
-	}
-	code, _, stderr := invoke(actionsEnv(endpoint), "--json", "actions", "submit", "test-group/test-action", "--title", "test title")
-	if code != 0 || !strings.Contains(stderr, `"idempotency_key"`) {
-		t.Errorf("exit %d, stderr %q; want the generated key as a JSON object", code, stderr)
 	}
 }
 
@@ -85,7 +74,7 @@ func TestSubmitSendsTypedFieldsAndStructuredArguments(t *testing.T) {
 		}
 		return &action_servicepb.SubmitActionRequestResponse{ActionRequest: submittedReceipt(request)}, nil
 	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--description", "test detail", "--arguments", `{"target":"test-target"}`, "--key", "test-key", "--json")
+	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--description", "test detail", "--arguments", `{"target":"test-target"}`, "--key", "test-key")
 	if code != 0 || decodeObject(t, stdout)["idempotencyKey"] != "test-key" {
 		t.Errorf("exit %d, stdout %q", code, stdout)
 	}
@@ -131,7 +120,7 @@ func TestSubmitReportsRPCFailureWithoutLookingUpTheKey(t *testing.T) {
 	fake.submit = func(context.Context, *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
 		return nil, status.Error(codes.Unavailable, "failed to do connect handshake: service diagnostic")
 	}
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--json")
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
 	got := errorOf(t, stderr)
 	if code != invocation.ExitTransient || stdout != "" || got.Message != "failed to do connect handshake: service diagnostic" || got.Source != "grpc" || fake.count("SubmitActionRequest") != 1 || fake.count("QueryActionRequests") != 0 {
 		t.Fatalf("exit %d, stdout %q, error %+v, calls %+v", code, stdout, got, fake.callLog())
@@ -151,7 +140,7 @@ func TestSubmitReportsUnreadableResponseWithoutLookingUpTheKey(t *testing.T) {
 
 func TestSubmitThatCannotReachTheServiceIsTransient(t *testing.T) {
 	endpoint := "http://" + listenertest.RefusingAddress(t)
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--json")
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
 	if code != invocation.ExitTransient || stdout != "" || errorOf(t, stderr).Source != "grpc" {
 		t.Errorf("exit %d, stdout %q, stderr %q; want an uncommitted transient connect failure", code, stdout, stderr)
 	}
@@ -188,7 +177,7 @@ func TestSubmitWaitFollowsTheRequestWithWatchActionRequest(t *testing.T) {
 		finished.IdempotencyKey = "test-key"
 		return stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: finished})
 	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--wait", "--json")
+	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--wait")
 	if got := decodeObject(t, stdout); code != 0 || got["state"] != "ACTION_STATE_SUCCEEDED" || fake.count("WatchActionRequest") != 1 {
 		t.Errorf("exit %d, stdout %q, calls %+v; want the final receipt from one watch", code, stdout, fake.callLog())
 	}
@@ -206,7 +195,7 @@ func TestSubmitWaitUntilDecisionStopsAtTheDecision(t *testing.T) {
 		decision := testActionRequest("test-submitted-request", action_servicepb.ActionState_ACTION_STATE_ALLOWED)
 		return stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: decision})
 	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--wait", "--until", "decision", "--json")
+	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--wait", "--until", "decision")
 	if got := decodeObject(t, stdout); code != 0 || got["state"] != "ACTION_STATE_ALLOWED" {
 		t.Errorf("exit %d, stdout %q; want the allowed receipt", code, stdout)
 	}
@@ -230,7 +219,7 @@ func TestSubmitWithoutWaitExitsZeroOnceRecorded(t *testing.T) {
 	fake.submit = func(_ context.Context, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
 		return &action_servicepb.SubmitActionRequestResponse{ActionRequest: submittedReceipt(request)}, nil
 	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key", "--json")
+	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "submit", "test-group/test-action", "--title", "test title", "--key", "test-key")
 	if got := decodeObject(t, stdout); code != 0 || got["state"] != "ACTION_STATE_DECISION_PENDING" || fake.count("WatchActionRequest") != 0 {
 		t.Errorf("exit %d, stdout %q, calls %+v; want the pending submission receipt", code, stdout, fake.callLog())
 	}

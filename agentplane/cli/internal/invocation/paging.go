@@ -1,8 +1,6 @@
 package invocation
 
 import (
-	"fmt"
-
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -17,7 +15,7 @@ const (
 // A service without a page-size parameter may return more than requested.
 func ShowProtoPages[C any, Item proto.Message](
 	a *Invocation, limit int, after C, fetch func(after C, size int) ([]Item, error),
-	cursorOf func(Item) C, line func(Item) (string, error), options protojson.MarshalOptions,
+	cursorOf func(Item) C, options protojson.MarshalOptions,
 ) error {
 	if limit < 0 {
 		return UsageFailure("--limit must not be negative")
@@ -42,11 +40,5 @@ func ShowProtoPages[C any, Item proto.Message](
 		}
 		after = cursorOf(page[len(page)-1])
 	}
-	if err := ShowProto(a, items, line, options); err != nil {
-		return err
-	}
-	if !a.asJSON && limit > 0 && len(items) == limit {
-		fmt.Fprintf(a.stderr, "more may follow: --after %v\n", cursorOf(items[len(items)-1]))
-	}
-	return nil
+	return ShowProto(a, items, options)
 }

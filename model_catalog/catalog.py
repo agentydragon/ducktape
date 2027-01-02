@@ -276,18 +276,17 @@ TANA_SONNET = Route(
 TANA_OPUS = Route(Model("claude-opus-4-6", "Claude Opus 4.6"), TANA_CHAT, upstream_model="tana/claude-opus-4-6/high")
 TANA_HAIKU = Route(Model("claude-haiku-4-5", "Haiku 4.5"), TANA_CHAT, upstream_model="tana/claude-haiku-4-5-20251001")
 
-# Latest Claude-subscription entries in the gateway catalogue (2026-11-21):
-# https://github.com/router-for-me/models/blob/40d4d41e5ac3d6adb789be16bd0b380294e8805e/models.json
+# Latest Claude-subscription entries in the gateway catalogue (2027-01-02):
+# https://github.com/router-for-me/models/blob/2261ebd4ecc24848fea201af67a76f152286f3c1/models.json
 # CLIProxyAPI publishes context_length as max_input_tokens and max_completion_tokens
 # as max_tokens. These are gateway declarations, not Max20 account measurements.
-# All four slugs completed small requests through the deployed proxy on 2026-11-21.
 # TODO(#9574): beta-dependent input boundaries and joint input/output capacity remain
 # untested. No request caps or client budgets are inferred.
 _SUBSCRIPTION_OPUS = Model(
-    "claude-opus-5-5", "Opus 5.5", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
+    "claude-opus-5-6", "Opus 5.6", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
 )
 _SUBSCRIPTION_SONNET = Model(
-    "claude-sonnet-5-5", "Sonnet 5.5", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
+    "claude-sonnet-5-6", "Sonnet 5.6", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
 )
 _SUBSCRIPTION_FABLE = Model(
     "claude-fable-5-2", "Fable 5.2", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
@@ -340,31 +339,29 @@ _ANTIGRAVITY_SONNET = Model(
     limits=TokenLimits(max_input_tokens=250_000, max_output_tokens=64_000),
 )
 # Google AI (Gemini). Key from the GEMINI_API_KEY env var (litellm-gemini-key
-# secret). Current-generation lineup only (Gemini 3.x) -- the 2.5 generation,
-# the shut-down gemini-3-pro-preview, and every non-latest 3.x minor version
-# (gemini-3-flash-preview, 3.5-flash, 3.6-flash, 3.1-flash-lite) are dropped,
-# the same "only the newest group" policy as the Codex picker. The
-# gemini-pro-latest/gemini-flash-latest floating aliases are dropped too --
-# redundant with pinning the current models explicitly. Verified against
-# ai.google.dev/gemini-api/docs/models (2026-08-23): Pro is frozen at 3.1
-# (preview) since February 2026 -- no 3.5/3.6/3.7 Pro exists -- while Flash
-# advanced through 3.5 -> 3.6 -> 3.7 (shipped 2026-08-13) on an independent,
-# faster cadence; 3.5-flash-lite is the current lite tier. Remaining specialty
-# SKUs (image, tts, live/bidi, customtools, imagen, veo, "Cyber") are
-# intentionally excluded — add on demand. `gemini-3.1-pro-preview` was tested
-# on 2026-08-30 and did not work with the current credential: Google returned
-# RESOURCE_EXHAUSTED with a quota of 0. It may simply have no quota, but keep it
-# out of the roster until that is verified. Feeds the gemini-clients Terraform
-# key (litellm/keys.py) and public-coder-agent's OpenClaw catalog.
-# Google explicitly labels these as input/output token limits (checked 2026-10-05):
-# https://ai.google.dev/gemini-api/docs/models/gemini-3.7-flash
-# https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite
+# secret). The newest free-tier model of each class, so the newest Flash and
+# Flash-Lite. Google names Hydrogen as the upgrade from its Flash line, and it
+# has no Flash model in the Gemini 4 family:
+# https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-hydrogen
+# Carbon and Neon are not on the free tier. `gemini-3.1-pro-preview` returned
+# RESOURCE_EXHAUSTED with a quota of 0 on 2026-08-30. Specialty SKUs (image, tts,
+# live, imagen, veo) are added on demand. Feeds the gemini-clients key
+# (litellm/keys.py) and public-coder-agent's OpenClaw catalog.
 # These are direct Gemini API declarations, not Antigravity or client budgets.
-_GEMINI_LIMITS = TokenLimits(max_input_tokens=1_048_576, max_output_tokens=65_536)
-
-_GEMINI_FLASH = Model(id="gemini-3.7-flash", display_name="Gemini 3.7 Flash", reasoning=True, limits=_GEMINI_LIMITS)
+# Hydrogen shares one 1,048,576-token window between input, thinking and output,
+# so its input allowance leaves room for the 65,536-token synchronous output limit.
+_GEMINI_FLASH = Model(
+    id="gemini-4-hydrogen",
+    display_name="Gemini 4 Hydrogen",
+    reasoning=True,
+    limits=TokenLimits(max_input_tokens=983_040, max_output_tokens=65_536),
+)
+# https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite
 _GEMINI_FLASH_LITE = Model(
-    id="gemini-3.5-flash-lite", display_name="Gemini 3.5 Flash-Lite", reasoning=False, limits=_GEMINI_LIMITS
+    id="gemini-3.5-flash-lite",
+    display_name="Gemini 3.5 Flash-Lite",
+    reasoning=False,
+    limits=TokenLimits(max_input_tokens=1_048_576, max_output_tokens=65_536),
 )
 
 # Gemini embeddings, same key as the chat lineup. Added for OpenClaw memory search,
@@ -491,19 +488,19 @@ HAIKU_SUBSCRIPTION = Route(
 ANTHROPIC_SUBSCRIPTION_ROUTES = (OPUS_SUBSCRIPTION, SONNET_SUBSCRIPTION, FABLE_SUBSCRIPTION, HAIKU_SUBSCRIPTION)
 ANTHROPIC_API = Upstream(Provider.ANTHROPIC_API, "anthropic", "messages", supports_function_calling=True)
 # Current public Anthropic API models, checked against Anthropic's model overview and
-# per-model API documentation on 2026-10-30. These use fixed unversioned API IDs, adaptive
+# per-model API documentation on 2027-01-02. These use fixed unversioned API IDs, adaptive
 # thinking, all five effort levels, and explicit model-level function calling. Context and
 # output limits are Anthropic's published limits, not measured account capacity.
 # Sources: https://platform.claude.com/docs/en/models/overview and the model-specific pages.
 _ANTHROPIC_API_LIMITS = TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
-OPUS_5_5_API = Route(
-    Model("claude-opus-5-5", "Opus 5.5", _ANTHROPIC_API_LIMITS),
+OPUS_5_6_API = Route(
+    Model("claude-opus-5-6", "Opus 5.6", _ANTHROPIC_API_LIMITS),
     ANTHROPIC_API,
     reasoning_efforts=_ANTHROPIC_5_EFFORTS,
     supports_function_calling=True,
 )
-SONNET_5_5_API = Route(
-    Model("claude-sonnet-5-5", "Sonnet 5.5", _ANTHROPIC_API_LIMITS),
+SONNET_5_6_API = Route(
+    Model("claude-sonnet-5-6", "Sonnet 5.6", _ANTHROPIC_API_LIMITS),
     ANTHROPIC_API,
     reasoning_efforts=_ANTHROPIC_5_EFFORTS,
     supports_function_calling=True,
@@ -522,21 +519,21 @@ FABLE_5_2_API = Route(
     reasoning_efforts=_ANTHROPIC_5_EFFORTS,
     supports_function_calling=True,
 )
-ANTHROPIC_API_ROUTES = (OPUS_5_5_API, SONNET_5_5_API, HAIKU_5_5_API, FABLE_5_2_API)
+ANTHROPIC_API_ROUTES = (OPUS_5_6_API, SONNET_5_6_API, HAIKU_5_5_API, FABLE_5_2_API)
 ANTIGRAVITY_MESSAGES = Upstream(Provider.ANTIGRAVITY, "anthropic", "messages", supports_function_calling=True)
 ANTIGRAVITY_SONNET = Route(
     _ANTIGRAVITY_SONNET, ANTIGRAVITY_MESSAGES, publish_limits=True, reasoning_efforts=_ANTHROPIC_EFFORTS
 )
 ANTIGRAVITY_GEMINI_FLASH = Route(
     Model(
-        id="gemini-3-flash",
-        display_name="Gemini 3 Flash",
-        reasoning=False,
+        id="gemini-3.8-flash-tiered",
+        display_name="Gemini 3.8 Flash",
+        reasoning=True,
         limits=TokenLimits(max_input_tokens=1_048_576, max_output_tokens=65_536),
     ),
     ANTIGRAVITY_MESSAGES,
     publish_limits=True,
-    reasoning_efforts=_ANTIGRAVITY_GEMINI_EFFORTS,
+    reasoning_efforts=("low", "medium", "high"),
 )
 ANTIGRAVITY_GEMINI_FLASH_LITE = Route(
     Model(

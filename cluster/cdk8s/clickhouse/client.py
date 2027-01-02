@@ -53,8 +53,10 @@ AIQUOTA_INGEST_CREDENTIALS = "clickhouse-aiquota-credentials"
 AIQUOTA_HISTORY_USER = "aiquota_history_reader"
 AIQUOTA_HISTORY_CREDENTIALS = "clickhouse-aiquota-history-credentials"
 
+# The `-ubuntu` variant: the default image has no shell, and `langfuse_clickhouse_retention` runs a bash script in it.
 IMAGE = (
-    "clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f"
+    "clickhouse/clickhouse-server:26.12.11.7-ubuntu"
+    "@sha256:2d7589476475853f84c960860b684c90d786d4f6f2133233b2b3a71b3181e6f7"
 )
 _SCHEMA_DIR = "/schema"
 _TMP_DIR = "/tmp"

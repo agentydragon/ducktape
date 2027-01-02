@@ -41,7 +41,8 @@ From a workload Session, subscribe as soon as you create or take over a worker. 
 worker's Session ID so status changes arrive in your own inbox:
 
 ```bash
-agentplane notifications subscribe session WORKER_SESSION_ID --event turn_ended --event closed --event failed
+agentplane notifications subscribe session WORKER_SESSION_ID \
+  --event SESSION_EVENT_NAME_TURN_ENDED --event SESSION_EVENT_NAME_CLOSED --event SESSION_EVENT_NAME_FAILED
 agentplane notifications subscription SUBSCRIPTION_ID
 ```
 
@@ -129,9 +130,9 @@ corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPo
 An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
 its description. To select another allowed profile, use generic `request_action` with the profile ID.
 
-For shell clients, run `agentplane --json rpc environments ListEnvironments '{"limit":50}'` or discover a Sandbox by name with
+For shell clients, run `agentplane rpc environments ListEnvironments '{"limit":50}'` or discover a Sandbox by name with
 `agentplane environments get NAME`. Refresh the selected Sandbox with
-`agentplane --json environments get --uid UID`. Inspect the Action with
+`agentplane environments get --uid UID`. Inspect the Action with
 `agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"ListEnvironments"}'`. Use
 `agentplane session-dispatcher --help` for direct Dispatcher commands when its credentials are
 configured. Read Sessions with `agentplane rpc sessions` and `agentplane rpc history`, as described below.
@@ -380,7 +381,7 @@ From a shell, call the same RPCs as yourself with `agentplane rpc`, using the sa
 MCP recipe. `agentplane rpc SERVICE METHOD` prints a method's request fields:
 
 ```sh
-agentplane --json rpc sessions CreateSession @create-session.json
+agentplane rpc sessions CreateSession @create-session.json
 ```
 
 Put the substituted `sessions__CreateSession` input in `create-session.json` first. Then call

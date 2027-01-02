@@ -98,7 +98,7 @@ def namespace_chart(app: App) -> Chart:
 _CHART = ChartPin(
     repository="oci://ghcr.io/altinity/clickhouse-operator-helm-chart",
     chart="altinity-clickhouse-operator",
-    version="0.27.4",
+    version="0.28.1",
 )
 
 

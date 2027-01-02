@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
 go_library(
     name = "session_dispatcher",
@@ -18,19 +18,5 @@ go_library(
         "//agentplane/proto/sessionplacement",
         "@com_github_spf13_cobra//:cobra",
         "@org_golang_google_protobuf//encoding/protojson",
-    ],
-)
-
-go_test(
-    name = "session_dispatcher_test",
-    size = "small",
-    srcs = [
-        "text_test.go",
-    ],
-    embed = [":session_dispatcher"],
-    deps = [
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
-        "//agentplane/proto:identity_go_proto",
-        "//agentplane/proto:session_go_proto",
     ],
 )

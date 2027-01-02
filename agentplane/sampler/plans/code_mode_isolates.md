@@ -360,18 +360,13 @@ claim per cell, so load spreads again as cells finish.
 
 ## Staging cutover
 
-Add a typed Sampler `code_mode_backend` setting with `codex_stdio` and `postgres_pool` choices.
-First deploy an image that supports both backends with staging still selecting `codex_stdio`. That
-image must route existing cell handles and recover pending calls using the backend that issued the
-handle, independently of which backend the setting selects for new cells. Only then deploy the pool
-with tested limits and the supervisor's restricted database role, and switch new `exec` calls to
-`postgres_pool` by changing the setting. Revert that setting to roll back; keep the pool and its
-database grants until PostgreSQL cells have settled, so their handles and results remain usable.
+Staging now runs new cells through the supervisor and worker pool. The pool-only Sampler was
+deployed before its former host and backend settings were removed. Roll back by pinning a pool-only
+Sampler image that accepts the current settings, leaving the supervisor and its database grants in place.
 
 ### Pool activation gates
 
-Keep staging on `codex_stdio` until every item below is checked against the activation candidates.
-The activation PR should link the evidence for each check.
+These were the planned checks for the cutover. Unchecked items do not have recorded staging evidence here.
 
 - [ ] **Compatible images and database grants.** Pin the Sampler reader and the supervisor with its
       bundled worker on the same Code Mode output protocol. Provision the supervisor login through

@@ -478,7 +478,7 @@ def _values() -> dict[str, object]:
 
 
 _CHART = ChartPin(
-    repository="https://prometheus-community.github.io/helm-charts", chart="kube-prometheus-stack", version="94.4.1"
+    repository="https://prometheus-community.github.io/helm-charts", chart="kube-prometheus-stack", version="96.11.2"
 )
 
 

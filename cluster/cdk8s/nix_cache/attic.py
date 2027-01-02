@@ -162,7 +162,6 @@ def _database(scope: Construct) -> None:
         scope,
         "db",
         ref=DATABASE,
-        image_name=None,
         profile=cluster.OVH_PIRAEUS_SSD,
         # The cache metadata reached 7.4 GB (27k NARs, 1.8M chunks) on the local volume.
         size="24Gi",

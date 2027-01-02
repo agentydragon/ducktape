@@ -8,7 +8,6 @@ go_library(
     srcs = [
         "app.go",
         "egress.go",
-        "egress_text.go",
         "guide.go",
         "rpc.go",
     ],

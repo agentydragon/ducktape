@@ -39,6 +39,7 @@ import polars as pl
 from more_itertools import duplicates_everseen
 
 from finance.augur.frames import FrameSpec
+from finance.augur.model.long_matrix import long_indices, matrix_from_long_frame
 from finance.augur.model.series import IssuerId, PrivateEquityEventKindCode, PrivateEquityRegimeCode
 
 
@@ -170,8 +171,7 @@ class PrivateEquityBundle:
                 f"PE issuer {issuer_id!r}: event_kind_code==TENDER must coincide with sale_opportunity_active==True"
             )
 
-        rollout_idx = np.repeat(np.arange(rollout_count, dtype=np.int64), horizon_months + 1)
-        month_idx = np.tile(np.arange(horizon_months + 1, dtype=np.int64), rollout_count)
+        rollout_idx, month_idx = long_indices(rollout_count=rollout_count, horizon_months=horizon_months)
         row_count = rollout_count * (horizon_months + 1)
         frame = pl.DataFrame(
             {
@@ -244,15 +244,17 @@ class PrivateEquityBundle:
         rollout_count: int,
         horizon_months: int,
     ) -> npt.NDArray:
-        selected = self.frame.filter(pl.col("issuer_id") == str(issuer_id)).sort(["rollout_index", "month_index"])
+        selected = self.frame.filter(pl.col("issuer_id") == str(issuer_id))
         if selected.is_empty():
             raise KeyError(f"private-equity bundle has no rows for issuer {issuer_id!r}")
-        expected_rows = rollout_count * (horizon_months + 1)
-        if selected.height != expected_rows:
-            raise ValueError(
-                f"private-equity bundle for issuer {issuer_id!r} has {selected.height} rows; expected {expected_rows}"
-            )
-        return selected.get_column(column).to_numpy().astype(dtype).reshape((rollout_count, horizon_months + 1))
+        return matrix_from_long_frame(
+            selected,
+            value_column=column,
+            rollout_count=rollout_count,
+            horizon_months=horizon_months,
+            dtype=dtype,
+            label=f"private-equity bundle for issuer {issuer_id!r}",
+        )
 
 
 def _issuer_ids_in_frame(frame: pl.DataFrame) -> list[str]:

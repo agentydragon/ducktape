@@ -6,6 +6,8 @@ load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import", "imported_crds")
 cdk8s_import(
     name = "clickhouseinstallation",
     crd = "@clickhouse_installation_crd//file",
+    # Named, so that `extract_crd` expands the file's many YAML aliases.
+    crd_name = "clickhouseinstallations.clickhouse.altinity.com",
     module_name = "clickhouse_installation_crds",
     module_path = "com/altinity/clickhouse",
     visibility = ["//cluster/cdk8s:__subpackages__"],
@@ -14,6 +16,7 @@ cdk8s_import(
 cdk8s_import(
     name = "clickhousekeeperinstallation",
     crd = "@clickhouse_keeper_installation_crd//file",
+    crd_name = "clickhousekeeperinstallations.clickhouse-keeper.altinity.com",
     jsii_module_path = "com/altinity/clickhouse-keeper",
     module_name = "clickhouse_keeper_installation_crds",
     module_path = "com/altinity/clickhouse_keeper",

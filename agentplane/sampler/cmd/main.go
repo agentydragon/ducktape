@@ -35,12 +35,10 @@ import (
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/coderetention"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/exportmetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	samplerrpc "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -176,11 +174,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		}
 		defer actionClient.Close()
 	}
-	// CLEANUP(added 2027-01-02): recovery of stdio-era intents still needs a host instance identity.
-	// Keep the inert manager until that recovery is removed; it cannot launch a legacy executable.
-	manager := codemode.NewManager(context.Background(), "", settings.GetLogs(),
-		settings.RPCTimeout(), settings.CodeModeMaxYieldTime(), settings.Buffers().JournalQueueEvents)
-	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(manager, store, actionClient, settings.GetJournalCodeModeFrames(), settings.Tools()))
+	runtime := residentruntime.NewPool(store, settings, actionClient)
 	// The health-only listener stays untraced: probes would each start a root span.
 	// The sampler serves no Environment, so it refuses HarnessHost calls routed to one.
 	serverOptions := []grpc.ServerOption{

@@ -95,3 +95,89 @@ records on closure (`pull_request_target`) from the fork's default branch, despi
 fixtures containing no workflows. All 18 ended in `startup_failure`. The jobs API showed **zero jobs**
 across those records. Future runs require Actions to be disabled on the scratch fork before the
 runner creates anything; it checks the repository setting without changing it.
+
+## Follow-up: no-op title edits
+
+**No reliable refresh from a no-op edit.** In the still-mergeable case, neither GET-only nor
+GET plus PATCH found a test merge on the new base in 12 minutes (0/3 in each arm). In the
+conflict-cleared case, GET alone found a current test merge in all three trials at 20.581,
+22.840, and 24.937 seconds. With PATCH, the first parent proofs arrived at 21.165, 4.589,
+and 6.194 seconds, also on GET. Two edited fixtures were ready on the first GET round
+versus none of the GET-only fixtures, but the sample is small, the arms were interleaved
+in fixed order, and PATCH was unnecessary for all three GET-only fixtures. The experiment
+does not establish that the edit itself caused GitHub to compute a merge sooner.
+
+Run `350a25ddb4` used 18 new draft PRs in the same fork, three per case and arm.
+The [GitHub guide](https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database)
+describes test merge computation on a GET, create, or edit. The experiment tested
+a PATCH whose entire body was `{"title":"<the current fixture title>"}`.
+
+Both active arms established their baseline by REST before the push: a parent-verified positive
+for still-mergeable fixtures; a GitHub-reported conflict with the initial PR refs for
+conflict-cleared fixtures. The conflict-cleared case is new: neither earlier run tested it.
+For those fixtures the old base and the head edited the same line. The new base restored the
+original line while advancing the base branch, leaving the head unchanged.
+
+One atomic base-only push ran from 03:09:21.788 to 03:09:24.428 UTC. The experiment polled
+both active arms every 20 seconds for 12 minutes. The edit arm got six PATCHes per minute,
+one per fixture, before the GET cycle on each shared tick. Times are seconds from push return
+to observation completion. The controls got one GET each at the deadline. Timeline reads
+started only after the controls. No PR was retargeted, reopened, or merged.
+
+The follow-up checks positive parent proof independently of PR metadata: the test merge
+must have exactly the pushed base and unchanged head as parents. That matches what the
+[Observer's REST reader](../internal/sources/github/client/pull_requests.go) can accept
+after reading the live base ref independently. The PR's reported `base.sha` is still
+reported in the results. PATCH replies with an old base are logged without an additional
+commit lookup; GET fetches parents for all positive reads.
+
+### Timing and request cost
+
+All 510 post-push responses named the old PR `base.sha` and the unchanged head. Still-mergeable
+active fixtures returned 212 positive GETs, all with the old base as a parent. Conflict-cleared
+active fixtures returned 212 positives with both current parents. The first six proofs
+were all on GET; the later PATCH replies for the three edited conflict-cleared PRs reported
+the same already proven merge SHAs at 60.776, 61.734, and 62.699 seconds. The controls'
+single GETs at the window end all returned `mergeable: null` (720.238–721.454 seconds;
+they received no second probe).
+
+The table excludes fixture creation, baseline, timeline, and cleanup. “—” means the window or
+the single control sample ended without parent proof.
+
+| Case             | Trial | Arm       |                                                       Fork PR | GET polls | Commit GETs | PATCHes | First proven test merge (s) | First proof seen on | PR base at first proof |
+| ---------------- | ----: | --------- | ------------------------------------------------------------: | --------: | ----------: | ------: | --------------------------: | ------------------- | ---------------------- |
+| conflict-cleared |     1 | rest      | [#47](https://github.com/agentydragon-agent/ducktape/pull/47) |        36 |          35 |       0 |                      20.581 | GET                 | old                    |
+| conflict-cleared |     1 | noop_edit | [#48](https://github.com/agentydragon-agent/ducktape/pull/48) |        36 |          35 |      12 |                      21.165 | GET                 | old                    |
+| conflict-cleared |     1 | control   | [#49](https://github.com/agentydragon-agent/ducktape/pull/49) |         1 |           0 |       0 |                           — | —                   | —                      |
+| conflict-cleared |     2 | rest      | [#53](https://github.com/agentydragon-agent/ducktape/pull/53) |        36 |          35 |       0 |                      22.840 | GET                 | old                    |
+| conflict-cleared |     2 | noop_edit | [#54](https://github.com/agentydragon-agent/ducktape/pull/54) |        36 |          36 |      12 |                       4.589 | GET                 | old                    |
+| conflict-cleared |     2 | control   | [#55](https://github.com/agentydragon-agent/ducktape/pull/55) |         1 |           0 |       0 |                           — | —                   | —                      |
+| conflict-cleared |     3 | rest      | [#59](https://github.com/agentydragon-agent/ducktape/pull/59) |        36 |          35 |       0 |                      24.937 | GET                 | old                    |
+| conflict-cleared |     3 | noop_edit | [#60](https://github.com/agentydragon-agent/ducktape/pull/60) |        36 |          36 |      12 |                       6.194 | GET                 | old                    |
+| conflict-cleared |     3 | control   | [#61](https://github.com/agentydragon-agent/ducktape/pull/61) |         1 |           0 |       0 |                           — | —                   | —                      |
+| mergeable        |     1 | rest      | [#50](https://github.com/agentydragon-agent/ducktape/pull/50) |        36 |          35 |       0 |                           — | —                   | —                      |
+| mergeable        |     1 | noop_edit | [#51](https://github.com/agentydragon-agent/ducktape/pull/51) |        36 |          35 |      12 |                           — | —                   | —                      |
+| mergeable        |     1 | control   | [#52](https://github.com/agentydragon-agent/ducktape/pull/52) |         1 |           0 |       0 |                           — | —                   | —                      |
+| mergeable        |     2 | rest      | [#56](https://github.com/agentydragon-agent/ducktape/pull/56) |        36 |          35 |       0 |                           — | —                   | —                      |
+| mergeable        |     2 | noop_edit | [#57](https://github.com/agentydragon-agent/ducktape/pull/57) |        36 |          36 |      12 |                           — | —                   | —                      |
+| mergeable        |     2 | control   | [#58](https://github.com/agentydragon-agent/ducktape/pull/58) |         1 |           0 |       0 |                           — | —                   | —                      |
+| mergeable        |     3 | rest      | [#62](https://github.com/agentydragon-agent/ducktape/pull/62) |        36 |          35 |       0 |                           — | —                   | —                      |
+| mergeable        |     3 | noop_edit | [#63](https://github.com/agentydragon-agent/ducktape/pull/63) |        36 |          36 |      12 |                           — | —                   | —                      |
+| mergeable        |     3 | control   | [#64](https://github.com/agentydragon-agent/ducktape/pull/64) |         1 |           0 |       0 |                           — | —                   | —                      |
+
+GET-only used **426 HTTP requests** (216 PR GETs and 210 commit GETs). The edit arm used
+**502 requests** (216 PR GETs, 214 commit GETs, and 72 PATCHes), 76 more than GET-only.
+The controls added six PR GETs. Baselines used 18 HTTP requests; the timeline check used
+one GET per fixture. There were no request errors during the comparison.
+
+### Trace and cleanup
+
+All 72 no-op edits succeeded and returned the original title. None changed the observed
+`updated_at` from baseline on the six edited PRs. Issue timelines for all 18 fixtures contained
+one `committed` event each and no rename or other edit event. The fork listed zero repository
+webhooks, so there was no delivery log to verify whether GitHub generated an `edited` event.
+The fork showed no edit-related Actions runs. It showed 18 closure workflow records,
+all `startup_failure` with zero jobs. No fork settings were changed.
+
+The runner closed all 18 PRs unmerged and deleted all 36 branches in one atomic push with
+exact leases. A separate remote listing verified that the run prefix was absent.

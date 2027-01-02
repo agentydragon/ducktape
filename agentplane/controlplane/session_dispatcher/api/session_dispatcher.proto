@@ -140,8 +140,11 @@ service SessionDispatcherService {
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Operator only. Applies just the named mutable options; an empty mask makes no change.
   rpc UpdateSessionOptions(UpdateSessionOptionsRequest) returns (UpdateSessionOptionsResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Apply only the mutable Session options selected by the update mask. Unsupported values are refused before committing. Requires an approved request run as an operator Identity with Sessions admin access."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Internal: the central Sampler reads the authoritative options before starting a request.
@@ -585,8 +588,10 @@ message SessionOptions {
     MID_REQUEST_INPUT_CUT = 2;
   }
 
-  // Central Sampler only. An unset value means WAIT. Changes apply from the next request.
-  MidRequestInput mid_request_input = 1 [(buf.validate.field).enum.defined_only = true];
+  MidRequestInput mid_request_input = 1 [
+    (buf.validate.field).enum.defined_only = true,
+    (agentplane.proto.agent_field_description) = "Central Sampler only. MID_REQUEST_INPUT_CUT lets new input end the current request early; MID_REQUEST_INPUT_WAIT or unset keeps it running. Changes apply from the next request."
+  ];
 }
 
 // The current materialization of a Session by its placement owner. Acceptance is durable owner
@@ -757,9 +762,18 @@ message AttachSessionResponse {
 }
 
 message UpdateSessionOptionsRequest {
-  string session_id = 1 [(buf.validate.field).string.uuid = true];
-  SessionOptions options = 2 [(buf.validate.field).required = true];
-  google.protobuf.FieldMask update_mask = 3 [(buf.validate.field).required = true];
+  string session_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Dispatcher Session ID."
+  ];
+  SessionOptions options = 2 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "New values for the options named in update_mask."
+  ];
+  google.protobuf.FieldMask update_mask = 3 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "Comma-separated lowerCamelCase option paths. Only midRequestInput is mutable. An empty mask changes nothing."
+  ];
 }
 
 message UpdateSessionOptionsResponse {

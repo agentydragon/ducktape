@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"os"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
 )
 
 // Guard is used by one sequential scan. Wait outside the database transaction
@@ -114,7 +116,7 @@ func (g *Guard) BeforeBatch(ctx context.Context, sourceBytes int64) error {
 	// Charge the previous batch before reading the file. Never authorize a
 	// write with a sample that went stale during the rate-limit wait.
 	if delay := time.Until(g.next); delay > 0 {
-		if err := wait(ctx, delay); err != nil {
+		if err := contextwait.Wait(ctx, delay); err != nil {
 			return err
 		}
 	}
@@ -138,19 +140,8 @@ func (g *Guard) BeforeBatch(ctx context.Context, sourceBytes int64) error {
 			slog.WarnContext(ctx, "maintenance paused", "reason", reason)
 			paused = reason
 		}
-		if err := wait(ctx, g.interval); err != nil {
+		if err := contextwait.Wait(ctx, g.interval); err != nil {
 			return err
 		}
-	}
-}
-
-func wait(ctx context.Context, delay time.Duration) error {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
 	}
 }

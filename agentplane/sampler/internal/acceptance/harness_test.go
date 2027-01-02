@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -20,10 +22,8 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -35,6 +35,7 @@ import (
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -42,7 +43,7 @@ import (
 const drainTimeout = 2 * time.Second
 
 // These runfiles are set by the test target's x_defs.
-var supervisorRlocation, workerRlocation, codexRlocation, codeModeHostRlocation string
+var supervisorRlocation, workerRlocation, codexRlocation string
 
 type harness struct {
 	settings samplersettings.Settings
@@ -58,8 +59,6 @@ type harness struct {
 	// stopExecutor ends the native executor and its processes, as losing the Environment would.
 	stopExecutor func()
 	supervisor   *poolSupervisor
-	// CLEANUP(added 2027-01-02): drop this fixture after removing legacy wait recovery.
-	legacyHost string
 }
 
 // replica is one running Sampler: what cmd/main.go wires, without its listeners and History export.
@@ -71,11 +70,6 @@ type replica struct {
 
 // newHarness starts a replica; configure adjusts the settings first.
 func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harness {
-	t.Helper()
-	return newHarnessWithLegacyHost(t, runfile(t, codeModeHostRlocation), configure...)
-}
-
-func newHarnessWithLegacyHost(t *testing.T, legacyHost string, configure ...func(*samplerconfig.Settings)) *harness {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	provider := newProvider(t)
@@ -101,14 +95,21 @@ func newHarnessWithLegacyHost(t *testing.T, legacyHost string, configure ...func
 			}},
 		},
 	}
-	config.JournalCodeModeFrames = proto.Bool(true)
 	// A failed case can leave a provider request unanswered; its drain gives up at this deadline.
 	config.ShutdownDrainTimeout = durationpb.New(drainTimeout)
 	config.ShutdownBudget = durationpb.New(drainTimeout + 15*time.Second)
 	for _, adjust := range configure {
 		adjust(config)
 	}
-	settings, err := samplersettings.New(config)
+	encoded, err := protojson.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := samplersettings.LoadServiceSettings(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,6 @@ func newHarnessWithLegacyHost(t *testing.T, legacyHost string, configure ...func
 		caller:       transporttesting.PeerContext(t, t.Context(), transporttesting.NewCA(t).Issue(t, peertls.SessionsURI)),
 		executor:     tap,
 		stopExecutor: stopExecutor,
-		legacyHost:   legacyHost,
 	}
 	h.supervisor = newPoolSupervisor(t, dsn, settings.GetCodeModeCellLimits())
 	h.supervisor.start(t)
@@ -133,9 +133,7 @@ func (h *harness) start(t *testing.T) {
 	t.Helper()
 	store := sessionstore.New(postgres.Open(t, h.dsn), h.settings.DatabaseOperationTimeout(), &h.settings)
 	hub := testwakeups.NewHub(t, h.dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel, sessionstore.ActivityChannel, codemodepool.ActivityChannel)
-	manager := codemode.NewManager(context.Background(), h.legacyHost, h.settings.GetLogs(),
-		h.settings.RPCTimeout(), h.settings.CodeModeMaxYieldTime(), h.settings.Buffers().JournalQueueEvents)
-	runtime := residentruntime.New(store, h.settings, session.NewCodeModeHost(manager, store, nil, h.settings.GetJournalCodeModeFrames(), h.settings.Tools()))
+	runtime := residentruntime.NewPool(store, h.settings, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runtime.Run(ctx, hub) }()

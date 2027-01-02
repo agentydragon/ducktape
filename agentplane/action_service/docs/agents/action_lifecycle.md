@@ -74,7 +74,8 @@ is lost, use `/actions/recovery.md`; do not resubmit or invent a replacement key
 `decision_pending` means waiting for an operator. An allow decision is not execution success.
 `agentplane actions get ID` reads the current decision, execution, and result. Advance
 `agentplane actions events ID --after SEQUENCE` only after recording the returned events.
-`agentplane actions requests` lists yours, newest first, optionally by `--state`.
+`agentplane actions requests` lists yours, newest first. Filter with a full protobuf state name,
+for example `--state ACTION_STATE_SUCCEEDED`.
 
 `agentplane actions wait {ID | --key KEY} [--until decision|terminal]` holds until that condition
 within `--timeout` (30 seconds by default), and `agentplane actions result` waits for `terminal` and

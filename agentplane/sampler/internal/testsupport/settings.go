@@ -3,6 +3,7 @@ package testsupport
 import (
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
 	backoffpb "github.com/agentydragon/ducktape/agentplane/proto/backoff"
@@ -91,4 +92,19 @@ func ResponsesModel() *samplerconfig.Model {
 		ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(),
 		ReasoningEfforts: []string{"", "high"},
 	}
+}
+
+// WithCodeModePoolLimits supplies the limits needed by fixtures that construct a serving Sampler.
+func WithCodeModePoolLimits(config *samplerconfig.Settings) *samplerconfig.Settings {
+	config.CodeModePoolReader = &samplerconfig.CodeModePoolReaderLimits{
+		RecoveryBatch: proto.Int32(4), MaxEventWindow: proto.Int32(8),
+	}
+	config.CodeModePoolCalls = &samplerconfig.CodeModePoolCallLimits{
+		MaxInFlight: proto.Int32(4), RescanInterval: durationpb.New(time.Second),
+	}
+	config.CodeModeCellLimits = &codemodepb.CellLimits{
+		HeapBytes: 16 << 20, ExternalBytes: 1 << 20, RunTime: durationpb.New(time.Minute),
+		UnreadOutputBytes: 512, StoreValueBytes: 64, StoreSessionKeys: 4, StoreSessionBytes: 128, CallResultBytes: 512,
+	}
+	return config
 }

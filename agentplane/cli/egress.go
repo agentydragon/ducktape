@@ -25,7 +25,7 @@ the output, for example with jq; the proxy alone decides what matches a call.`,
 				if err != nil {
 					return invocation.GRPCFailure(ctx, err)
 				}
-				return invocation.ShowProto(a.Invocation, []*egressrulespb.GetRulesResponse{response}, rulesText, protojson.MarshalOptions{EmitUnpopulated: true})
+				return invocation.ShowProto(a.Invocation, []*egressrulespb.GetRulesResponse{response}, protojson.MarshalOptions{EmitUnpopulated: true})
 			}),
 		})
 }

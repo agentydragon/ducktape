@@ -15,7 +15,7 @@ func (r *Driver) applyInterrupt(owner sessionstore.Owner, live *liveHost, interr
 	var cells map[string]*intentrecord.CellStop
 	var processes map[string]*intentrecord.ProcessStop
 	var cleanupErr error
-	if r.poolRead != nil && r.settings.GetCodeModeCellLimits() != nil {
+	if r.poolRead != nil {
 		cleanupErr = r.store.CancelSessionCodeModeCells(cleanupCtx, owner)
 	}
 	delegatesPending := false

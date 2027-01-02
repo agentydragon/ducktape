@@ -33,10 +33,11 @@ type Driver struct {
 	newExecutor     func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
 	openCodeSession func(context.Context, string, sessionstore.Owner, *executor.Executor) (*CodeMode, error)
 
-	codeHost *CodeModeHost
-	poolRead *CodeModePoolReader
-	pool     *ownerPool // present only while this driver owns and serves the Session
-	slot     Slot
+	codeHost  *CodeModeHost
+	poolRead  *CodeModePoolReader
+	poolTools *CodeModeToolBinder
+	pool      *ownerPool // present only while this driver owns and serves the Session
+	slot      Slot
 
 	// continuation is the Session's last completed response that a later request may continue. Only one provider
 	// call runs at a time per Driver.
@@ -58,6 +59,7 @@ type Dependencies struct {
 	OpenCodeSession    func(context.Context, string, sessionstore.Owner, *executor.Executor) (*CodeMode, error)
 	CodeHost           *CodeModeHost
 	CodeModePoolReader *CodeModePoolReader
+	CodeModePoolTools  *CodeModeToolBinder
 }
 
 func New(deps Dependencies, slot Slot) *Driver {
@@ -65,7 +67,7 @@ func New(deps Dependencies, slot Slot) *Driver {
 		store: deps.Store, settings: deps.Settings, providerClients: deps.ProviderClients, cutOnInput: deps.CutOnInput,
 		claimLease: deps.ClaimLease, releaseLease: deps.ReleaseLease,
 		newExecutor: deps.NewExecutor, openCodeSession: deps.OpenCodeSession,
-		codeHost: deps.CodeHost, poolRead: deps.CodeModePoolReader, slot: slot,
+		codeHost: deps.CodeHost, poolRead: deps.CodeModePoolReader, poolTools: deps.CodeModePoolTools, slot: slot,
 	}
 }
 
@@ -332,7 +334,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 	if r.isDraining() {
 		return nil, nil
 	}
-	if r.poolRead != nil && r.settings.GetCodeModeCellLimits() != nil {
+	if r.poolRead != nil {
 		poolCtx, stopPool, err := r.startOwnerPool(ctx, owner, sessionForHost)
 		if err != nil {
 			return nil, &deferredError{cause: err}
@@ -404,7 +406,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			if err != nil {
 				return activeCommand, err
 			}
-			if !r.settings.PoolOnly() {
+			if r.poolRead == nil {
 				if err := r.store.CheckLiveCells(ctx, owner, live != nil); err != nil {
 					return activeCommand, err
 				}
@@ -417,7 +419,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				}
 			}
 			poolWork := false
-			if r.poolRead != nil && r.settings.GetCodeModeCellLimits() != nil {
+			if r.poolRead != nil {
 				poolWork, err = r.store.HasCodeModeWork(ctx, owner)
 				if err != nil {
 					return activeCommand, err
@@ -449,7 +451,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				held = true
 				continue
 			}
-			if !r.settings.PoolOnly() && live == nil && (len(state.Cells) != 0 || runningProcess && r.pool == nil) {
+			if r.poolRead == nil && live == nil && (len(state.Cells) != 0 || runningProcess && r.pool == nil) {
 				live, err = r.connectHost(ctx, sessionID, owner)
 				if errors.Is(err, codemode.ErrHostInstanceChanged) {
 					continue
@@ -599,7 +601,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				}
 				// advance reads the conversation after checking interrupts. Only a
 				// disconnected executor needs an earlier read to decide whether to connect.
-				if !r.settings.PoolOnly() && live == nil {
+				if r.poolRead == nil && live == nil {
 					conversation, readErr := r.store.Read(turnCtx, owner)
 					if readErr != nil {
 						err = readErr
@@ -616,15 +618,8 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 							err = callErr
 							break
 						}
-						needsHost := len(state.Cells) > 0
-						if len(calls) > 0 && calls[0].IsModelTool(samplersettings.ExecEncoding(r.settings.GetModels()[session.Model])) {
-							usesPool, routeErr := r.modelCallUsesPool(turnCtx, owner, calls[0])
-							if routeErr != nil {
-								err = routeErr
-								break
-							}
-							needsHost = needsHost || !usesPool
-						}
+						needsHost := len(state.Cells) > 0 || len(calls) > 0 &&
+							calls[0].IsModelTool(samplersettings.ExecEncoding(r.settings.GetModels()[session.Model]))
 						if needsHost {
 							interrupts, interruptErr := r.store.PendingInterrupts(turnCtx, owner)
 							if interruptErr != nil {
@@ -733,8 +728,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 // failing the execution instead would block a Session whose only open work is a provider request.
 func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.Owner, encoding protocol.ExecEncoding) (bool, error) {
 	if r.poolRead != nil {
-		// The pending pool exec is recoverable under this owner regardless
-		// of what happened to the legacy host or the configured default.
+		// A pending pool exec belongs to the pool regardless of the former host.
 		handle, err := r.store.PendingCodeModeCell(ctx, owner)
 		if err != nil || handle != "" {
 			return false, err
@@ -742,7 +736,7 @@ func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.O
 	}
 	var changed bool
 	var err error
-	if r.settings.PoolOnly() {
+	if r.poolRead != nil {
 		changed, err = r.store.ReconcileRetiredCodeHost(ctx, owner, encoding)
 	} else {
 		changed, err = r.store.ReconcileCodeHostLoss(ctx, owner, r.codeHost.InstanceID(), encoding)

@@ -87,7 +87,7 @@ _PLUGINS_CONFIG = yaml.safe_dump(
 )
 
 
-_CHART = ChartPin(repository="https://kubernetes-sigs.github.io/headlamp/", chart="headlamp", version="0.46.0")
+_CHART = ChartPin(repository="https://kubernetes-sigs.github.io/headlamp/", chart="headlamp", version="0.47.0")
 
 
 def chart(app: App) -> Chart:
@@ -116,6 +116,9 @@ def chart(app: App) -> Chart:
                 },
                 "watchPlugins": True,
             },
+            # Users act under their own OIDC identity, so the Pod's ServiceAccount needs no rights.
+            # The chart keeps its former cluster-admin binding across upgrades unless this is false.
+            "clusterRoleBinding": {"create": False},
             "httpRoute": {
                 "enabled": True,
                 "parentRefs": [{"name": "cluster-gateway", "namespace": "gateway-system"}],

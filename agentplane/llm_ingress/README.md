@@ -106,9 +106,10 @@ PolicyBindings of `route_grants.policy_namespace` through PolicyService (`WatchP
   `route_grants.max_body_bytes` get 413. Pending uploads share 128 MiB of buffer space (or enough for
   one maximum-size body plus a byte if greater). When full, new reservations get 503 (`buffer_full`).
   Observing, the body streams to LiteLLM while the ingress checks it.
-- **WebSocket:** each client message is held until whole. A `response.create` must name a granted route; a
-  `response.interrupt` passes; any other message is refused. Control frames pass at once. The handshake drops
-  `Sec-WebSocket-Extensions`, so no frame is compressed.
+- **WebSocket:** each client message is held until whole. A `response.create` must name a granted route.
+  `response.interrupt` and `response.steer` pass through without selecting a route; they refer to the response
+  on the route already checked for that socket. Any other message is refused. Control frames pass at once.
+  The handshake drops `Sec-WebSocket-Extensions`, so no frame is compressed.
 - **`mode`:** `ROUTE_GRANT_MODE_ENFORCE` refuses: 403 (`not_granted`, `no_route`, `unknown_message`), 400
   (`unreadable`), 413 (`too_large`), 503 (`grants_unavailable`: not yet synced, or a watch failing). A refused
   WebSocket message closes the socket. `ROUTE_GRANT_MODE_OBSERVE` forwards everything and logs

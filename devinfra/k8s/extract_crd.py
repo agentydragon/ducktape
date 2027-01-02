@@ -16,6 +16,13 @@ from typing import Any
 import yaml
 
 
+class _ExpandedDumper(yaml.SafeDumper):
+    """Writes shared nodes out in full: `cdk8s import` refuses a document with more than 100 alias uses."""
+
+    def ignore_aliases(self, data: object) -> bool:
+        return True
+
+
 def _remove_path(document: Any, path: str) -> None:
     """Remove one dotted YAML path; numeric segments index arrays."""
     parts = path.split(".")
@@ -120,7 +127,7 @@ def main() -> None:
                     _remove_path(doc, path)
                 except ValueError as exc:
                     raise SystemExit(str(exc)) from exc
-            args.out.write_text(yaml.dump(doc))
+            args.out.write_text(yaml.dump(doc, Dumper=_ExpandedDumper))
             return
     raise SystemExit(f"No CustomResourceDefinition named {args.name!r} found in {args.bundle}")
 

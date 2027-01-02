@@ -2,7 +2,7 @@
   "antigravity-claude": {
     "maxContextTokens": 1048576,
     "maxOutputTokens": 65536,
-    "model": "antigravity/ant-messages/gemini-3-flash"
+    "model": "antigravity/ant-messages/gemini-3.8-flash-tiered"
   },
   "codex-claude": {
     "haikuModel": "chatgpt-sub/ant-messages/gpt-6-luna",
@@ -14,10 +14,10 @@
     "haikuModel": "google/goog-generate/gemini-3.5-flash-lite",
     "maxContextTokens": 1048576,
     "maxOutputTokens": 65536,
-    "model": "google/goog-generate/gemini-3.7-flash"
+    "model": "google/goog-generate/gemini-4-hydrogen"
   },
   "litellm-claude": {
     "haikuModel": "anthropic-max20/ant-messages/claude-haiku-5-5",
-    "model": "anthropic-max20/ant-messages/claude-sonnet-5-5"
+    "model": "anthropic-max20/ant-messages/claude-sonnet-5-6"
   }
 }

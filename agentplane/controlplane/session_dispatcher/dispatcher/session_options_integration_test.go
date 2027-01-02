@@ -184,8 +184,8 @@ func TestWorkloadCannotSetOptionsOnItsOwnSession(t *testing.T) {
 	_, err = peers.sameNamedIdentity.UpdateSessionOptions(ctx, &dispatcherpb.UpdateSessionOptionsRequest{
 		SessionId: id, Options: &dispatcherpb.SessionOptions{}, UpdateMask: &fieldmaskpb.FieldMask{},
 	})
-	if status.Code(err) != codes.Unauthenticated {
-		t.Errorf("workload UpdateSessionOptions = %v, want Unauthenticated", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("workload UpdateSessionOptions = %v, want PermissionDenied", err)
 	}
 }
 
