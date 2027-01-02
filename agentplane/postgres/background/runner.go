@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/lib/pq"
@@ -61,6 +62,16 @@ type Runner struct {
 	db      *sql.DB
 	options Options
 	paused  string
+}
+
+// OpenPool opens and verifies the pool used by a Set's background migration worker. An empty
+// registry has no worker, so it needs no pool; callers must still construct a Runner to validate
+// the Set and its options.
+func (s Set) OpenPool(ctx context.Context, databaseURL string, maxOpen, maxIdle int) (*sql.DB, error) {
+	if len(s.Migrations) == 0 {
+		return nil, nil
+	}
+	return postgres.Open(ctx, databaseURL, maxOpen, maxIdle)
 }
 
 // Runner returns a Runner over db, a pool of the serving binary's own. Start it after the service serves.

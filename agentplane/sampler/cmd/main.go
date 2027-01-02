@@ -125,11 +125,13 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		return atStartupStage("database_pool_metrics", err)
 	}
 	defer poolMetrics.Unregister()
-	migrationDB, err := postgres.Open(ctx, databaseURL, 2, 2)
+	migrationDB, err := migrations.Background.OpenPool(ctx, databaseURL, 2, 2)
 	if err != nil {
 		return atStartupStage("background_migration_database", err)
 	}
-	defer migrationDB.Close()
+	if migrationDB != nil {
+		defer migrationDB.Close()
+	}
 	migrationRunner, err := migrations.Background.Runner(migrationDB, backgroundOptions)
 	if err != nil {
 		return atStartupStage("background_migrations", err)
