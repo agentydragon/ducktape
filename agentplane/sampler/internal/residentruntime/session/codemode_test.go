@@ -612,9 +612,19 @@ func assertRejectedPoolCall(t *testing.T, runtime *Driver, owner sessionstore.Ow
 		t.Fatalf("rejected call output=%+v, want %q", output, message)
 	}
 	assertToolResultSucceeded(t, runtime.store, owner, callID, false)
-	evidence := storetest.CellResult(t, runtime.store, owner.ConversationID).GetOutput()
-	if evidence.Dispatched == nil || evidence.GetDispatched() || evidence.GetHostError() != nil {
-		t.Fatalf("rejected call made an unverified dispatch or host claim: %v", evidence)
+	var matches int
+	for _, intent := range storetest.CellIntents(t, runtime.store, owner.ConversationID) {
+		if intent.Request.GetCall().GetCallId() != callID {
+			continue
+		}
+		matches++
+		evidence := intent.Result.GetOutput()
+		if evidence == nil || evidence.Dispatched == nil || evidence.GetDispatched() || evidence.GetHostError() != nil {
+			t.Fatalf("rejected call made an unverified dispatch or host claim: %v", evidence)
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("rejected call %q has %d cell intents, want 1", callID, matches)
 	}
 }
 
