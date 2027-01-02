@@ -332,7 +332,8 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    what its rule covers. The Decision records a third decider, the reviewer, beside operator and policy. A turn
    that ends without a call times out to Rai (step 9). It reads through the normal Agentplane reads the CLI wraps (Rai, 2027-01-02 01:08 UTC: "we could
    probably just let the reviewer use normal agentplane CLI to read the session logs etc"), called as RPC tools
-   because it has no Environment to run the CLI in. No writes and no execution: Agentplane has no read-only
+   because it has no Environment to run the CLI in (Rai, 01:09 UTC: "it doesn't actually need an environment so I
+   guess we can keep it running in central without one"). No writes and no execution: Agentplane has no read-only
    Executor mode for Guardian-style local checks. It re-reads rules and consent from the platform record for each
    request rather than trusting its own memory of them.
 5. **What it sees.** The request as recorded: Action, typed arguments, the method's `action` description and field
