@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Any, Protocol, cast
 
 import httpx
@@ -140,15 +140,7 @@ class TanaProxyClient:
             reject_unsupported(optional_params)
             id_token = await self._id_token_for_request(http, refresh_token)
             url, endpoint, body = self._build_request(model, messages, optional_params, streaming=False)
-            response = await http.post(
-                url,
-                json=body,
-                headers={
-                    "Authorization": f"Bearer {id_token}",
-                    "Accept": "application/json",
-                    "Content-Type": "application/json",
-                },
-            )
+            response = await http.post(url, json=body, headers=_headers(id_token, streaming=False))
             raise_for_status(response, endpoint, model)
             return parse_tana_response(response)
 
@@ -170,7 +162,7 @@ class TanaProxyClient:
             reject_unsupported(optional_params)
             id_token = self._id_token_for_request_sync(http, refresh_token)
             url, endpoint, body = self._build_request(model, messages, optional_params, streaming=True)
-            with http.stream("POST", url, json=body, headers=_stream_headers(id_token)) as response:
+            with http.stream("POST", url, json=body, headers=_headers(id_token, streaming=True)) as response:
                 if response.status_code >= 400:
                     response.read()
                     raise_for_status(response, f"{endpoint} streaming", model)
@@ -189,7 +181,7 @@ class TanaProxyClient:
             reject_unsupported(optional_params)
             id_token = await self._id_token_for_request(http, refresh_token)
             url, endpoint, body = self._build_request(model, messages, optional_params, streaming=True)
-            async with http.stream("POST", url, json=body, headers=_stream_headers(id_token)) as response:
+            async with http.stream("POST", url, json=body, headers=_headers(id_token, streaming=True)) as response:
                 if response.status_code >= 400:
                     await response.aread()
                     raise_for_status(response, f"{endpoint} streaming", model)
@@ -199,33 +191,27 @@ class TanaProxyClient:
     def _build_request(
         self, model: str, messages: Sequence[Mapping[str, Any]], optional_params: Mapping[str, Any], *, streaming: bool
     ) -> tuple[str, str, dict[str, Any]]:
+        model = _strip_tana_prefix(model)
+        body: dict[str, Any] = {"isStreaming": streaming}
         if has_tools(optional_params):
             endpoint = "llmProxyNext"
-            body = {
-                "isStreaming": streaming,
-                "args": {
-                    "userContext": self._cfg.tool_user_context,
-                    "messages": normalize_messages(messages),
-                    "options": tana_options(_strip_tana_prefix(model), optional_params, self._cfg),
-                },
-                "dynamicTools": dynamic_tools(optional_params),
+            body["args"] = {
+                "userContext": self._cfg.tool_user_context,
+                "messages": normalize_messages(messages),
+                "options": tana_options(model, optional_params, self._cfg),
             }
+            body["dynamicTools"] = dynamic_tools(optional_params)
         else:
             endpoint = "llmProxy"
-            body = {
-                "isStreaming": streaming,
-                "args": basic_chat_args(
-                    self._cfg.user_context, _strip_tana_prefix(model), messages, optional_params, self._cfg
-                ),
-            }
+            body["args"] = basic_chat_args(self._cfg.user_context, model, messages, optional_params, self._cfg)
         url = f"{self._cfg.functions_base_url.rstrip('/')}/{endpoint}"
         return url, endpoint, body
 
 
-def _stream_headers(id_token: str) -> dict[str, str]:
+def _headers(id_token: str, *, streaming: bool) -> dict[str, str]:
     return {
         "Authorization": f"Bearer {id_token}",
-        "Accept": "text/event-stream, application/json",
+        "Accept": "text/event-stream, application/json" if streaming else "application/json",
         "Content-Type": "application/json",
     }
 
@@ -234,7 +220,12 @@ class TanaLiteLLM(CustomLLM):
     def __init__(self) -> None:
         super().__init__()
         self._base_config = TanaProxyConfig.from_env(include_refresh_token=False)
-        self._clients_by_config: OrderedDict[TanaProxyConfig, _CredentialAwareChatClient] = OrderedDict()
+
+        @lru_cache(maxsize=16)
+        def client_for_config(config: TanaProxyConfig) -> _CredentialAwareChatClient:
+            return self._make_client(config)
+
+        self._client_for_config = client_for_config
 
     def _make_client(self, config: TanaProxyConfig) -> _CredentialAwareChatClient:
         """Build the Tana transport for one resolved model configuration."""
@@ -246,15 +237,7 @@ class TanaLiteLLM(CustomLLM):
         config, provider_options = _litellm_request_config(
             self._base_config, optional_params, api_base=api_base, timeout=timeout
         )
-        client = self._clients_by_config.get(config)
-        if client is None:
-            client = self._make_client(config)
-            self._clients_by_config[config] = client
-            if len(self._clients_by_config) > 16:
-                self._clients_by_config.popitem(last=False)
-        else:
-            self._clients_by_config.move_to_end(config)
-        return client, provider_options
+        return self._client_for_config(config), provider_options
 
     def completion(self, *args: Any, **kwargs: Any) -> ModelResponse:
         try:
