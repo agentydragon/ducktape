@@ -1,7 +1,8 @@
 # loom
 
-The proposed WorldSet pipeline, current implementations, and open work live in
-[PLAN.md](PLAN.md). Loom does not depend on Augur; the historical
+Loom aims to turn prediction-market probabilities and dated evidence into
+forecastable worlds. See the [WorldSet plan](PLAN.md) for implemented pieces
+and open work. Loom does not depend on Augur; the historical
 [PM-reifier spike](../../finance/augur/x/pm_reifier/README.md) is context, not
 an obligation for every Augur provider.
 
