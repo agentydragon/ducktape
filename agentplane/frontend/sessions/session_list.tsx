@@ -150,7 +150,11 @@ function SessionRow({
   const model = summary.attached?.spec?.model;
   const lastEventAt = timestampLabel(summary.lastEventAt);
   const historical = sessionItem.historical === true;
-  const readonly = historical || (environment === null && !sessionItem.session?.status?.acceptsDetachedInput);
+  const readonly =
+    historical ||
+    (environment === null &&
+      sessionItem.session?.placement?.kind.case !== "centralSamplerV1" &&
+      !sessionItem.session?.status?.acceptsDetachedInput);
   const status = sessionDisplayStatus(sessionItem, fresh);
   const archiveBlock = archiveBlockReason(sessionItem, fresh);
   const menu = useRowContextMenu<HTMLDivElement>();
@@ -238,7 +242,7 @@ function SessionRow({
         <SessionMenuItems
           sessionItem={sessionItem}
           environment={environment ?? undefined}
-          environmentUid={(sessionItem.session && sessionEnvironmentUid(sessionItem.session)) || summary.environmentUid}
+          environmentUid={sessionItem.session ? sessionEnvironmentUid(sessionItem.session) : summary.environmentUid}
           harness={harness}
           onNotifications={() => openPanel("notifications")}
           onDeliveryHistory={() => openPanel("delivery")}
@@ -272,7 +276,8 @@ function SessionGroupSection({
   onOpen: OpenSession;
   setArchived: (sessionItem: SessionListItem, archived: boolean) => Promise<void>;
 }): JSX.Element {
-  const deleted = environmentInventoryFresh(inventory) && !group.historical && group.environment === null;
+  const deleted =
+    environmentInventoryFresh(inventory) && !group.historical && group.environmentUid && group.environment === null;
   const suspended = group.environment !== null && environmentSummary(group.environment).kind === "suspended";
   const groupNameStyle = deleted
     ? { textDecoration: "line-through", textDecorationColor: "var(--mantine-color-dimmed)" }
@@ -280,7 +285,7 @@ function SessionGroupSection({
   const groupLabel = (
     <>
       <span className="agentplane-sidebar-list-group-name" style={groupNameStyle}>
-        {group.environmentName}
+        {group.name}
       </span>
     </>
   );
@@ -289,7 +294,9 @@ function SessionGroupSection({
       <div className="agentplane-session-group-links">
         {group.environment === null ? (
           <div className={`agentplane-sidebar-list-group-label${currentEnvironment ? " current" : ""}`}>
-            <GroupStateIcon inventory={inventory} environment={null} historical={group.historical} />
+            {(group.historical || group.environmentUid) && (
+              <GroupStateIcon inventory={inventory} environment={null} historical={group.historical} />
+            )}
             {groupLabel}
           </div>
         ) : (
@@ -307,7 +314,7 @@ function SessionGroupSection({
                   className="agentplane-sidebar-list-group-link"
                   aria-current={currentEnvironment ? "page" : undefined}
                   style={suspended ? { color: ENVIRONMENT_STATUS_MARKS.suspended.color } : undefined}
-                  to={environmentPath(group.environmentName)}
+                  to={environmentPath(group.environment.name)}
                   onClick={onNavigate}
                 >
                   {groupLabel}
@@ -319,7 +326,7 @@ function SessionGroupSection({
         {group.environment?.identityUid && (
           <GroupIdentity
             uid={group.environment.identityUid}
-            environmentName={group.environmentName}
+            environmentName={group.environment.name}
             onNavigate={onNavigate}
           />
         )}
@@ -472,7 +479,7 @@ export function SessionList({
             group={group}
             fresh={fresh}
             current={current}
-            currentEnvironment={group.environment !== null && environmentRoute?.params.name === group.environmentName}
+            currentEnvironment={group.environment !== null && environmentRoute?.params.name === group.environment.name}
             detailed={detailed}
             notices={notices}
             onNavigate={onNavigate}

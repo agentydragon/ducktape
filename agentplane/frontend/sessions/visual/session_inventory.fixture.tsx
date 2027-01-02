@@ -10,7 +10,7 @@ import { launchRoutes } from "../../environments/testing/launch_routes";
 import { volumeRoutes } from "../../environments/testing/volume_routes";
 import { SystemStatus } from "../../system/system";
 import { systemFlags, systemRoutes } from "../../system/testing/system_routes";
-import { sessionFlags } from "../../testing/dispatcher_inventory_fixtures";
+import { addUnplacedSamplerSession, sessionFlags } from "../../testing/dispatcher_inventory_fixtures";
 import { registerRoutes } from "../../testing/fetch_mock";
 import { ageOutage } from "../../testing/outage";
 import { mountPage } from "../../testing/page_frame";
@@ -54,6 +54,7 @@ declare global {
     inventory: {
       failedTurn: typeof failedTurn;
       addProvisioningEnvironment: typeof addProvisioningEnvironment;
+      addUnplacedSamplerSession: typeof addUnplacedSamplerSession;
       IDLE_SESSION: typeof IDLE_SESSION;
       DELETED_ENVIRONMENT_SESSION: typeof DELETED_ENVIRONMENT_SESSION;
       SUSPENDED_SESSION: typeof SUSPENDED_SESSION;
@@ -69,6 +70,7 @@ declare global {
 window.inventory = {
   failedTurn,
   addProvisioningEnvironment,
+  addUnplacedSamplerSession,
   IDLE_SESSION,
   DELETED_ENVIRONMENT_SESSION,
   SUSPENDED_SESSION,

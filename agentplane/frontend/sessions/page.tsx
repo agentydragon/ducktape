@@ -136,8 +136,8 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     (candidate) => sessionItem !== null && Boolean(target) && candidate.uid === target
   );
   // History records only the Environment's UID, so a Session whose Environment is gone shows its short UID.
-  const recordedUid = target || sessionItem?.summary.environmentUid;
-  const environmentLabel = environment?.name || recordedUid?.slice(0, 8) || "Unavailable";
+  const recordedUid = sessionItem?.session && !sessionItem.historical ? target : sessionItem?.summary.environmentUid;
+  const environmentLabel = environment?.name ?? recordedUid?.slice(0, 8) ?? "Unavailable";
   const topbarStatus = sessionDisplayStatus(snapshotItem, sessionActivityFresh(sessionsLive));
   // A failed read of the Session; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
@@ -161,13 +161,17 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   ) : (
     environmentLabel
   );
-  const details = sessionItem?.historical ? (
-    "Historical transcript · read only"
-  ) : (
-    <>
-      {environmentRef} · {harnessName}
-    </>
-  );
+  const detailChoices = sessionItem?.historical
+    ? ["Historical transcript · read only"]
+    : !commandsRequireReadyEnvironment && !recordedUid
+      ? [harnessName]
+      : [
+          <>
+            {environmentRef} · {harnessName}
+          </>,
+          environmentRef,
+          harnessName,
+        ];
   const detached =
     sessionItem?.metadata.sessionId === sessionId &&
     !sessionItem.historical &&
@@ -203,12 +207,10 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
       ? null
       : session?.status?.detached
         ? "Session detached. The previous Environment was deleted. You can still read the conversation."
-        : !materializationUnconfirmed &&
-            !commandsRequireReadyEnvironment &&
-            environment &&
-            inventoryFresh &&
-            !environmentReady(environment)
-          ? "Execution Environment is unavailable. Central sampling controls remain available."
+        : !commandsRequireReadyEnvironment
+          ? !materializationUnconfirmed && target && inventoryFresh && !environmentReady(environment)
+            ? "Execution Environment is unavailable. Central sampling controls remain available."
+            : null
           : sessionItem &&
             inventory.snapshot &&
             (target
@@ -303,14 +305,8 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
               }
             />
           }
-          details={sessionItem && !showConversation && details}
-          detailChoices={
-            sessionItem && showConversation
-              ? sessionItem.historical
-                ? [details]
-                : [details, environmentRef, harnessName]
-              : undefined
-          }
+          details={sessionItem && !showConversation ? detailChoices[0] : undefined}
+          detailChoices={sessionItem && showConversation ? detailChoices : undefined}
           related={
             threadLink && attachment?.status ? <LastSeen status={attachment.status}>{threadLink}</LastSeen> : threadLink
           }
@@ -429,8 +425,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 available={
                   !sessionItem.historical &&
                   !materializationUnconfirmed &&
-                  inventoryFresh &&
-                  (commandsRequireReadyEnvironment ? environmentReady(environment) : environment !== undefined)
+                  (!commandsRequireReadyEnvironment || (inventoryFresh && environmentReady(environment)))
                 }
                 canQueueCommands={canQueueCommands}
                 resumeControl={
