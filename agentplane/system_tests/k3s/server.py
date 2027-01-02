@@ -54,6 +54,11 @@ def launch(
                 # the same token the egress proxy substitutes for an Environment.
                 "--kube-apiserver-arg",
                 f"api-audiences={API_AUDIENCES}",
+                # K3s exits when its SQLite datastore takes over 5 s to compact (kine `MustCommit`), which happens
+                # while a resumed VM is busy. The apiserver is what asks for compaction. A server here lives for
+                # a day or two, so its history stays small without it.
+                "--kube-apiserver-arg",
+                "etcd-compaction-interval=0",
                 "--kubelet-arg",
                 "feature-gates=ImageVolume=true",
                 # Kubelet refreshes mounted Secret volumes on its sync loop (1 min default). Renewal scenarios
