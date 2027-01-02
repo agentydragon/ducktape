@@ -373,7 +373,7 @@ npm.npm_translate_lock(
         "eslint-plugin-import-x": [""],
         "eslint-plugin-react": [""],
         "eslint-plugin-react-hooks": [""],
-        "globals@17.15.0": [""],
+        "globals@17.15.1": [""],
     },
     # Auto-regenerate pnpm-lock.yaml when package.json changes
     update_pnpm_lock = True,
