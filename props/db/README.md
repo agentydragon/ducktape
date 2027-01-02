@@ -20,7 +20,8 @@ Tests never touch production data: they run against their own databases.
 ## Schema and specimen setup
 
 The `examples` materialized view derives whole-snapshot and file-set training examples from
-synced issues and their `critic_scopes_expected_to_recall`. `sync-specimen` refreshes it;
+synced issues and their `critic_scopes_expected_to_recall`. `sync-specimen` invokes
+[`refresh_examples_matview`](sync/sync.py).
 [`examples.py`](examples.py) loads examples by split, and
 [`examples_and_scopes.py`](../agents/critic_dev/recipes/examples_and_scopes.py) exposes them to
 critic-dev agents.
