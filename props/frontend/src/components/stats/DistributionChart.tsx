@@ -23,37 +23,38 @@ export default function DistributionChart({
   const chartRef = useRef<Chart | null>(null);
   const chartConfigRef = useRef({ buckets: { labels: [] as string[], counts: [] as number[] }, title, color });
 
-  const buckets = useMemo(() => {
-    if (values.length === 0) return { labels: [] as string[], counts: [] as number[] };
+  const { buckets, stats } = useMemo(() => {
+    if (values.length === 0) {
+      return { buckets: { labels: [] as string[], counts: [] as number[] }, stats: null };
+    }
+
     const sorted = [...values].sort((a, b) => a - b);
     const min = sorted[0];
     const max = sorted[sorted.length - 1];
-    if (min === max) return { labels: [valueFormat(min)], counts: [values.length] };
-
-    const width = (max - min) / numBuckets;
     const labels: string[] = [];
     const counts: number[] = [];
-    for (let index = 0; index < numBuckets; index++) {
-      const low = min + index * width;
-      const high = min + (index + 1) * width;
-      labels.push(`[${valueFormat(low)}, ${valueFormat(high)})`);
-      counts.push(
-        values.filter((value) => value >= low && (index === numBuckets - 1 ? value <= high : value < high)).length
-      );
+    if (min === max) {
+      labels.push(valueFormat(min));
+      counts.push(values.length);
+    } else {
+      const width = (max - min) / numBuckets;
+      for (let index = 0; index < numBuckets; index++) {
+        const low = min + index * width;
+        const high = min + (index + 1) * width;
+        labels.push(`[${valueFormat(low)}, ${valueFormat(high)})`);
+        counts.push(
+          values.filter((value) => value >= low && (index === numBuckets - 1 ? value <= high : value < high)).length
+        );
+      }
     }
-    return { labels, counts };
-  }, [values, numBuckets, valueFormat]);
 
-  const stats = useMemo(() => {
-    if (values.length === 0) return null;
-    const sorted = [...values].sort((a, b) => a - b);
     const n = sorted.length;
     const mean = sorted.reduce((sum, value) => sum + value, 0) / n;
     const median = n % 2 === 0 ? (sorted[n / 2 - 1] + sorted[n / 2]) / 2 : sorted[Math.floor(n / 2)];
     const p10 = sorted[Math.floor(n * 0.1)];
     const p90 = sorted[Math.floor(n * 0.9)];
-    return { n, mean, median, p10, p90 };
-  }, [values]);
+    return { buckets: { labels, counts }, stats: { n, mean, median, p10, p90 } };
+  }, [values, numBuckets, valueFormat]);
 
   chartConfigRef.current = { buckets, title, color };
 
