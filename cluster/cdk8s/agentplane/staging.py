@@ -926,6 +926,10 @@ def environment(*, code_mode_pool: bool = False) -> Environment:
                         else sampler_config.EXEC_ENCODING_JSON,
                         # Keep direct API `none` only where route metadata declares it; empty means no effort.
                         reasoning_efforts=sorted({"", *route.reasoning_efforts}),
+                        # Codex calls this effort `persistent`; the Responses endpoint expects `disabled`.
+                        provider_reasoning_efforts=(
+                            {"persistent": "disabled"} if "persistent" in route.reasoning_efforts else {}
+                        ),
                     )
                 )
                 for route in STAGING_APP_MODELS.central_sampler

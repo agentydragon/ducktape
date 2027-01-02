@@ -44,6 +44,7 @@ from model_catalog.catalog import (
     BASALT_CONTEXT_TOKENS,
     BASALT_MUSE,
     BASALT_QWEN4_ABLITERATED,
+    GPT6_3_ASTRA_RESPONSES,
     OPENAI_API_ROUTES,
     QWEN4_OUTPUT_TOKENS,
     Provider,
@@ -479,6 +480,22 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
     for option in app.models.models:
         if option.model in sampler:
             assert set(option.reasoning_efforts) <= set(sampler[option.model].reasoning_efforts)
+
+
+def test_staging_persistent_effort_matches_the_responses_route(staging_manifests: list[dict[str, Any]]) -> None:
+    route = GPT6_3_ASTRA_RESPONSES.id
+    catalog = mounted_settings.app(staging_manifests)["models"]
+    assert {option["model"] for option in catalog["models"] if "persistent" in option["reasoning_efforts"]} == {route}
+    assert route in catalog["harnesses"]["HARNESS_CODEX"]
+    assert route in catalog["harnesses"]["HARNESS_CENTRAL_SAMPLER"]
+
+    models = json.loads(mounted_settings.central_sampler_json(staging_manifests))["models"]
+    assert "persistent" in models[route]["reasoning_efforts"]
+    assert {
+        model_id: model["provider_reasoning_efforts"]
+        for model_id, model in models.items()
+        if "provider_reasoning_efforts" in model
+    } == {route: {"persistent": "disabled"}}
 
 
 def test_qwen4_chat_picker_and_context() -> None:
