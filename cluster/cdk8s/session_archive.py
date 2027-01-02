@@ -282,7 +282,14 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
         ),
     )
     pod_policy.harden(job)
-    pod_policy.place(job, node_scheduling.HIL_OVH)
+    # Twelve short pods an hour add to the churn that stalls containerd on the OVH hard-disk
+    # workers. The only OVH SSD nodes are the control planes; see "Control-plane scheduling" in
+    # cluster/docs/decisions.md for this exception.
+    pod_policy.place(
+        job,
+        node_scheduling.Placement(node_selector=node_scheduling.HIL_OVH_SSD_NODE_SELECTOR),
+        tolerate_control_plane=True,
+    )
     return job
 
 
