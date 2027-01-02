@@ -21,6 +21,10 @@ the notifications that offer Approve and Deny also follow the
   pattern where it has one.
 - **State is precise and steady.** See [Loading and progress](#loading-and-progress) and the two sections after it.
   An update changes only what changed: no layout jumps, re-mounted trees or blank frames.
+- **The backend owns the rules.** Disable a control or refuse an action only for a reason its service also enforces,
+  and show that service's reason. A rule the UI needs goes into the owning service first: the service refuses the
+  call and, where the UI gates a control on it, reports the blocker in the record the UI watches. The UI adds only
+  what no service can know: whether its own view is current ([Live status and reconnects](#live-status-and-reconnects)).
 - **The phone is a first-class screen.** Check every screen at phone width. What does not fit moves to a menu or a
   new line; narrow side columns never squeeze the main content; no panel covers the work in progress. Hover-only
   controls take no space until shown, and stay visible on touchscreens.
