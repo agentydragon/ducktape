@@ -113,6 +113,7 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 		known[definition.Name] = definition
 	}
 	logger := options.Logger
+	t.addWaitForAction(server)
 	addTool(server, known["list_actions"], logger, func(ctx context.Context, input listActionsInput) (*mcp.CallToolResult, error) {
 		// Reuse this request's snapshot. If tool registration couldn't fetch it, let the generic tool retry.
 		groups := catalog
