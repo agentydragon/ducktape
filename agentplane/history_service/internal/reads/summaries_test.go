@@ -76,14 +76,20 @@ func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 	f := newFixture(t)
 	sessionID := f.session(t, f.history, uniqueEnvironmentUID("columns-"))
+	firstExecutor, secondExecutor := uuid.New(), uuid.New()
 	moment := func(seconds int) time.Time { return testOrigin.Add(time.Duration(seconds) * time.Second) }
 	if _, err := f.db.Exec(`UPDATE session_history_summary SET first_event_at = $2, last_event_at = $3,
-		last_model_activity_at = $4, idle_since = $5, last_turn_status = $6 WHERE session_id = $1`,
-		sessionID, moment(1), moment(2), moment(3), moment(4), int32(eventpb.TurnStatus_TURN_STATUS_COMPLETED)); err != nil {
+		last_model_activity_at = $4, idle_since = $5, last_turn_status = $6,
+		executor_environment_uids = ARRAY[$7::uuid, $8::uuid] WHERE session_id = $1`,
+		sessionID, moment(1), moment(2), moment(3), moment(4), int32(eventpb.TurnStatus_TURN_STATUS_COMPLETED), firstExecutor, secondExecutor); err != nil {
 		t.Fatal(err)
 	}
 
 	got := batch(t, f, sessionID.String())[sessionID.String()]
+
+	if want := idsOf(firstExecutor, secondExecutor); !slices.Equal(got.GetExecutorEnvironmentUids(), want) {
+		t.Fatalf("executor Environment UIDs = %v, want %v", got.GetExecutorEnvironmentUids(), want)
+	}
 
 	times := []time.Time{got.FirstEventAt.AsTime(), got.LastEventAt.AsTime(), got.LastModelActivityAt.AsTime(), got.IdleSince.AsTime()}
 	if want := []time.Time{moment(1), moment(2), moment(3), moment(4)}; !slices.EqualFunc(times, want, time.Time.Equal) {
