@@ -2707,7 +2707,7 @@ which replaced the Environment page's form (operator's card, 12:00 UTC: "Build i
 Sampler Environment is optional and None by default, and required for a preset with a setup script or `cwd`. Only
 Haku's preset has one.
 
-- **Left, per the operator's 16:25 UTC direction (no build go yet):** Haku's preset drops its setup script and
+- **Left, per the operator's 16:25 UTC direction (build go, card 16:30 UTC: "Build it, Haku first"):** Haku's preset drops its setup script and
   `cwd`, and its instructions say where to check out `haku-state` and ducktape, as the Threads preset's do. Then
   the New Session page drops the Sampler Environment select.
 - **Left:** the caller list from the Sampler worker: MCP Edge and orchestration presets, Action callers of
