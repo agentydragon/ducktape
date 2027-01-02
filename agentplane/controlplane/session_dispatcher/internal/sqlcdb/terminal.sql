@@ -4,7 +4,7 @@ INSERT INTO deleted_environment (environment_uid) VALUES ($1) ON CONFLICT DO NOT
 -- Inserting an expired placeholder also serializes acquisition of a missing lease row.
 -- name: LockEnvironmentSessionLeases :exec
 INSERT INTO session_delivery_lease (session_id, holder, expires_at)
-SELECT session_id, sqlc.arg(holder)::uuid, '-infinity'::timestamptz FROM session_record WHERE environment_uid = sqlc.arg(environment_uid)
+SELECT session_id, sqlc.arg(holder)::uuid, '-infinity'::timestamptz FROM session_record WHERE environment_uid = sqlc.arg(environment_uid)::text::uuid
 ORDER BY session_id ON CONFLICT (session_id) DO UPDATE SET session_id = EXCLUDED.session_id;
 
 -- name: RetainDetachedInput :exec
@@ -18,7 +18,7 @@ WITH held AS (
     UPDATE dispatch_record SET state_value = sqlc.arg(queued_state), reason = NULL,
         wake_from_incarnation = NULL, wake_requested_at = NULL, delivery_blocker_kind = NULL,
         wake_assessment = DEFAULT, updated_at = now()
-    WHERE environment_uid = sqlc.arg(environment_uid) AND state_value IN (sqlc.arg(queued_state), sqlc.arg(delivering_state))
+    WHERE environment_uid = sqlc.arg(environment_uid)::text::uuid AND state_value IN (sqlc.arg(queued_state), sqlc.arg(delivering_state))
         AND NOT delivery_attempted AND operation_value = sqlc.arg(submit_input) AND session_id = ANY(sqlc.arg(session_ids)::text[])
     RETURNING session_id
 )
@@ -30,7 +30,7 @@ WITH settled AS (
         state_value = CASE WHEN delivery_attempted OR state_value = sqlc.arg(admitted_state)::integer
             THEN sqlc.arg(unknown_state)::integer ELSE sqlc.arg(failed_state)::integer END,
         reason = 'environment_deleted', updated_at = now()
-    WHERE dispatch_record.environment_uid = sqlc.arg(environment_uid)
+    WHERE dispatch_record.environment_uid = sqlc.arg(environment_uid)::text::uuid
         AND (dispatch_record.state_value IN (sqlc.arg(queued_state), sqlc.arg(delivering_state))
             OR (dispatch_record.state_value = sqlc.arg(admitted_state) AND dispatch_record.operation_value = sqlc.arg(submit_input)))
         AND NOT (dispatch_record.state_value = sqlc.arg(queued_state) AND dispatch_record.operation_value = sqlc.arg(submit_input) AND NOT dispatch_record.delivery_attempted
@@ -46,15 +46,15 @@ UPDATE session_record SET
         WHEN sqlc.arg(in_progress_state)::integer THEN sqlc.arg(unknown_state)::integer ELSE state_value END,
     reason = CASE WHEN state_value IN (sqlc.arg(waiting_state), sqlc.arg(in_progress_state)) THEN 'environment_deleted' ELSE reason END,
     updated_at = CASE WHEN environment_deleted_at IS NULL THEN now() ELSE updated_at END
-WHERE environment_uid = sqlc.arg(environment_uid) AND environment_deleted_at IS NULL;
+WHERE environment_uid = sqlc.arg(environment_uid)::text::uuid AND environment_deleted_at IS NULL;
 
 -- name: DeleteEnvironmentSessionLeases :exec
-DELETE FROM session_delivery_lease WHERE session_id IN (SELECT session_id FROM session_record WHERE environment_uid = $1);
+DELETE FROM session_delivery_lease WHERE session_id IN (SELECT session_id FROM session_record WHERE environment_uid = $1::text::uuid);
 
 -- name: ListEnvironmentUIDs :many
-SELECT d.environment_uid::text AS environment_uid FROM dispatch_record d
-WHERE NOT EXISTS (SELECT FROM deleted_environment e WHERE e.environment_uid = d.environment_uid)
-UNION SELECT s.environment_uid::text FROM session_record s WHERE s.environment_deleted_at IS NULL;
+SELECT COALESCE(d.environment_uid::text, '')::text AS environment_uid FROM dispatch_record d
+WHERE d.environment_uid IS NOT NULL AND NOT EXISTS (SELECT FROM deleted_environment e WHERE e.environment_uid = d.environment_uid)
+UNION SELECT s.environment_uid::text FROM session_record s WHERE s.environment_deleted_at IS NULL AND s.environment_uid IS NOT NULL;
 
 -- name: ReadHandoff :one
 SELECT previous_uid::text AS previous_uid, destination_uid::text AS destination_uid,
@@ -76,12 +76,12 @@ WHERE session_id = sqlc.arg(session_id) AND generation = sqlc.arg(generation) AN
     AND completed_at IS NULL;
 
 -- name: MoveSessionPlacement :exec
-UPDATE session_placement SET generation = generation + 1, environment_uid = sqlc.arg(environment_uid)::uuid
+UPDATE session_placement SET generation = generation + 1, environment_uid = sqlc.arg(environment_uid)::text::uuid
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: MoveSession :exec
 UPDATE session_record SET creation_spec = COALESCE(creation_spec, spec), spec = sqlc.arg(spec),
-    environment_uid = sqlc.arg(environment_uid), environment_deleted_at = NULL, retain_detached_input = false,
+    environment_uid = sqlc.arg(environment_uid)::text::uuid, environment_deleted_at = NULL, retain_detached_input = false,
     activity = NULL, activity_epoch = NULL, wake_from_incarnation = NULL, wake_requested_at = NULL,
     delivery_blocker_kind = NULL, wake_assessment = DEFAULT, updated_at = now()
 WHERE session_id = sqlc.arg(session_id);
@@ -89,5 +89,5 @@ WHERE session_id = sqlc.arg(session_id);
 -- name: MoveDispatches :exec
 UPDATE dispatch_record SET
     receipt_uid = CASE WHEN state_value <> sqlc.arg(queued_state) THEN COALESCE(receipt_uid, environment_uid) END,
-    environment_uid = sqlc.arg(environment_uid)
-WHERE session_id = sqlc.arg(session_id) AND environment_uid = sqlc.arg(previous_uid);
+    environment_uid = sqlc.arg(environment_uid)::text::uuid
+WHERE session_id = sqlc.arg(session_id) AND environment_uid = sqlc.arg(previous_uid)::text::uuid;

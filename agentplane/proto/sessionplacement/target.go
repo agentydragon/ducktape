@@ -34,15 +34,28 @@ func TargetUID(p *sessionpb.SessionPlacement) string {
 	return ""
 }
 
+// HasNoExecutor reports that central Sampler placement omits its fixed executor.
+func HasNoExecutor(p *sessionpb.SessionPlacement) bool {
+	central := p.GetCentralSamplerV1()
+	return central != nil && central.ExecutorEnvironmentUid == nil && validTargetWire(central.ProtoReflect().GetUnknown())
+}
+
 func directUID(uid string, wire []byte) string {
+	if !validTargetWire(wire) {
+		return ""
+	}
+	return uid
+}
+
+func validTargetWire(wire []byte) bool {
 	for len(wire) > 0 {
 		num, _, n := protowire.ConsumeField(wire)
 		if n < 0 || num == 1 {
-			return ""
+			return false
 		}
 		wire = wire[n:]
 	}
-	return uid
+	return true
 }
 
 // ValidExecutor requires a direct Environment UID without routing names or an owner.

@@ -15,6 +15,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -68,14 +69,15 @@ type SessionDelivery interface {
 }
 
 type DeliveryWorker struct {
-	SessionRules *reader.Index[sessionaccess.Rule]
-	PolicyReady  func() error
-	Store        *store.Store
-	Catalog      EnvironmentCatalog
-	Wake         WakeRequester
-	Delivery     SessionDelivery
-	Hub          *wakeups.Hub
-	Logger       *slog.Logger
+	SessionRules  *reader.Index[sessionaccess.Rule]
+	PolicyReady   func() error
+	IdentityNames func(string) (auth.Identity, bool, error)
+	Store         *store.Store
+	Catalog       EnvironmentCatalog
+	Wake          WakeRequester
+	Delivery      SessionDelivery
+	Hub           *wakeups.Hub
+	Logger        *slog.Logger
 	// Claims releases the Identity claims of the Sessions a deleted Environment ends; nil when `identity_claims` is disabled.
 	Claims *SessionClaims
 	// Ready closes after the first complete inventory and pending-work scan.
@@ -266,7 +268,7 @@ func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 		return err
 	}
 	for _, session := range sessions {
-		if _, live := byUID[session.EnvironmentUID]; live {
+		if _, live := byUID[session.EnvironmentUID]; live || session.EnvironmentUID == "" {
 			w.enqueue(session.SessionID)
 		}
 	}
@@ -365,9 +367,13 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 		w.clearRetry(sessionID)
 		return nil
 	}
-	environment, live, err := w.Catalog.GetEnvironmentSnapshot(ctx, stored.EnvironmentUID)
-	if err != nil || !live || environment.UID != stored.EnvironmentUID {
-		return err
+	var environment EnvironmentSnapshot
+	if stored.EnvironmentUID != "" {
+		snapshot, live, err := w.Catalog.GetEnvironmentSnapshot(ctx, stored.EnvironmentUID)
+		if err != nil || !live || snapshot.UID != stored.EnvironmentUID {
+			return err
+		}
+		environment = snapshot
 	}
 	if stored.PlacementGeneration != owner.PlacementGeneration {
 		return nil
@@ -416,11 +422,11 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 	if head != nil && (principalSession.State == store.SessionFailedState || principalSession.State == store.SessionUnknownState) {
 		return w.Store.NoteWaiting(ctx, head.CommandID, owner, "session_unconfirmed")
 	}
-	identity, found, err := w.executionIdentity(ctx, environment)
+	identity, err := w.executionCurrent(ctx, principalSession, environment)
 	if err != nil {
 		return err
 	}
-	if !found || !store.SameIdentity(identity, principalSession.ExecutionIdentity) {
+	if identity == nil {
 		return w.failExecutionIdentity(ctx, principalSession, head, owner)
 	}
 	if queuedSession != nil {
@@ -457,6 +463,13 @@ func (w *DeliveryWorker) executionIdentity(ctx context.Context, environment Envi
 // executionCurrent returns the Identity the Environment names now if it is the exact incarnation recorded
 // for the Session, and nil if it is not.
 func (w *DeliveryWorker) executionCurrent(ctx context.Context, session *store.Session, environment EnvironmentSnapshot) (*identitypb.Identity, error) {
+	if session.EnvironmentUID == "" {
+		identity, err := lookupSessionIdentity(ctx, w.IdentityNames, session.ExecutionIdentity.GetUid())
+		if status.Code(err) == codes.FailedPrecondition {
+			return nil, nil
+		}
+		return identity, err
+	}
 	identity, found, err := w.executionIdentity(ctx, environment)
 	if err != nil || !found || !store.SameIdentity(identity, session.ExecutionIdentity) {
 		return nil, err

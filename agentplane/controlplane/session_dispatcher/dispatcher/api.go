@@ -178,6 +178,24 @@ func Methods(rule auth.Rule) auth.Methods {
 	}
 }
 
+// lookupSessionIdentity resolves the exact Identity for an Environment-free Session.
+func lookupSessionIdentity(ctx context.Context, lookup func(string) (auth.Identity, bool, error), uid string) (*identitypb.Identity, error) {
+	if uid == "" {
+		return nil, status.Error(codes.InvalidArgument, "identity_uid is required")
+	}
+	if lookup == nil {
+		return nil, status.Error(codes.Unavailable, "Identity view unavailable")
+	}
+	identity, found, err := lookup(uid)
+	if err != nil {
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Identity view unavailable", err)
+	}
+	if !found || identity.Name == "" || identity.UID != uid {
+		return nil, status.Error(codes.FailedPrecondition, "Session execution Identity unavailable")
+	}
+	return &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, nil
+}
+
 // namedIdentity is identity with the name the Identity view holds for its UID now, empty once deleted.
 func (s *Service) namedIdentity(ctx context.Context, identity *identitypb.Identity) (*identitypb.Identity, error) {
 	current, _, err := s.IdentityNames(identity.GetUid())
@@ -523,7 +541,7 @@ func (s *Service) commandTarget(ctx context.Context, sessionID string, caller st
 	if err != nil {
 		return nil, apiError(err)
 	}
-	if session.RetainDetachedInput && input {
+	if session.EnvironmentUID == "" || (session.RetainDetachedInput && input) {
 		return session, nil
 	}
 	current, err := s.environment(ctx, session.EnvironmentUID)
@@ -664,64 +682,86 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	identityCaller, checkCallerPlacement := caller.(store.IdentityCaller)
 	_, isAdminActionCaller := caller.(store.AdminActionCaller)
 	isIdentityCaller := checkCallerPlacement || isAdminActionCaller
-	current, err := s.environment(ctx, targetUID)
-	if err != nil {
-		return nil, err
-	}
 	if err := ValidateRuntime(sessionPlacement, request.SetupScript, s.CentralTarget); err != nil {
 		return nil, err
 	}
-	// The Dispatcher is the authority for the Identity a Session executes as: the exact Identity its
-	// Environment names now, recorded once with its UID. ServiceAccounts authenticate platform actors;
-	// they are never Session execution principals.
 	var execution store.SessionExecution
-	if checkCallerPlacement {
-		identity, err := s.authorizeIdentityPlacement(ctx, identityCaller, current)
+	var check func(context.Context) error
+	if sessionplacement.HasNoExecutor(request.GetSpec().GetPlacement()) {
+		resolve := func(ctx context.Context) (*identitypb.Identity, error) {
+			identity, err := lookupSessionIdentity(ctx, s.IdentityNames, identityUID)
+			if err != nil {
+				return nil, err
+			}
+			if checkCallerPlacement {
+				if s.PolicyReady == nil || s.PolicyReady() != nil {
+					return nil, status.Error(codes.Unavailable, "Session policy is unavailable")
+				}
+				if !sessionaccess.Resolve(s.SessionRules, identityKey(identityCaller.Identity)).Allows(identityKey(identity), sessionaccess.Create) {
+					return nil, status.Error(codes.PermissionDenied, "caller may not create a Session for this Identity")
+				}
+			}
+			return identity, s.checkRoute(identity, request.GetSpec().GetModel())
+		}
+		execution.Identity, err = resolve(ctx)
 		if err != nil {
 			return nil, err
 		}
-		execution.Identity = identity
+		check = func(ctx context.Context) error {
+			_, err := resolve(ctx)
+			return err
+		}
 	} else {
-		identity, identityFound, err := s.executionIdentity(ctx, current)
+		current, err := s.environment(ctx, targetUID)
 		if err != nil {
-			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment execution identity unavailable", err)
+			return nil, err
 		}
-		if !identityFound {
-			return nil, status.Error(codes.FailedPrecondition, "Environment execution identity unavailable")
+		if checkCallerPlacement {
+			identity, err := s.authorizeIdentityPlacement(ctx, identityCaller, current)
+			if err != nil {
+				return nil, err
+			}
+			execution.Identity = identity
+		} else {
+			identity, found, err := s.executionIdentity(ctx, current)
+			if err != nil {
+				return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment execution identity unavailable", err)
+			}
+			if !found || identity.GetName() == "" || identity.GetUid() == "" {
+				return nil, status.Error(codes.FailedPrecondition, "Environment execution identity unavailable")
+			}
+			execution.Identity = identity
 		}
-		if identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
-			return nil, status.Error(codes.FailedPrecondition, "Environment execution identity is incomplete")
+		if identityUID != execution.Identity.GetUid() {
+			return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as")
 		}
-		execution.Identity = identity
-	}
-	if identityUID != execution.Identity.GetUid() {
-		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as")
-	}
-	if err := s.checkRoute(execution.Identity, request.GetSpec().GetModel()); err != nil {
-		return nil, err
+		if err := s.checkRoute(execution.Identity, request.GetSpec().GetModel()); err != nil {
+			return nil, err
+		}
+		check = func(ctx context.Context) error {
+			if checkCallerPlacement {
+				return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
+			}
+			latest, err := s.environment(ctx, targetUID)
+			if err != nil {
+				return err
+			}
+			if latest.UID != current.UID || latest.Name != current.Name {
+				return status.Error(codes.FailedPrecondition, "Environment identity changed")
+			}
+			identityNow, found, err := s.executionIdentity(ctx, latest)
+			if err != nil {
+				return rpcerror.Fail(ctx, codes.Unavailable, "Environment execution identity unavailable", err)
+			}
+			if !found || identityNow.GetName() == "" || !store.SameIdentity(identityNow, execution.Identity) {
+				return status.Error(codes.FailedPrecondition, "Environment execution identity changed")
+			}
+			return nil
+		}
 	}
 	commit := func(ctx context.Context) (*store.Session, error) {
-		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), current.UID, sessionPlacement,
-			request.GetSpec(), request.SetupScript, request.GetOptions(), execution, caller, func(ctx context.Context) error {
-				if checkCallerPlacement {
-					return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
-				}
-				latest, err := s.environment(ctx, targetUID)
-				if err != nil {
-					return err
-				}
-				if latest.UID != current.UID || latest.Name != current.Name {
-					return status.Error(codes.FailedPrecondition, "Environment identity changed")
-				}
-				identityNow, found, err := s.executionIdentity(ctx, latest)
-				if err != nil {
-					return rpcerror.Fail(ctx, codes.Unavailable, "Environment execution identity unavailable", err)
-				}
-				if !found || identityNow == nil || identityNow.GetName() == "" || identityNow.GetUid() == "" || !store.SameIdentity(identityNow, execution.Identity) {
-					return status.Error(codes.FailedPrecondition, "Environment execution identity changed")
-				}
-				return nil
-			})
+		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), targetUID, sessionPlacement,
+			request.GetSpec(), request.SetupScript, request.GetOptions(), execution, caller, check)
 	}
 	if s.Claims != nil {
 		row, err = s.Claims.Bind(ctx, execution.Identity, request.GetSessionId(), commit)

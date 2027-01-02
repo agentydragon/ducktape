@@ -63,7 +63,7 @@ func (c *SessionClaims) Bind(ctx context.Context, identity *identitypb.Identity,
 	if err := c.Client.Register(ctx, authIdentity(identity), sessionID); err != nil {
 		switch {
 		case errors.Is(err, identityclaims.ErrIdentityGone):
-			return nil, status.Error(codes.FailedPrecondition, "the Identity the Environment runs as no longer exists")
+			return nil, status.Error(codes.FailedPrecondition, "the Session execution Identity no longer exists")
 		case errors.Is(err, identityclaims.ErrLoginIdentity):
 			return nil, status.Error(codes.FailedPrecondition, identityclaims.ErrLoginIdentity.Error())
 		case errors.Is(err, identityclaims.ErrUnavailable):

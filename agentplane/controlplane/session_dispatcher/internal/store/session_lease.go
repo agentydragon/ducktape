@@ -64,11 +64,13 @@ func ownerMatch(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, owner Sessio
 		return false, err
 	}
 	// Existing owners must still record in-flight results until EndEnvironment classifies them.
-	if err := lockUnendedEnvironment(ctx, q, environmentUID); err != nil {
-		if errors.Is(err, ErrEnvironmentDeleted) {
-			return false, nil
+	if environmentUID != "" {
+		if err := lockUnendedEnvironment(ctx, q, environmentUID); err != nil {
+			if errors.Is(err, ErrEnvironmentDeleted) {
+				return false, nil
+			}
+			return false, err
 		}
-		return false, err
 	}
 	// Admission and Session settlement take this before delivery rows.
 	if err := sessionLock(ctx, q, owner.SessionID); err != nil {

@@ -1,5 +1,5 @@
 -- name: RetainsDetachedInput :one
-SELECT EXISTS (SELECT FROM session_record WHERE session_id = $1 AND environment_uid = $2 AND retain_detached_input);
+SELECT EXISTS (SELECT FROM session_record WHERE session_id = $1 AND environment_uid = $2::text::uuid AND retain_detached_input);
 
 -- name: GetDispatch :one
 SELECT * FROM dispatch_record WHERE command_id = $1;
@@ -13,7 +13,7 @@ INSERT INTO dispatch_record
      created_at, updated_at, wake_assessment,
      actor_identity_uid, actor_identity_pod_name, actor_identity_pod_uid,
      service_spiffe_id, delegated_identity_uid, action_request_id, action_execution_id)
-VALUES (sqlc.arg(command_id), sqlc.arg(session_id), sqlc.arg(environment_uid), sqlc.arg(operation_value),
+VALUES (sqlc.arg(command_id), sqlc.arg(session_id), NULLIF(sqlc.arg(environment_uid)::text, '')::uuid, sqlc.arg(operation_value),
     sqlc.arg(command), sqlc.arg(state_value), sqlc.arg(traceparent), now(), now(), sqlc.arg(wake_assessment),
     sqlc.narg(actor_identity_uid), sqlc.narg(actor_identity_pod_name), sqlc.narg(actor_identity_pod_uid),
     sqlc.narg(service_spiffe_id), sqlc.narg(delegated_identity_uid)::uuid,
@@ -22,7 +22,7 @@ RETURNING *;
 
 -- name: GetDispatchForCaller :one
 SELECT d.* FROM dispatch_record AS d
-LEFT JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid = d.environment_uid
+LEFT JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid IS NOT DISTINCT FROM d.environment_uid
 WHERE d.command_id = sqlc.arg(command_id)
     AND (sqlc.arg(privileged)::bool OR o.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 
@@ -30,6 +30,6 @@ WHERE d.command_id = sqlc.arg(command_id)
 UPDATE dispatch_record AS d SET state_value = sqlc.arg(cancelled_state), reason = 'sender', updated_at = now()
 WHERE d.command_id = sqlc.arg(command_id) AND d.state_value = sqlc.arg(queued_state) AND NOT d.delivery_attempted
     AND (sqlc.arg(privileged)::bool OR EXISTS (
-        SELECT 1 FROM session_record o WHERE o.session_id = d.session_id AND o.environment_uid = d.environment_uid
+        SELECT 1 FROM session_record o WHERE o.session_id = d.session_id AND o.environment_uid IS NOT DISTINCT FROM d.environment_uid
             AND o.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[])))
 RETURNING *;

@@ -10,7 +10,7 @@ ORDER BY d.position LIMIT 1;
 -- WakeCommands includes cancelled work that can still have an external wake in flight.
 -- name: WakeCommands :many
 SELECT * FROM dispatch_record
-WHERE session_id = sqlc.arg(session_id) AND environment_uid = sqlc.arg(environment_uid)
+WHERE session_id = sqlc.arg(session_id) AND environment_uid = sqlc.arg(environment_uid)::text::uuid
     AND (state_value = sqlc.arg(queued_state) OR wake_from_incarnation IS NOT NULL)
 ORDER BY position;
 
@@ -46,7 +46,7 @@ RETURNING sqlc.embed(session_record),
     COALESCE((session_record.environment_uid, session_record.activity_epoch) IN (SELECT w.environment_uid, w.stream_epoch FROM session_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session_record.activity_epoch IN (SELECT w.stream_epoch FROM session_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session_record.session_id
-        AND p.environment_uid = session_record.environment_uid) AS placement_generation;
+        AND p.environment_uid IS NOT DISTINCT FROM session_record.environment_uid) AS placement_generation;
 
 -- name: RejectQueuedDispatches :exec
 UPDATE dispatch_record SET state_value = CASE WHEN delivery_attempted THEN sqlc.arg(unknown_state)::integer ELSE sqlc.arg(failed_state)::integer END,
