@@ -258,7 +258,12 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    Web Push and the operator queue don't show it. Everything else goes to Rai as now.
 2. **Opt-in.** Off by default. A setting on the Session record in the Session Dispatcher names a reviewer preset. A
    SessionPreset can set it at launch and Rai can turn it on or off mid-Session (chosen on his card, 2027-01-01
-   21:49 UTC, "On the Session"). The Action Service reads it from `WatchSessions` and
+   21:49 UTC, "On the Session"). Rai, 2027-01-02 00:29 UTC: "I guess this "per session setting" mechanism would be
+   useful to build in a way that's good enough to keep it around indefinitely, it's generally useful for guarding
+   testing of features and stuff". So the reviewer setting is the first field of a lasting, typed per-Session
+   settings message on the Dispatcher's Session record: one typed field per feature, never a string map; set by
+   the launch preset, changed through one update RPC with a field mask, and streamed in `WatchSessions` so each
+   consumer reads the current value. The Action Service reads it from `WatchSessions` and
    keys on the request's `session_provenance`. Only the central Sampler sets provenance today
    ([client](../sampler/internal/actions/client.go)), so the first scope is Sampler Sessions. Hosted-harness CLI
    requests go to Rai as now. Provenance becomes consent-relevant rather than audit-only
