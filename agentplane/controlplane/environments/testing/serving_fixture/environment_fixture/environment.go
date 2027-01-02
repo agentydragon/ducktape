@@ -57,6 +57,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 	var runtimeProxy *environmentsconfig.RuntimeProxy
 	if certFile := os.Getenv("ENVIRONMENTS_TEST_RUNTIME_PROXY_CERT"); certFile != "" {
 		runtimeProxy = &environmentsconfig.RuntimeProxy{
+			LivenessTimeout: &durationpb.Duration{Seconds: 30},
 			RunnerSecurity: &peertlsconfig.Security{
 				Transport: &peertlsconfig.Security_Mtls{Mtls: &peertlsconfig.TLS{
 					CertFile: proto.String(certFile),
