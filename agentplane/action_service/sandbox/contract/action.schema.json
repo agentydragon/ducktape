@@ -1,6 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Action",
-  "type": "string",
-  "enum": ["create", "get_template", "exec", "list", "get", "dispose"]
-}

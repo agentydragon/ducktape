@@ -532,30 +532,6 @@ py_library(
 )
 
 py_library(
-    name = "command_sandbox",
-    srcs = ["command_sandbox.py"],
-    deps = [
-        ":egress",
-        ":environment",
-        ":exposed_services",
-        ":platform_routes",
-        ":workload_pod",
-        "//agentplane/egress/sidecar:config_pb2",
-        "//cluster/cdk8s:cilium",
-        "//cluster/cdk8s:config_format",
-        "//cluster/cdk8s:container_resources",
-        "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s/gitlab:image_automation",
-        "//cluster/cdk8s/providers/cilium:ciliumnetworkpolicy",
-        "//cluster/cdk8s/providers/cilium:network_policy",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-        "@pypi//constructs",
-        "@pypi//protobuf",
-    ],
-)
-
-py_library(
     name = "workload_pod",
     srcs = ["workload_pod.py"],
     deps = [
@@ -785,7 +761,6 @@ py_library(
         ":llm_route_sets",
         ":standing_caller",
         ":subjects",
-        "//agentplane/action_service/sandbox/contract:actions",
         "//cluster/cdk8s:agent_access_profiles",
         "//cluster/cdk8s/authentik:sso_providers",
         "//cluster/cdk8s/external_creds:app",
@@ -1042,7 +1017,6 @@ py_library(
         ":chart",
         ":codex_config",
         ":codex_models",
-        ":command_sandbox",
         ":control_plane_workload",
         ":database",
         ":egress",

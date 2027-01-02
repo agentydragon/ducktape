@@ -50,8 +50,6 @@ GITLAB_IMAGES = (
     "agentplane-policy-controller",
     "agentplane-runner-disk",
     "agentplane-runtime-gateway",
-    "agentplane-sandbox",
-    "agentplane-sandbox-build",
     "agentplane-thread-service",
     "ai-session-archive-importer",
     "ai-session-archive-web",

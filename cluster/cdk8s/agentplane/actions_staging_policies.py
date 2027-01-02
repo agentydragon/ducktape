@@ -38,10 +38,8 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetDeletionPolicy,
 )
 
-from agentplane.action_service.sandbox.contract.actions import Action
 from cluster.cdk8s import agent_access_profiles as access
 from cluster.cdk8s.agentplane import kubernetes_account_ref, llm_route_sets
-from cluster.cdk8s.agentplane.actions import SANDBOX_GROUP
 from cluster.cdk8s.agentplane.egress import (
     BASELINE_PLATFORM_GRANTS,
     BASELINE_POLICY,
@@ -80,7 +78,6 @@ _NAMESPACE = "agentplane-staging"
 # Exported: launch presets (staging_config.py) bind these by name.
 GITHUB_READS_SET = "github-reads"
 OPERATOR_ADMIN_SET = "operator-admin"
-SANDBOX_SELF_SET = "sandbox-self"
 HOME_ASSISTANT_READS_SET = "home-assistant-reads"
 GMAIL_READS_SET = "gmail-reads"
 GOOGLE_CALENDAR_READS_SET = "google-calendar-reads"
@@ -195,11 +192,10 @@ COMMON_GITHUB_READ_SET = "common-github-read"
 DUCKTAPE_PR_FAILED_JOBS_SET = "ducktape-pr-failed-jobs"
 GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET = "gaffer-private-branch-and-pr-creation"
 
-# The reviewed Action reads and sandbox use bound to the claude-ai and haku Identities. The
+# The reviewed Action reads bound to the claude-ai and haku Identities. The
 # binding's existence is the grant: deleting it puts every one of these Actions back on the human path.
 HAKU_SHARED_ACTION_SETS = (
     GITHUB_READS_SET,
-    SANDBOX_SELF_SET,
     HOME_ASSISTANT_READS_SET,
     GMAIL_READS_SET,
     GOOGLE_CALENDAR_READS_SET,
@@ -999,21 +995,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         spec=git_owned_policy_binding_spec(
             subject=haku_gitlab_ci.binding_subject(), policy_sets=[HAKU_GITLAB_CI_BUILD_FETCH_POLICY]
         ),
-    )
-
-    # Every sandbox Action, auto-approved. Approving each one individually would not be a
-    # boundary: a sandbox runs as the account that asked for it, so the whole group can do
-    # exactly what that account can already do, and `exec` inside it is not narrower than
-    # `provision` of it. What decides whether this is safe for an account is that account's own
-    # egress and Kubernetes authority, which is why this set is bound per caller and not by default.
-    _exact_actions_policy_set(
-        scope,
-        SANDBOX_SELF_SET,
-        description=(
-            "Auto-approves every sandbox Action: a caller's own boxes, which act only as that caller, "
-            "and reads of the templates they are made from."
-        ),
-        actions={SANDBOX_GROUP: sorted(action.value for action in Action)},
     )
 
     # Home Assistant's read-only surface (see _HOME_ASSISTANT_READS_ACTIONS above for the

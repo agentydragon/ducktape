@@ -61,7 +61,6 @@ _ACTIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-action-service"
 # Where the Action Service reads linked upstream MCP client credentials from the OAuth Secret.
 MCP_OAUTH_DIR = "/etc/agentplane-mcp"
 HISTORY_WAIT_GROUP = "history_wait"
-SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 CONFIG_FILE_ENV = "AGENTPLANE_ACTIONS_CONFIG_FILE"
 DATABASE_URL_ENV = "AGENTPLANE_ACTIONS_DATABASE_URL"
@@ -303,28 +302,12 @@ class Actions(Construct):
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
         namespace = self.env.namespace
-        rules_by_namespace: dict[str, list[RolePolicyRule]] = {namespace: []}
+        rules_by_namespace: dict[str, list[RolePolicyRule]] = {}
         for caller_namespace in self.env.actions.caller_service_account_namespaces:
             rules_by_namespace.setdefault(caller_namespace, []).append(
                 RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"])
             )
 
-        # The sandbox ActionGroup creates its boxes as plain Pods from its PodTemplates, running as
-        # their callers, and runs commands in them. This is namespace-wide and cannot
-        # say "only the boxes this Action made": that boundary is the executor's own label check
-        # (agentplane/action_service/sandbox/inventory.go), which is why it is an application rule
-        # tested as one rather than something RBAC states.
-        rules_by_namespace.setdefault(namespace, []).extend(
-            [
-                RolePolicyRule(resources=[custom_resource("", "podtemplates")], verbs=["get"]),
-                RolePolicyRule(resources=[custom_resource("", "pods")], verbs=["create", "get", "list", "delete"]),
-                # Both verbs: a WebSocket exec is an HTTP GET upgrade, and the API server
-                # authorizes it as `create` too.
-                RolePolicyRule(resources=[custom_resource("", "pods/exec")], verbs=["get", "create"]),
-                # The caller's account: the box records' subject, and its controller their owner.
-                RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-            ]
-        )
         for target_namespace, rules in sorted(rules_by_namespace.items()):
             suffix = "" if target_namespace == namespace else f"-{target_namespace}"
             role = Role(
