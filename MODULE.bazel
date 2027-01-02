@@ -294,12 +294,13 @@ node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
 node.toolchain(node_version = "22.23.5")  # LTS 'Jod'
 
 # TypeScript toolchain for ts_project (//devinfra/js:ts_library.bzl). The bazel_dep alone
-# yields nothing — @npm_typescript does not exist until this extension is used. Version follows
-# the workspace's pinned typescript so the checker and the editor agree.
+# yields nothing — @npm_typescript does not exist until this extension is used.
 typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
 
-# rules_ts requires an exact version. Keep it in step with pnpm-lock.yaml's resolved TypeScript.
-typescript.deps(version = "6.0.3")
+# The native compiler, for `tsc` only. rules_ts requires an exact version that it mirrors. The npm
+# `typescript` package stays on 6.x for tools that import the JavaScript compiler API, which 7 dropped:
+# typescript-eslint, openapi-typescript and @hey-api/openapi-ts.
+typescript.deps(version = "7.0.2")
 use_repo(typescript, "npm_typescript")
 
 # Pin pnpm v9 to match the lockfile format instead of relying on the rules_js
