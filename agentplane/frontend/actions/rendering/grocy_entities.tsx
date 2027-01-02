@@ -4,7 +4,7 @@ import * as z from "zod";
 
 import { Line } from "../../ui/line";
 import { JsonBlock } from "../../ui/text_block";
-import { defineCallPreview, type PreviewProps } from "./entry";
+import { defineCallPreview, type PreviewProps, useCompactPane } from "./entry";
 import {
   type GrocyRenderer,
   apiId,
@@ -308,14 +308,15 @@ function decodedFilename(encoded: string): string {
 }
 
 function FileReview({ args }: { args: z.infer<typeof fileRead> }) {
+  const compact = useCompactPane();
   return (
     <Stack gap={4}>
       <Line>
         <strong>{decodedFilename(args.fileName)}</strong> · {groupLabel[args.group]}
       </Line>
-      {args.force_serve_as === "picture" && <Line>Serve as picture</Line>}
-      {args.best_fit_width !== undefined && <Line>Fit width · {args.best_fit_width} px</Line>}
-      {args.best_fit_height !== undefined && <Line>Fit height · {args.best_fit_height} px</Line>}
+      {!compact && args.force_serve_as === "picture" && <Line>Serve as picture</Line>}
+      {!compact && args.best_fit_width !== undefined && <Line>Fit width · {args.best_fit_width} px</Line>}
+      {!compact && args.best_fit_height !== undefined && <Line>Fit height · {args.best_fit_height} px</Line>}
     </Stack>
   );
 }
@@ -324,9 +325,20 @@ const fileBytes = z.string().regex(base64);
 const returnedFile = defineResultPreview(fileBytes, () => <Line>File contents returned</Line>);
 const noArguments = z.strictObject({});
 function noInput(result: ResultPreview): ActionPresentation {
+  return recordRead(noArguments, () => null, result);
+}
+
+function recordRead<S extends z.ZodType>(
+  schema: S,
+  preview: (props: PreviewProps<z.infer<S>>) => ReactNode,
+  result: ResultPreview
+): ActionPresentation {
+  const view = grocyRequest(schema, preview, result, preview);
   return {
-    ...grocyRequest(noArguments, () => null, result),
-    compactCardExpands: expandsForRejectedArguments(noArguments),
+    ...view,
+    pane: { collapsed: view.pane?.collapsed },
+    compactCardExpands: expandsForRejectedArguments(schema),
+    offersCardDecisionButtons: (args) => schema.safeParse(args).success,
   };
 }
 
@@ -377,7 +389,7 @@ export const grocyEntityRenderers: readonly GrocyRenderer[] = [
   [
     "entities_get",
     {
-      ...grocyRequest(
+      ...recordRead(
         get,
         ({ args }) => (
           <Line>
@@ -397,7 +409,7 @@ export const grocyEntityRenderers: readonly GrocyRenderer[] = [
   ],
   [
     "entities_list",
-    grocyRequest(list, ({ args }) => <Line>{args.entity_types.map(entityName).join(", ")}</Line>, entitiesReceipt),
+    recordRead(list, ({ args }) => <Line>{args.entity_types.map(entityName).join(", ")}</Line>, entitiesReceipt),
   ],
   [
     "entity_delete",
@@ -423,7 +435,7 @@ export const grocyEntityRenderers: readonly GrocyRenderer[] = [
   [
     "file_get",
     {
-      ...grocyRequest(fileRead, FileReview, returnedFile),
+      ...recordRead(fileRead, FileReview, returnedFile),
       call: defineCallPreview(fileRead, fileBytes, ({ args, result }) => (
         <Stack gap={4}>
           <FileReview args={args} />
