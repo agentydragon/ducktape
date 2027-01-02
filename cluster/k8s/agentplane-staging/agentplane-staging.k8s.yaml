@@ -4912,7 +4912,8 @@ data:
           "responses": {
             "api_dialect": "RESPONSES_DIALECT_LITE",
             "store": true,
-            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE"
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE",
+            "transport": "RESPONSES_TRANSPORT_WEBSOCKET"
           },
           "reasoning_efforts": [
             "",
@@ -4936,7 +4937,8 @@ data:
           "responses": {
             "api_dialect": "RESPONSES_DIALECT_LITE",
             "store": true,
-            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE"
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE",
+            "transport": "RESPONSES_TRANSPORT_WEBSOCKET"
           },
           "reasoning_efforts": [
             "",
@@ -4960,7 +4962,8 @@ data:
           "responses": {
             "api_dialect": "RESPONSES_DIALECT_LITE",
             "store": true,
-            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE"
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE",
+            "transport": "RESPONSES_TRANSPORT_WEBSOCKET"
           },
           "reasoning_efforts": [
             "",
@@ -4983,7 +4986,8 @@ data:
           "responses": {
             "api_dialect": "RESPONSES_DIALECT_LITE",
             "store": true,
-            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE"
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE",
+            "transport": "RESPONSES_TRANSPORT_WEBSOCKET"
           },
           "reasoning_efforts": [
             "",
