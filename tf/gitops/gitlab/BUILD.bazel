@@ -2,7 +2,7 @@ load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_tf//tf:def.bzl", "tf_module", "tf_providers_versions")
 
 PROVIDERS = {
-    "gitlab": "gitlabhq/gitlab:~>19.6.0",
+    "gitlab": "gitlabhq/gitlab:~>19.7.0",
     "kubernetes": "hashicorp/kubernetes:~>3.0",
     "random": "hashicorp/random:~>3.9.0",
 }

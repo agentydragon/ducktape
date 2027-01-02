@@ -240,7 +240,7 @@ tf.download(
         "aws": "hashicorp/aws:6.75.0",
         "external": "hashicorp/external:2.4.2",
         "github": "integrations/github:6.13.0",
-        "gitlab": "gitlabhq/gitlab:19.6.0",
+        "gitlab": "gitlabhq/gitlab:19.7.0",
         "helm": "hashicorp/helm:3.3.0",
         "http": "hashicorp/http:3.6.3",
         "kubernetes": "hashicorp/kubernetes:3.6.0",
