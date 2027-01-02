@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
@@ -8,6 +8,9 @@ use tokio::sync::{mpsc, oneshot};
 use transport::{Audio, Callback, GeneratedImage, Image, ImageDetail, Output, OutputContent};
 
 const BOOTSTRAP: &str = include_str!("bootstrap.js");
+// The reactor normally retains its receiver until the isolate exits, even on Stop.
+const REQUEST_CHANNEL_CLOSED: &str =
+    "Code Mode worker stopped: its request channel to the supervisor is closed.";
 
 #[derive(Debug)]
 pub struct MemoryLimit;
@@ -129,10 +132,52 @@ struct Pending {
 struct State {
     outbound: mpsc::UnboundedSender<FromIsolate>,
     pending: HashMap<u64, Pending>,
+    // IDs grow in dispatch order. Keep queued payloads on the V8 heap.
+    queued: BTreeMap<u64, v8::Global<v8::String>>,
     required_failure: Option<String>,
     max_pending: usize,
     next: u64,
     exited: bool,
+}
+
+fn decode_operation(
+    scope: &mut v8::PinScope<'_, '_>,
+    encoded: v8::Local<v8::String>,
+) -> serde_json::Result<Operation> {
+    serde_json::from_str(&encoded.to_rust_string_lossy(scope))
+}
+
+fn send_request(state: &State, id: u64, op: Operation) -> anyhow::Result<()> {
+    state
+        .outbound
+        .send(FromIsolate::Request {
+            id,
+            request: op.into(),
+        })
+        .map_err(|_| anyhow::anyhow!(REQUEST_CHANNEL_CLOSED))
+}
+
+// Called after a sent request settles or is abandoned, before JS can dispatch
+// another request ahead of the queue.
+fn refill(scope: &mut v8::PinScope<'_, '_>) -> anyhow::Result<()> {
+    let queued = scope
+        .get_slot::<RefCell<State>>()
+        .expect("Code Mode isolate state")
+        .borrow_mut()
+        .queued
+        .pop_first();
+    let Some((id, encoded)) = queued else {
+        return Ok(());
+    };
+    let scope = std::pin::pin!(v8::HandleScope::new(scope));
+    let scope = &mut scope.init();
+    let encoded = v8::Local::new(scope, encoded);
+    let op = decode_operation(scope, encoded)?;
+    let state = scope
+        .get_slot::<RefCell<State>>()
+        .expect("Code Mode isolate state")
+        .borrow();
+    send_request(&state, id, op)
 }
 
 fn throw(scope: &mut v8::PinScope<'_, '_>, message: &str) {
@@ -151,7 +196,7 @@ fn dispatch(
         throw(scope, "invalid Code Mode operation");
         return;
     };
-    let Ok(op) = serde_json::from_str::<Operation>(&encoded.to_rust_string_lossy(scope)) else {
+    let Ok(op) = decode_operation(scope, encoded) else {
         throw(scope, "invalid Code Mode operation data");
         return;
     };
@@ -173,43 +218,37 @@ fn dispatch(
     let Some(resolver) = v8::PromiseResolver::new(scope) else {
         return;
     };
-    let global = v8::Global::new(scope, resolver);
-    let result = {
+    let (id, result) = {
         let mut state = scope
             .get_slot::<RefCell<State>>()
             .expect("Code Mode isolate state")
             .borrow_mut();
-        if state.pending.len() >= state.max_pending {
-            None
-        } else {
-            state.next += 1;
-            let id = state.next;
-            state.pending.insert(
-                id,
-                Pending {
-                    resolver: global,
-                    required,
-                },
-            );
-            Some((
-                id,
-                state
-                    .outbound
-                    .send(FromIsolate::Request {
-                        id,
-                        request: op.into(),
-                    })
-                    .is_ok(),
-            ))
-        }
-    };
-    let Some((id, true)) = result else {
-        throw(
-            scope,
-            "too many Code Mode operations or host is unavailable",
+        let queued = state.pending.len() - state.queued.len() >= state.max_pending;
+        state.next += 1;
+        let id = state.next;
+        state.pending.insert(
+            id,
+            Pending {
+                resolver: v8::Global::new(scope, resolver),
+                required,
+            },
         );
-        return;
+        let result = if queued {
+            state.queued.insert(id, v8::Global::new(scope, encoded));
+            Ok(())
+        } else {
+            let result = send_request(&state, id, op);
+            if result.is_err() {
+                state.pending.remove(&id);
+            }
+            result
+        };
+        (id, result)
     };
+    if let Err(err) = result {
+        throw(scope, &err.to_string());
+        return;
+    }
     let value = v8::BigInt::new_from_u64(scope, id);
     let result =
         v8::Array::new_with_elements(scope, &[value.into(), resolver.get_promise(scope).into()]);
@@ -225,12 +264,18 @@ fn abandon(
         return;
     };
     let (id, _) = id.u64_value();
-    let mut state = scope
-        .get_slot::<RefCell<State>>()
-        .expect("Code Mode isolate state")
-        .borrow_mut();
-    if state.pending.remove(&id).is_some() {
+    {
+        let mut state = scope
+            .get_slot::<RefCell<State>>()
+            .expect("Code Mode isolate state")
+            .borrow_mut();
+        if state.pending.remove(&id).is_none() || state.queued.remove(&id).is_some() {
+            return;
+        }
         let _ = state.outbound.send(FromIsolate::Abandon(id));
+    }
+    if let Err(err) = refill(scope) {
+        throw(scope, &err.to_string());
     }
 }
 
@@ -271,6 +316,8 @@ fn settle(
             .required_failure
             .get_or_insert_with(|| error.clone());
     }
+    // exit() terminates JS but still waits for required callbacks.
+    refill(scope)?;
     if scope.is_execution_terminating() {
         return Ok(());
     }
@@ -364,6 +411,7 @@ pub fn run(
     isolate.set_slot(RefCell::new(State {
         outbound,
         pending: HashMap::new(),
+        queued: BTreeMap::new(),
         required_failure: None,
         max_pending: input.max_pending,
         next: 0,
@@ -452,14 +500,14 @@ pub fn run(
 
     loop {
         scope.perform_microtask_checkpoint();
-        let (exited, required_count, required_failure) = {
+        let (exited, has_required, required_failure) = {
             let state = scope
                 .get_slot::<RefCell<State>>()
                 .expect("Code Mode isolate state")
                 .borrow();
             (
                 state.exited,
-                state.pending.values().filter(|p| p.required).count(),
+                state.pending.values().any(|p| p.required),
                 state.required_failure.clone(),
             )
         };
@@ -470,7 +518,7 @@ pub fn run(
             anyhow::bail!("{error}");
         }
         if exited {
-            if required_count == 0 {
+            if !has_required {
                 return Ok(());
             }
         } else if scope.is_execution_terminating() {
@@ -480,8 +528,8 @@ pub fn run(
                 anyhow::bail!("JavaScript module evaluation failed");
             };
             match promise.state() {
-                v8::PromiseState::Fulfilled if required_count == 0 => return Ok(()),
-                v8::PromiseState::Rejected if required_count == 0 => {
+                v8::PromiseState::Fulfilled if !has_required => return Ok(()),
+                v8::PromiseState::Rejected if !has_required => {
                     let reason = promise.result(scope).to_rust_string_lossy(scope);
                     anyhow::bail!("{reason}");
                 }
