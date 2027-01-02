@@ -64,6 +64,8 @@ SELECT (EXISTS (SELECT 1 FROM sampler_cell stale_legacy
                             AND worker.finished_at IS NULL AND worker.lease_until > clock_timestamp()))
                     OR (i.effect_kind = 'executor' AND EXISTS (
                         SELECT 1 FROM sampler_nested_execution nested
+                        -- Pool cell IDs use pg-<origin intent UUID>. The Session join
+                        -- below also checks that the cell belongs to this conversation.
                         JOIN code_mode_cell worker ON worker.cell_id = nested.cell_id
                         JOIN sampler_session session ON session.id = worker.session_id
                         WHERE nested.intent_id = i.id AND nested.conversation_id = i.conversation_id
