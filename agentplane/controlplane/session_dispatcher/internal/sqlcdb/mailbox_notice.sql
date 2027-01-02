@@ -12,7 +12,7 @@ SELECT p.session_id, p.batchable, p.oldest, p.newest FROM pending p
 WHERE p.session_id IN (SELECT session_id FROM pending GROUP BY session_id ORDER BY min(oldest) LIMIT 1000);
 
 -- name: SessionPlacement :one
-SELECT environment_uid::text AS environment_uid FROM session_record WHERE session_id = $1;
+SELECT COALESCE(environment_uid::text, '')::text AS environment_uid FROM session_record WHERE session_id = $1;
 
 -- name: SessionClosed :one
 SELECT (closed_at IS NOT NULL)::bool AS closed FROM session_record WHERE session_id = $1;

@@ -83,12 +83,11 @@ flowchart TD
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
     MCP_POD_MANUAL -. agent experience .-> PROCESS_OUTPUT_BYTES[Unscheduled: return process output as bytes]
     MCP_POD_MANUAL -. agent experience .-> PROCESS_LIMITS_ADVERTISED[Unscheduled: advertise process limits to callers]
-    MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
+    MCP_POD_AUTO --> MCP_POD_MIGRATION[claude-ai works on its own Environments]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
     ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
-    MCP_SANDBOX_RETIRE[In flight: remove legacy Actions and Pod access]
+    MCP_SANDBOX_RETIRE[In flight: remove sandbox templates, permissions and images]
     CLAUDE_AI_VOLUME_POOL[In flight: claude-ai creates Volumes in its own pool] --> MCP_POD_MIGRATION
-    CLAUDE_AI_VOLUME_POOL --> MCP_SANDBOX_RETIRE
 ```
 
 - **`MCP_POD_MANUAL` · candidate.**
@@ -134,9 +133,14 @@ flowchart TD
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
 - **`MCP_SANDBOX_RETIRE` · in flight; the Observer worker, reported by the dispatcher thread 2027-01-02 01:57 UTC.**
-  Remove the `sandbox` group, its executor and the Action Service's Pod and `pods/exec` permissions. The operator
-  chose removal before the migration, so Haku and `public-coder` lose their self-made command boxes. The PR that
-  removes the group from the live Action Service waits until `claude-ai` can create its own Environments.
+  The `sandbox` group and its executor are gone from staging
+  ([#30227](https://github.com/agentydragon/ducktape/pull/30227), [#30228](https://github.com/agentydragon/ducktape/pull/30228);
+  live 2027-01-02 06:57 UTC), and the last three boxes were deleted at 06:59 UTC. The operator chose removal
+  before the migration, so Haku and `public-coder` lost their self-made command boxes. Left: the templates, the
+  Action Service's Pod and `pods/exec` permissions and the image builds, in
+  [#30229](https://github.com/agentydragon/ducktape/pull/30229) with [#30238](https://github.com/agentydragon/ducktape/pull/30238)
+  merged together; then reserve the unused `EXECUTION_ERROR_KIND_SANDBOX_*` values (14 to 18) in
+  [`action_service.proto`](../action_service/api/action_service.proto).
 
 ### Operator interests, 2026-11-22
 
@@ -209,6 +213,7 @@ are superseded. The chain lives in [section 13](#13-delivery-boundaries-apis-and
 ```mermaid
 flowchart LR
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION[In flight: Sessions use any Environment of their Identity]
+    SAMPLER_PROCESS_RPC_TOOLS[In flight: compare process RPCs as Sampler command tools] -. may replace the per-call command tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: readers accept no Environment]
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending it]
@@ -2244,7 +2249,7 @@ Secret writer responsibility, [policy expiry](../policy/SPEC.md#expiry) and
 
 ## 8. Ownership and naming cleanup
 
-[Cleanups](#15-cleanups) tracks `ACTION_BOX_RENAME` and `HISTORY_DATABASE_RENAME`.
+[Cleanups](#15-cleanups) tracks `HISTORY_DATABASE_RENAME`.
 The [Agentplane TODO](../TODO.md) tracks the Sandbox-to-Environment rename separately.
 [Preserve staging data](../docs/staging_data_preservation.md). Stop for the operator before
 deleting rows or columns, including Session identities and History.
@@ -2507,6 +2512,7 @@ flowchart LR
     SESSION_HISTORY_PRESENTATION[In flight: App views show Sessions without an Environment]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. if calls wake .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
+    SAMPLER_PROCESS_RPC_TOOLS[In flight: compare process RPCs as Sampler command tools] -. may replace the per-call command tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
     CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
@@ -2686,7 +2692,8 @@ on operator hold. Same-principal work can proceed.
 
 ### `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` — Sampler Sessions use any Environment of their Identity
 
-**In flight; the Executor worker, reported by the dispatcher thread 2027-01-02 07:54 UTC.** The binding table
+**In flight; the Executor worker, reported by the dispatcher thread 2027-01-02 07:54 UTC. Per-call tools and
+routing are paused for `SAMPLER_PROCESS_RPC_TOOLS`'s comparison (operator, 08:37 UTC).** The binding table
 landed in [#30290](https://github.com/agentydragon/ducktape/pull/30290). Without a fixed Environment, each command
 names one. Key the
 Sampler's executor binding by Session and Environment: native execution session, incarnation fence and process
@@ -2717,6 +2724,23 @@ Test two Environments of one Identity, a suspended one beside a live one, denial
 Environment, an incarnation change on one, and recovery of handles in both after a Sampler restart.
 
 **Exit:** on staging, one Sampler Session runs commands in two Environments of its Identity.
+
+### `SAMPLER_PROCESS_RPC_TOOLS` — use process RPCs as the Sampler's command tools
+
+**In flight: a comparison, dispatched 2027-01-02; routing in `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` is paused
+until it reports (operator's card, 08:37 UTC: "Pause routing, compare first").** Operator, 08:35 UTC: "I'm thinking that the
+execution tools that sampler sessions could use could end up mostly being just the executor rpcs. Maybe,
+depends on how easy/annoying it would be for agents using that". Sampler Sessions already get the
+`processes__*` direct tools, the same peers as the MCP Edge
+([`test_actions.py`](../../cluster/cdk8s/agentplane/test_actions.py)), and each
+[ProcessService](../controlplane/environments/api/process_service.proto) call names its `environment_uid`.
+If agents work well with them, a Session with no Environment runs commands once
+`CENTRAL_SESSION_WITHOUT_ENVIRONMENT` lands, and the Sampler's own per-Environment command tools, binding and
+routing in `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` are unneeded. Compare one real task in a Sampler Session
+using only process tools with the same task using `exec_command`: failed or repeated calls, output handling,
+long-running commands and Code Mode use.
+
+**Exit:** the operator keeps, replaces or narrows the Sampler's own command tools.
 
 ### `SESSION_ENVIRONMENT_SETUP_DESIGN` — choose where setup belongs
 
@@ -2755,7 +2779,7 @@ Sampler calls get this check from the Environments Identity route.
 
 **In flight; the Identity worker (Dispatcher, History and CLI readers) and, after its routing PR for
 `SAMPLER_MULTI_ENVIRONMENT_EXECUTION`, the Executor worker (Sampler reader), reported by the dispatcher thread
-2027-01-02 08:13 UTC.** Operator, 08:08 UTC, for this chain: "1234 can proceed via worker orchestration". The
+2027-01-02 08:13 UTC.** The Sampler reader also waits on `SAMPLER_PROCESS_RPC_TOOLS`. Operator, 08:08 UTC, for this chain: "1234 can proceed via worker orchestration". The
 readers outside the Sampler run beside the routing work, because no writer omits the field before
 `CENTRAL_SESSION_ENVIRONMENT_WRITERS`. Opening a Sampler
 Session names its Identity, route and
@@ -3266,7 +3290,7 @@ sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environmen
 split against [shutdown and
 deletion](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away). Share
 the compute resource type and Identity binding across [execution-only Environments and Session
-hosts](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment). Keep
+hosts](service_and_storage_boundaries.md#could-an-environment-be-execution-only). Keep
 workspace and harness storage independently manageable. Decide whether Session hosting needs a
 separate lifetime and what depends on it.
 
@@ -3430,7 +3454,6 @@ observed on devel and every reader found.
 
 ```mermaid
 flowchart LR
-    MCP_SANDBOX_RETIRE[Retire the sandbox group] -. only if names remain .-> ACTION_BOX_RENAME[Review remaining sandbox names]
     PROTO_PACKAGE_ALIGNMENT[Future: align protobuf packages with their directories]
     RUNNER_LAYERING_VM[Paused: layered VM guest, section 7] --> K3S_TEST_GUEST_RETIRE[Blocked: delete the k3s test guest]
     HISTORY_SERVICE_RENAME[Unscheduled rename, section 8] -. takes its name .-> HISTORY_DATABASE_RENAME[Deferred: rename the sandbox_service database and role]
@@ -3507,12 +3530,6 @@ The operator has not yet said whether these should change.
 ### Blocked
 
 Grouped by the node, PR or merge each waits for.
-
-#### `ACTION_BOX_RENAME` — Action boxes stop being called sandboxes
-
-**Held for [`MCP_SANDBOX_RETIRE`](#mcp-pod-milestone).** After retirement, check templates,
-labels and deployment settings.
-Rename only surviving references that could be confused with Session Environments.
 
 #### `K3S_TEST_GUEST_RETIRE` — delete the k3s test guest
 

@@ -27,8 +27,7 @@ type Session struct {
 	SessionID, EnvironmentUID string
 	Placement                 placement.SessionPlacement
 	PlacementGeneration       int64
-	// ExecutionIdentity is the exact Identity incarnation the Session's Environment named at creation, by UID
-	// alone. It is immutable.
+	// ExecutionIdentity is the exact Identity incarnation chosen at Session creation. It is immutable.
 	ExecutionIdentity    *identitypb.Identity
 	Attribution          Attribution
 	WakeFromIncarnation  *string
@@ -55,7 +54,7 @@ type Session struct {
 func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	r := row.SessionRecord
 	o := &Session{
-		SessionID: r.SessionID, EnvironmentUID: r.EnvironmentUID,
+		SessionID: r.SessionID, EnvironmentUID: ptr.Deref(r.EnvironmentUID, ""),
 		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
 		SetupScript: optionalString(r.SetupScript), State: dispatcherpb.SessionStatus_Materialization(r.StateValue),
 		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -209,7 +208,7 @@ func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
 	if err := proto.Unmarshal(data, spec); err != nil {
 		return nil, err
 	}
-	if sessionplacement.TargetUID(spec.Placement) == "" {
+	if sessionplacement.TargetUID(spec.Placement) == "" && !sessionplacement.HasNoExecutor(spec.Placement) {
 		return nil, errors.New("invalid stored Session placement")
 	}
 	return spec, nil
@@ -229,7 +228,7 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID
 			return err
 		}
 	}
-	if sessionplacement.TargetUID(spec.Placement) == "" {
+	if sessionplacement.TargetUID(spec.Placement) == "" && !sessionplacement.HasNoExecutor(spec.Placement) {
 		return ErrSessionConflict
 	}
 	if !proto.Equal(original, spec) {
@@ -268,7 +267,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 	if !sessionPlacement.MatchesSpec(spec) {
 		return nil, errors.New("Session placement does not match spec")
 	}
-	if environmentUID == "" || sessionplacement.TargetUID(spec.Placement) != environmentUID {
+	if (environmentUID == "" && !sessionplacement.HasNoExecutor(spec.Placement)) || sessionplacement.TargetUID(spec.Placement) != environmentUID {
 		return nil, errors.New("Session placement does not match executor projection")
 	}
 	data, err := Wire(spec)
@@ -285,8 +284,10 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 	}
 	var result *Session
 	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := s.lockLiveEnvironment(ctx, q, environmentUID); err != nil {
-			return err
+		if environmentUID != "" {
+			if err := s.lockLiveEnvironment(ctx, q, environmentUID); err != nil {
+				return err
+			}
 		}
 		if err := sessionLock(ctx, q, sessionID); err != nil {
 			return err

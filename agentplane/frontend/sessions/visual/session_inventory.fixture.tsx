@@ -3,7 +3,7 @@ import "@mantine/core/styles.css";
 import { Route, Routes } from "react-router";
 
 import { credentialRoutes } from "../../connections/testing/connection_fixtures";
-import { addProvisioningEnvironment } from "../../environments/testing/environment_inventory";
+import { addProvisioningEnvironment, environmentNamed } from "../../environments/testing/environment_inventory";
 import { environmentFlags } from "../../environments/testing/environment_routes";
 import { environmentScreens } from "../../environments/testing/environment_screens";
 import { launchRoutes } from "../../environments/testing/launch_routes";
@@ -49,12 +49,17 @@ function wait(stream: "sessions" | "environments" | "health"): void {
   else systemFlags.set("healthChecksWaiting");
 }
 
+function recordSamplerEnvironmentUse(): void {
+  addUnplacedSamplerSession(environmentNamed("ready-environment")!.uid);
+}
+
 declare global {
   interface Window {
     inventory: {
       failedTurn: typeof failedTurn;
       addProvisioningEnvironment: typeof addProvisioningEnvironment;
       addUnplacedSamplerSession: typeof addUnplacedSamplerSession;
+      recordSamplerEnvironmentUse: typeof recordSamplerEnvironmentUse;
       IDLE_SESSION: typeof IDLE_SESSION;
       DELETED_ENVIRONMENT_SESSION: typeof DELETED_ENVIRONMENT_SESSION;
       SUSPENDED_SESSION: typeof SUSPENDED_SESSION;
@@ -71,6 +76,7 @@ window.inventory = {
   failedTurn,
   addProvisioningEnvironment,
   addUnplacedSamplerSession,
+  recordSamplerEnvironmentUse,
   IDLE_SESSION,
   DELETED_ENVIRONMENT_SESSION,
   SUSPENDED_SESSION,

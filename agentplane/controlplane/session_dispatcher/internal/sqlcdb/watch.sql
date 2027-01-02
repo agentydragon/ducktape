@@ -10,10 +10,10 @@ SELECT COALESCE(max(version), 0)::bigint AS through FROM dispatch_record;
 -- selects these columns, so each row converts to DispatchChangesForSessionRow.
 -- name: DispatchChangesForSession :many
 SELECT d.version, d.command_id, d.session_id,
-    COALESCE(d.receipt_uid::text, d.environment_uid::text)::text AS environment_uid, COALESCE(d.operation_value, 0)::integer AS operation_value,
+    COALESCE(d.receipt_uid::text, d.environment_uid::text, '')::text AS environment_uid, COALESCE(d.operation_value, 0)::integer AS operation_value,
     COALESCE(d.state_value, 0)::integer AS state_value, d.reason, d.admission, d.delivery_blocker_kind, d.wake_assessment,
     d.created_at, d.updated_at, NULL::bytea AS command
-FROM dispatch_record d JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid = d.environment_uid
+FROM dispatch_record d JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid IS NOT DISTINCT FROM d.environment_uid
 WHERE d.version > sqlc.arg(after)::bigint AND d.version <= sqlc.arg(through)::bigint
     AND d.session_id = sqlc.arg(session_id)::text
     AND (COALESCE(cardinality(sqlc.arg(command_ids)::text[]), 0) = 0 OR d.command_id = ANY(sqlc.arg(command_ids)::text[]))
@@ -22,10 +22,10 @@ ORDER BY d.version;
 
 -- name: DispatchChangesForEnvironment :many
 SELECT d.version, d.command_id, d.session_id,
-    COALESCE(d.receipt_uid::text, d.environment_uid::text)::text AS environment_uid, COALESCE(d.operation_value, 0)::integer AS operation_value,
+    COALESCE(d.receipt_uid::text, d.environment_uid::text, '')::text AS environment_uid, COALESCE(d.operation_value, 0)::integer AS operation_value,
     COALESCE(d.state_value, 0)::integer AS state_value, d.reason, d.admission, d.delivery_blocker_kind, d.wake_assessment,
     d.created_at, d.updated_at, NULL::bytea AS command
-FROM dispatch_record d JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid = d.environment_uid
+FROM dispatch_record d JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid IS NOT DISTINCT FROM d.environment_uid
 WHERE d.version > sqlc.arg(after)::bigint AND d.version <= sqlc.arg(through)::bigint
     AND COALESCE(d.receipt_uid, o.environment_uid) = sqlc.arg(environment_uid)::uuid
     AND (COALESCE(cardinality(sqlc.arg(command_ids)::text[]), 0) = 0 OR d.command_id = ANY(sqlc.arg(command_ids)::text[]))

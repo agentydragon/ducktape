@@ -124,7 +124,10 @@ function EnvironmentSessionRow({
 }): JSX.Element {
   const sessionId = sessionItem.metadata.sessionId;
   const change = sessionArchiveChange(sessionItem);
-  const archive = useMutation({ ...change, mutationFn: (archived: boolean) => archiveSession(sessionId, archived) });
+  const archive = useMutation({
+    ...change,
+    mutationFn: (archived: boolean) => archiveSession(sessionId, archived, sessionItem.historical),
+  });
   const archiving = useMutationProgress(change.mutationKey);
   const metadata = sessionItem.metadata;
   const summary = sessionItem.summary;

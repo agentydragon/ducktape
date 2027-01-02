@@ -545,6 +545,8 @@ message SessionSummary {
   // The UID of the execution environment; the authenticated producer may be a central sampler.
   // Absent until recorded.
   optional string environment_uid = 17;
+  // Environments targeted by central Sampler executor intents, in first-use order.
+  repeated string executor_environment_uids = 18;
 }
 
 message FindSessionsRequest {

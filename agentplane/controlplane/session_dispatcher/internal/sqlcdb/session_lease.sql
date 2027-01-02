@@ -2,7 +2,7 @@
 SELECT generation FROM session_placement WHERE session_id = $1 FOR SHARE;
 
 -- name: SessionEnvironmentUID :one
-SELECT environment_uid FROM session_record WHERE session_id = $1;
+SELECT COALESCE(environment_uid::text, '')::text FROM session_record WHERE session_id = $1;
 
 -- Lock after the lease, through settlement. A placement writer must use the same order.
 -- name: LockPlacementMatches :one

@@ -172,13 +172,18 @@ export function addDispatcherActivityHost(): void {
   }
 }
 
-export function addUnplacedSamplerSession(): string {
+export function addUnplacedSamplerSession(executionEnvironmentUid?: string): string {
   const sessionId = "5f1c4a2e-0000-4000-8000-000000000013";
   if (!sessionById(sessionId)) {
     SESSIONS_WITH_ENVIRONMENTS.push(
       sessionView(
-        { sessionId, name: "Unplaced Sampler session", createdAt: timestampAgo(0) },
         {
+          sessionId,
+          name: executionEnvironmentUid ? "Sampler session with recorded Environment use" : "Unplaced Sampler session",
+          createdAt: timestampAgo(0),
+        },
+        {
+          environmentUid: executionEnvironmentUid,
           attached: {
             sessionId,
             spec: { placement: { kind: { case: "centralSamplerV1", value: {} } } },
