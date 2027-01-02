@@ -116,6 +116,10 @@ def test_only_reviewed_sets_apply_to_all_identities(staging_manifests: list[dict
             policy = one(doc for doc in _of(staging_manifests, "PolicySet") if doc["metadata"]["name"] == name)
             assert policy["spec"]["forProvider"]["grants"] == expected[name]
             continue
+        if "identity" in subject:
+            assert binding["metadata"]["name"] == "claude-ai-disposable-volumes"
+            assert "identity" not in binding["spec"]["referencePolicies"]
+            continue
         assert set(subject) == {"identityName"}, binding["metadata"]["name"]
         if binding["metadata"]["name"] == OPERATOR_ADMIN_SET:
             # This recipient is created by the separate Authentik Workspace.
@@ -125,6 +129,30 @@ def test_only_reviewed_sets_apply_to_all_identities(staging_manifests: list[dict
         assert (binding["metadata"]["namespace"], subject["identityName"]) in identities, binding["metadata"]
         assert binding["spec"]["referencePolicies"]["identity"] == {"resolve": "Always"}, binding["metadata"]
     assert sorted(shared) == sorted(expected)
+
+
+def test_disposable_volume_access_is_bound_only_to_claude_ai(staging_manifests: list[dict[str, Any]]) -> None:
+    policy = one(
+        doc
+        for doc in _of(staging_manifests, "PolicySet")
+        if any("volume" in grant for grant in doc["spec"]["forProvider"]["grants"])
+    )
+    # These literal IDs fence the grant to the reviewed Identity and disposable pool incarnations.
+    assert policy["spec"]["forProvider"]["grants"] == [
+        {
+            "volume": {
+                "operations": ["OPERATION_CREATE", "OPERATION_DELETE"],
+                "poolUids": ["c54f14aa-14b9-450b-b01f-2ec32f4bc6c8"],
+            }
+        }
+    ]
+    binding = one(
+        doc
+        for doc in _of(staging_manifests, "PolicyBinding")
+        if doc["metadata"]["namespace"] == policy["metadata"]["namespace"]
+        and any(ref["name"] == policy["metadata"]["name"] for ref in doc["spec"]["forProvider"]["policySetRefs"])
+    )
+    assert binding["spec"]["forProvider"]["subject"] == {"identity": {"uid": "799af340-62cf-4068-bb8f-ea9e251c7772"}}
 
 
 def test_only_the_operator_binding_references_admin_grants(staging_manifests: list[dict[str, Any]]) -> None:
