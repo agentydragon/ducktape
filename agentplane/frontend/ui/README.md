@@ -13,20 +13,19 @@ index with its meaning in the same change.
 
 ## Concepts
 
-| Icon              | Meaning                                                     | Used for                                            |
-| ----------------- | ----------------------------------------------------------- | --------------------------------------------------- |
-| IconMessages      | Thread: an authored conversation between operator and agent | Threads tab, Back to Thread                         |
-| IconLogs          | Session: the record of what ran                             | Sessions tab, Inspect Session                       |
-| IconMessageCircle | A single authored message                                   | Unlinked-thread marker in authored lists            |
-| IconHistory       | Historical or debug record                                  | Debug history, historical Session state, LastSeen   |
-| IconArchive       | Archive                                                     | Archive a Session or Thread                         |
-| IconArchiveOff    | Unarchive / reopen                                          | Unarchive a Session, reopen a closed Thread         |
-| IconTrash         | Delete                                                      | Delete an Environment                               |
-| IconSend          | Send a message                                              | Composer Send                                       |
-| IconPlayerStop    | Interrupt the active turn                                   | Composer Interrupt                                  |
-| IconPlayerPlay    | Resume                                                      | Resume a suspended Environment                      |
-| IconPlayerPause   | Suspend                                                     | Suspend an Environment                              |
-| IconPlayerStop    | Stop                                                        | See Interrupt above (same glyph, different surface) |
+| Icon              | Meaning                                                     | Used for                                          |
+| ----------------- | ----------------------------------------------------------- | ------------------------------------------------- |
+| IconMessages      | Thread: an authored conversation between operator and agent | Threads tab, Back to Thread                       |
+| IconLogs          | Session: the record of what ran                             | Sessions tab, Inspect Session                     |
+| IconMessageCircle | A single authored message                                   | Unlinked-thread marker in authored lists          |
+| IconHistory       | Historical or debug record                                  | Debug history, historical Session state, LastSeen |
+| IconArchive       | Archive                                                     | Archive a Session or Thread                       |
+| IconArchiveOff    | Unarchive / reopen                                          | Unarchive a Session, reopen a closed Thread       |
+| IconTrash         | Delete                                                      | Delete an Environment                             |
+| IconSend          | Send a message                                              | Composer Send                                     |
+| IconPlayerStop    | Interrupt the active turn                                   | Composer Interrupt                                |
+| IconPlayerPlay    | Resume                                                      | Resume a suspended Environment                    |
+| IconPlayerPause   | Suspend                                                     | Suspend an Environment                            |
 
 ## Navigation and controls
 
@@ -50,7 +49,6 @@ index with its meaning in the same change.
 | IconChevronDown / IconChevronRight | Expand / collapse                            |
 | IconArrowLeft                      | Back                                         |
 | IconArrowRight                     | Forward / open next                          |
-| IconArrowDown                      | Exported, currently unused                   |
 | IconSearch                         | Search sessions                              |
 | IconPencil                         | Draft / edit a message                       |
 | IconAlertTriangle                  | Warning (resource pressure)                  |
@@ -58,8 +56,6 @@ index with its meaning in the same change.
 | IconKey                            | Egress credential a rule substitutes         |
 | IconMemory                         | Low memory (resource pressure)               |
 | IconHardDrive **ours**             | Low disk space or inodes (resource pressure) |
-| IconFileText                       | Exported, currently unused                   |
-| IconBug                            | Exported, currently unused                   |
 
 ## Status marks
 
