@@ -1,4 +1,5 @@
-module github.com/ironsh/iron-proxy
+// Not the upstream path: Gazelle would take iron-proxy for the main module and not fetch it.
+module ducktape.invalid/iron-proxy-deps
 
 go 1.27.3
 
