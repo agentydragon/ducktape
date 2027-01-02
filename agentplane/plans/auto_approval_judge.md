@@ -214,6 +214,8 @@ docs cover multiple versions, connection types and feature settings.
   [mailbox files][claude-teams] and the lead gets an idle notification with the final answer. **Unknown:** the
   role and exact wrapper; the binary notes cover only the classifier's handling of cross-session messages. The
   Messages API has no agent item like Codex's `agent_message`, so it is presumably marked text in a user turn.
+  **To-do** (Rai, 2027-01-02 00:51 UTC): research the Claude side, for example by delivering a cross-session
+  message and reading how the receiving session's stored transcript records it. No binary inspection.
 - **What it leaves out, and why.** The [post][claude-post]: "we strip out Claude's own messages and tool outputs,
   making it reasoning-blind by design", so the agent can't argue the classifier into a decision, and hostile
   tool output never reaches it. Including them measured worse; tool calls alone lost the user-intent anchor. A
