@@ -6,7 +6,6 @@
 ---
 manifest:
   modules_mapping:
-    6ec57f84c680d3a3778b__mypyc: mypy
     FreeCADTemplates: freecad_stubs
     OpenSSL: pyopenssl
     PIL: pillow
@@ -53,6 +52,7 @@ manifest:
     botocore: botocore
     brotli: brotli
     bs4: beautifulsoup4
+    c3c6d6eb3d8a84a684cb__mypyc: mypy
     cachetools: cachetools
     caio: caio
     cattr: cattrs
