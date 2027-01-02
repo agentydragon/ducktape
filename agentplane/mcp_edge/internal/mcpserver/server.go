@@ -1,9 +1,10 @@
 // Package mcpserver serves the standalone edge's /mcp endpoint to callers on an external Connection: the Action
-// tools, static workflow guides and the caller's direct tools over stateless Streamable HTTP. It reaches the Action
+// tools and the caller's direct tools, including workflow guides, over stateless Streamable HTTP. It reaches the Action
 // Service only through its workload API.
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -94,22 +95,19 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 	)
 }
 
-func instructions(maxWaitSeconds float64) string {
-	return "For workflow help, call docs__GetGuide with a path such as /actions/session_delegation.md, or omit the path for the index. " +
-		"Discover Action identifiers, fetch details only when needed, then submit each request once under a fresh " +
-		"idempotency key. A pending receipt is not execution success. A repeated key is refused; recover a lost " +
-		"response with get_action_request(idempotency_key=...), never with a replacement key. This instance allows " +
-		fmt.Sprintf("wait.wait_seconds up to %g seconds.", maxWaitSeconds)
-}
+const serverInstructions = "Call docs__GetGuide for workflow help. Discover Actions with list_actions, and request the schema with get_action when needed. " +
+	"Submit each operation once and keep its idempotency key. After a lost reply, use get_action_request(idempotency_key=...) with the original key. " +
+	"Check the execution result before starting dependent work. A pending receipt is not execution success."
 
 func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog *pb.ListActionGroupsResponse) (*mcp.Server, error) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "Agentplane Actions"}, &mcp.ServerOptions{
-		Instructions: instructions(options.MaxWaitSeconds),
+		Instructions: serverInstructions,
 		Logger:       options.Logger,
 		SchemaCache:  schemaCache,
 	})
 	var definitions []toolDefinition
-	if err := json.Unmarshal(toolsJSON, &definitions); err != nil {
+	encoded := bytes.ReplaceAll(toolsJSON, []byte("{{MAX_WAIT_SECONDS}}"), fmt.Appendf(nil, "%g", options.MaxWaitSeconds))
+	if err := json.Unmarshal(encoded, &definitions); err != nil {
 		panic(fmt.Sprintf("mcpserver: tools.json: %v", err))
 	}
 	known := map[string]toolDefinition{}
