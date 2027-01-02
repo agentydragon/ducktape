@@ -5276,6 +5276,24 @@ spec:
                 secretKeyRef:
                   key: uri
                   name: postgres-code-mode-supervisor
+            - name: OTEL_SERVICE_NAME
+              value: code-mode-supervisor
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
+            - name: OTEL_TRACES_EXPORTER
+              value: none
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://alloy.monitoring.svc.cluster.local:4317
+            - name: OTEL_TRACES_SAMPLER
+              value: parentbased_always_on
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+              value: cumulative
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "10000"
             - name: AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG
               value: /etc/agentplane-code-mode-supervisor/settings.json
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-code-mode-supervisor:unset
