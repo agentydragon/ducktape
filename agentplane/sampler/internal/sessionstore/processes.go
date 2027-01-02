@@ -82,21 +82,7 @@ func (s *Store) ProcessByModelSession(ctx context.Context, owner Owner, sessionI
 	return process, err
 }
 
-// CLEANUP(added 2027-01-02): Use sqlcdb.SamplerProcess once the migration
-// drops sampler_process.environment_uid and sqlc generates one shared row.
-func processResult(row struct {
-	ID             string
-	ConversationID string
-	Generation     int32
-	AfterSeq       sql.NullInt32
-	Status         string
-	Tty            bool
-	ExitCode       sql.NullInt32
-	BufferedOutput []byte
-	ModelSessionID sql.NullInt32
-	OmittedBytes   int64
-}, err error,
-) (*RemoteProcess, error) {
+func processResult(row sqlcdb.SamplerProcess, err error) (*RemoteProcess, error) {
 	if err != nil {
 		return nil, err
 	}
