@@ -258,6 +258,7 @@ func TestEnvironmentOwnershipOutlastsTwoWriterPasses(t *testing.T) {
 const environmentRuntimeProxySettings = `  runtime_proxy:
     runner_security:
       insecure: {}
+    liveness_timeout: 30s
 `
 
 func TestEnvironmentServiceIsRequiredAndStrict(t *testing.T) {
@@ -307,13 +308,15 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	runtimeProxy := c.settings.GetEnvironmentService().GetRuntimeProxy()
 	if runtimeProxy == nil ||
 		runtimeProxy.GetRunnerSecurity().GetInsecure() == nil || len(runtimeProxy.GetReaders()) != 0 ||
-		len(runtimeProxy.GetControllerCallers()) != 0 {
+		len(runtimeProxy.GetControllerCallers()) != 0 || runtimeProxy.GetLivenessTimeout().AsDuration() != 30*time.Second {
 		t.Fatalf("runtime_proxy defaults or settings were lost: %v", runtimeProxy)
 	}
 
 	invalid := map[string]string{
-		"missing runner security": "  runtime_proxy:\n    readers: [spiffe://agentplane/app]\n",
-		"empty runner security":   strings.Replace(environmentRuntimeProxySettings, "      insecure: {}", "      {}", 1),
+		"missing runner security":       "  runtime_proxy:\n    readers: [spiffe://agentplane/app]\n",
+		"missing liveness timeout":      strings.Replace(environmentRuntimeProxySettings, "    liveness_timeout: 30s\n", "", 1),
+		"non-positive liveness timeout": strings.Replace(environmentRuntimeProxySettings, "    liveness_timeout: 30s\n", "    liveness_timeout: 0s\n", 1),
+		"empty runner security":         strings.Replace(environmentRuntimeProxySettings, "      insecure: {}", "      {}", 1),
 	}
 	for _, field := range []string{"readers", "controller_callers"} {
 		invalid[field+" service ID"] = environmentRuntimeProxySettings + "    " + field + ": [spiffe://agentplane/unknown]\n"

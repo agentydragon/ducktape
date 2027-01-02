@@ -33,21 +33,14 @@ type Config struct {
 	ProcessDelegation  *delegationconfig.ServiceDelegation
 }
 
-// ControlTiming bounds Runtime observation liveness.
+// ControlTiming bounds Runtime observation and identity-executor liveness.
 type ControlTiming struct {
 	LivenessTimeout time.Duration
 }
 
-func defaultControlTiming(timing ControlTiming) ControlTiming {
-	if timing.LivenessTimeout == 0 {
-		timing.LivenessTimeout = 30 * time.Second
-	}
-	return timing
-}
-
 func validateControlTiming(timing ControlTiming) error {
 	if timing.LivenessTimeout <= 0 {
-		return fmt.Errorf("Runtime observation liveness timeout must be positive")
+		return fmt.Errorf("Runtime proxy liveness timeout must be positive")
 	}
 	return nil
 }
@@ -82,7 +75,6 @@ func New(
 	if config.Namespace == "" {
 		return nil, fmt.Errorf("Runtime proxy namespace is required")
 	}
-	config.ControlTiming = defaultControlTiming(config.ControlTiming)
 	if err := validateControlTiming(config.ControlTiming); err != nil {
 		return nil, err
 	}

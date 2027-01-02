@@ -53,7 +53,9 @@ def _settings() -> config_pb2.Settings:
             service_delegation=delegation_pb2.ServiceDelegation(
                 actors=[delegation_pb2.ServiceDelegator(spiffe_id="spiffe://agentplane/actions")], methods=[_RESUME]
             ),
-            runtime_proxy=config_pb2.RuntimeProxy(runner_security=peertls_pb2.Security(mtls=_FILES)),
+            runtime_proxy=config_pb2.RuntimeProxy(
+                runner_security=peertls_pb2.Security(mtls=_FILES), liveness_timeout=duration_pb2.Duration(seconds=30)
+            ),
         ),
     )
 
@@ -191,6 +193,10 @@ def _runtime_proxy_mtls_without_files(settings: config_pb2.Settings) -> None:
     )
 
 
+def _runtime_proxy_without_liveness_timeout(settings: config_pb2.Settings) -> None:
+    settings.environment_service.runtime_proxy.ClearField("liveness_timeout")
+
+
 def _foreign_delegated_method(settings: config_pb2.Settings) -> None:
     settings.environment_service.service_delegation.methods.append("/other.Service/Method")
 
@@ -234,6 +240,7 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
         _incomplete_tls_files,
         _files_and_socket,
         _runtime_proxy_mtls_without_files,
+        _runtime_proxy_without_liveness_timeout,
         _foreign_delegated_method,
         _unknown_service_caller,
         _repeated_service_caller,
