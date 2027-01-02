@@ -9,6 +9,7 @@ import {
   KubernetesVolumeState,
   ReadinessState,
   ResumeOutcome,
+  type StoragePool,
   type Volume,
 } from "../../../../controlplane/environments/api/environment_service_pb";
 import { VolumeLayout, VolumePurpose } from "../../../../proto/volume_pb";
@@ -20,6 +21,8 @@ import {
   getRuntimeDiagnosticsRead,
   getVolumeRead,
   listEnvironmentsRead,
+  getStoragePoolRead,
+  listStoragePoolsRead,
   listVolumesRead,
 } from "../../reads/environments";
 import { EnvironmentResultActions } from "../../../environments/environment_menu";
@@ -152,6 +155,23 @@ function VolumeResult({ volume }: { volume: Volume | undefined }): ReactNode {
   return volume ? <VolumeEntry value={volume} /> : <Text size="sm">No volume returned.</Text>;
 }
 
+function StoragePoolEntry({ pool }: { pool: StoragePool }): ReactNode {
+  const ceiling = pool.spec?.ceilingBytes;
+  const backend = pool.spec?.backend;
+  return (
+    <Stack gap={2}>
+      <Text size="sm" fw={600}>
+        {pool.name}
+      </Text>
+      {backend?.case === "kubernetes" && <Text size="sm">Storage class {backend.value.storageClass}</Text>}
+      <Text size="sm">
+        Requested {formatBytes(pool.requestedBytes)}.{" "}
+        {ceiling === undefined ? "No ceiling." : `Ceiling ${formatBytes(ceiling)}.`}
+      </Text>
+    </Stack>
+  );
+}
+
 const methods = EnvironmentService.method;
 
 export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGroup> = rpcPresentationGroup(
@@ -223,6 +243,29 @@ export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGro
           </Stack>
         );
       },
+    }),
+    rpcRead(getStoragePoolRead, {
+      label: "Inspect storage pool",
+      args: ({ args }) => <Text size="sm">{args.name}</Text>,
+      result: ({ result }) =>
+        result.pool ? <StoragePoolEntry pool={result.pool} /> : <Text size="sm">No storage pool returned.</Text>,
+    }),
+    rpcRead(listStoragePoolsRead, {
+      label: "List storage pools",
+      result: ({ result }) => (
+        <Stack gap="sm">
+          {result.pools.length ? (
+            result.pools.map((pool) => <StoragePoolEntry key={pool.uid} pool={pool} />)
+          ) : (
+            <Text size="sm">No storage pools.</Text>
+          )}
+          {result.nextAfterUid && (
+            <Text size="sm" c="dimmed">
+              More storage pools available.
+            </Text>
+          )}
+        </Stack>
+      ),
     }),
     rpcRead(listVolumesRead, {
       label: "List volumes",

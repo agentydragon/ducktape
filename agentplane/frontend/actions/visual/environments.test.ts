@@ -26,6 +26,15 @@ const pendingWorkspaceVolume = {
 };
 const workspaceVolumePreview =
   "A 20.0 GiB workspace volume for example- in storage pool test-pool. Layout: DIRECTORY_TREE.";
+const workspaceStoragePool = {
+  uid: "b8ea2c90-5a01-4e87-91c6-d64b69b9a8e5",
+  name: "test-workspace-pool",
+  spec: {
+    backend: { case: "kubernetes", value: { storageClass: "test-storage" } },
+    ceilingBytes: 107374182400n,
+  },
+  requestedBytes: 21474836480n,
+} as const;
 
 presentations("environments", [
   rpcExample(methods.listEnvironments, {
@@ -78,6 +87,24 @@ presentations("environments", [
       },
     },
     resultText: "1 harness process",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getStoragePool, {
+    copy: { title: "Check workspace capacity", description: "Read the workspace pool before allocating a volume." },
+    scopedRead: true,
+    compact: ["test-workspace-pool"],
+    arguments: { name: workspaceStoragePool.name },
+    result: { pool: workspaceStoragePool },
+    resultText: "Requested 20.0 GiB. Ceiling 100.0 GiB.",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.listStoragePools, {
+    copy: { title: "Find a pool for the build", description: "Read the available storage pools." },
+    scopedRead: true,
+    compact: ["All storage pools"],
+    arguments: { afterUid: "3320bbe9-5aa7-4feb-92f1-bbb451f8a38f" },
+    result: { pools: [workspaceStoragePool] },
+    resultText: "test-workspace-pool",
     compactCardExpands: false,
   }),
   rpcExample(methods.listVolumes, {
