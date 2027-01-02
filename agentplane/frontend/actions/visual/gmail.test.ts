@@ -106,6 +106,9 @@ presentations("gmail", [
   },
   {
     name: "drafts_get",
+    compact: ["demo-draft", "Includes message bodies"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { id: "demo-draft" },
     result: {
       id: "demo-draft",
@@ -152,6 +155,9 @@ presentations("gmail", [
   {
     name: "threads_get",
     ...labeledRead,
+    compact: ["demo-thread", "Includes message bodies"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { id: "demo-thread", format: "full" },
     result: {
       id: "demo-thread",
@@ -178,6 +184,9 @@ presentations("gmail", [
   {
     name: "messages_get",
     ...labeledRead,
+    compact: ["demo-message", "Headers and labels only"],
+    expanded: ["Requested headers"],
+    approval: "compact",
     arguments: { id: "demo-message", format: "metadata", metadataHeaders: ["Subject", "From"] },
     result: {
       id: "demo-message",
