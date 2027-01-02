@@ -275,6 +275,19 @@ func TestCredentialIsSentAsBearerAndNeverPrinted(t *testing.T) {
 	}
 }
 
+func TestPolicyRefusalDoesNotSuggestRoutingTroubleshooting(t *testing.T) {
+	fake, endpoint := newActionFake(t)
+	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
+		return nil, status.Error(codes.PermissionDenied, "test policy refusal for Bearer "+testCredential)
+	}
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
+	got := errorOf(t, stderr)
+	if code != invocation.ExitRefused || got.Code != "PERMISSION_DENIED" || stdout != "" ||
+		got.Message != "test policy refusal for Bearer [redacted]" {
+		t.Errorf("exit %d, stdout %q, error %+v; want the redacted policy refusal without route hints", code, stdout, got)
+	}
+}
+
 func TestEachGroupNeedsItsOwnConfiguration(t *testing.T) {
 	cases := []struct {
 		args    []string
