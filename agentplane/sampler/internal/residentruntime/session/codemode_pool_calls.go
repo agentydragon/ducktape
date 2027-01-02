@@ -10,9 +10,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"google.golang.org/protobuf/proto"
 )
@@ -135,15 +137,47 @@ func (r *Driver) settlePoolCall(ctx context.Context, tools *CodeMode, call sessi
 		}
 		return finish(ctx, evidence, poolToolError(rejection))
 	}
-	_, _, err = binding.runToolIntent(sessionstore.WithNestedCell(ctx, call.CellID), dispatch.IntentID, codemode.ToolInvocation{
-		CellID: call.CellID, RuntimeToolCallID: dispatch.Request.GetRuntimeToolCallId(),
-		ToolName: codemode.ToolName{Name: dispatch.Request.GetToolName(), Namespace: dispatch.Request.ToolNamespace},
-		ToolKind: dispatch.Request.GetToolKind(), Input: dispatch.Request.GetInput(),
-	})
+	err = binding.runToolIntent(sessionstore.WithNestedCell(ctx, call.CellID), dispatch.IntentID, dispatch.Request)
 	if err != nil && !settling && ctx.Err() == nil {
 		return unknown()
 	}
 	return err
+}
+
+func (r *CodeMode) runToolIntent(ctx context.Context, intent string, request *intentrecord.ToolRequest) error {
+	if request.ToolNamespace != nil || request.GetToolName() == receiptTool {
+		return r.invokeAction(ctx, intent, request)
+	}
+	if r.invokeTool == nil {
+		const message = "this tool requires an attached environment"
+		return r.settleWorkerTool(ctx, intent, toolError(message), nil, message)
+	}
+	result, err := r.invokeTool(ctx, request.GetToolName(), request.GetInput())
+	var rejected *toolcontract.Rejection
+	if errors.As(err, &rejected) {
+		evidence := toolError(rejected.Message)
+		var outcome *executor.ToolOutcomeError
+		if errors.As(err, &outcome) {
+			evidence = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_ExecutionFailure{ExecutionFailure: outcome.Evidence()}}
+		}
+		return r.settleWorkerTool(ctx, intent, evidence, nil, rejected.Message)
+	}
+	if err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	evidence := &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: encoded}}
+	if viewed, ok := result.(*executor.ViewImageResult); ok {
+		evidence.Outcome = &intentrecord.ToolResult_ViewedImage{ViewedImage: viewed.Evidence()}
+	}
+	return r.settleWorkerTool(ctx, intent, evidence, encoded, "")
+}
+
+func toolError(message string) *intentrecord.ToolResult {
+	return &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Error{Error: message}}
 }
 
 func poolToolError(message string) *codemodepb.CallResult {

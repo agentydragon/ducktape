@@ -74,7 +74,7 @@ The remaining ~2.8 GiB is journal compression shared between categories, which l
 | Other provider evidence             |          1.2 (2.1%) |          1.0 (1.7%) |                  1.9% / 1.6% |
 | Other code-mode frames              |          0.3 (0.5%) |          0.3 (0.6%) |                  0.9% / 0.9% |
 
-**Code Mode.** `request.request.enabled_tools` accounted for 99.9% of each [execute request](../../sampler/internal/codemode/wire.go) by bytes (~0.83 MiB/frame). History sampled 26 distinct catalogs in 242 frames, Sampler 19 in 485. Substituting a 64-character digest cut compressed bytes 61.7% and 62.3% (~69 GiB before dictionary costs). The [December 20 rewrite](#after-the-journal-rewrites-december-20) emptied the frames.
+**Code Mode.** `request.request.enabled_tools` accounted for 99.9% of each [historical execute request](https://github.com/agentydragon/ducktape/blob/ffa15dd1cc867a4b3f504b8eb3f2bc94a7153581/agentplane/sampler/internal/codemode/wire.go) by bytes (~0.83 MiB/frame). History sampled 26 distinct catalogs in 242 frames, Sampler 19 in 485. Substituting a 64-character digest cut compressed bytes 61.7% and 62.3% (~69 GiB before dictionary costs). The [December 20 rewrite](#after-the-journal-rewrites-december-20) emptied the frames.
 
 **Responses.** Both journals stored the terminal object twice, in `response.completed` and the sampling result. Dropping only the event saved 1.4% in History, 5.2% in Sampler. The intent copy took 6.3 GiB for ~19 GiB of sampling JSON. `provider_wire` held digests only and both detached HTTP body tables were empty. [New writes use summaries](../../sampler/README.md#provider-http-diagnostics).
 

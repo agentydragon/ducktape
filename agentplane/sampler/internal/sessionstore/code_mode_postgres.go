@@ -240,7 +240,7 @@ func (s *Store) ReadCodeModeCell(ctx context.Context, owner Owner, id string, ma
 		for _, event := range rows {
 			decoded := new(codemodepb.CellEvent)
 			if err := proto.Unmarshal(event.EventProto, decoded); err != nil {
-				return fmt.Errorf("decode Code Mode event: %w", err)
+				return &CodeModeEventDecodeError{Cause: err}
 			}
 			observation.Events = append(observation.Events, CodeModeEvent{Seq: event.Seq, Event: decoded})
 		}
@@ -248,6 +248,14 @@ func (s *Store) ReadCodeModeCell(ctx context.Context, owner Owner, id string, ma
 	})
 	return observation, err
 }
+
+// CodeModeEventDecodeError means stored worker evidence could not be decoded.
+type CodeModeEventDecodeError struct{ Cause error }
+
+func (e *CodeModeEventDecodeError) Error() string {
+	return "decode Code Mode event: " + e.Cause.Error()
+}
+func (e *CodeModeEventDecodeError) Unwrap() error { return e.Cause }
 
 type PendingCodeModeCall struct {
 	CellID string

@@ -166,7 +166,6 @@ func (s *Store) Finish(ctx context.Context, owner Owner, intentID string, result
 // means success, while dispatched is only recorded when the caller knows it.
 type ToolResult struct {
 	CodeModeCursor    *CodeModeCursor
-	HostError         *intentrecord.CodeModeHostError
 	Dispatched        *bool
 	Output            []protocol.ContentPart
 	Success           *bool
@@ -201,7 +200,7 @@ func (s *Store) finishTool(ctx context.Context, owner Owner, intentID string, ca
 		return err
 	}
 	evidence := &intentrecord.CellResult{Outcome: &intentrecord.CellResult_Output{Output: &intentrecord.CellOutput{
-		Output: output, Success: result.Success, Dispatched: result.Dispatched, HostError: result.HostError,
+		Output: output, Success: result.Success, Dispatched: result.Dispatched,
 	}}}
 	return s.finish(ctx, owner, intentID, evidence, nil, nil, tool, &cellCompletion{call: call, result: result}, func(c *Conversation) error {
 		return c.appendToolResult(call, result.Output, result.Success != nil && !*result.Success, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: intentID})

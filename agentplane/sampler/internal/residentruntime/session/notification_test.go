@@ -292,31 +292,6 @@ func TestNotificationIsDiscardedWhenTurnDoesNotComplete(t *testing.T) {
 	}
 }
 
-func TestCodeModeAcknowledgesNotificationOnlyAfterDurableQueue(t *testing.T) {
-	store, dsn := storetest.NewWithDSN(t, integrationDatabase)
-	session := storetest.OpenSession(t, store)
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	callbacks := newFixturePoolTools(t, &CodeMode{store: store, owner: owner})
-	callbacks.serve(t, dsn)
-	if reply := callbacks.notify(t, "between turns"); reply.GetError() != "Cannot notify without an active turn." {
-		t.Fatalf("between-turn notification reply = %v", reply)
-	}
-	if count := queuedNotifications(t, store, session.ConversationID); count != 0 {
-		t.Fatalf("rejected notification was queued: %d", count)
-	}
-
-	startTurnForStore(t, store, session, owner, "turn")
-	if reply := callbacks.notify(t, "progress"); reply.GetCommitted() == nil {
-		t.Fatalf("notification reply = %v", reply)
-	}
-	if count := queuedNotifications(t, store, session.ConversationID); count != 1 {
-		t.Fatalf("acknowledged notification is not durably queued: count=%d", count)
-	}
-}
-
 func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 	for _, tt := range []struct {
 		name         string

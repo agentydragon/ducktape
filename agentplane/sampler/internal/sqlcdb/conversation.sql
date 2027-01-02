@@ -30,9 +30,6 @@ VALUES (sqlc.arg(conversation_id), 0, NULL, NULL, FALSE, NULL, sqlc.arg(instruct
 INSERT INTO sampler_conversation (id, generation, owner, lease_until, stopped, executor_session, instructions, context_tokens, api)
 VALUES (sqlc.arg(conversation_id), 0, NULL, NULL, FALSE, NULL, sqlc.narg(instructions), NULL, sqlc.arg(api));
 
--- name: SetCodeHostInstance :exec
-UPDATE sampler_conversation SET code_host_instance = sqlc.arg(instance)::uuid WHERE id = sqlc.arg(conversation_id);
-
 -- name: SetConversationStopped :exec
 UPDATE sampler_conversation SET stopped = sqlc.arg(stopped) WHERE id = sqlc.arg(conversation_id);
 

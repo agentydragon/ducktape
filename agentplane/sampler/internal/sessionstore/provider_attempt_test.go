@@ -1216,7 +1216,7 @@ func TestProviderRetryDistinguishesSourceAndNativeChanges(t *testing.T) {
 
 func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T) {
 	store, session, owner := claimedSession(t)
-	if err := store.StampCodeHostInstance(t.Context(), owner, "00000000-0000-4000-8000-000000000001"); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, "00000000-0000-4000-8000-000000000001"); err != nil {
 		t.Fatal(err)
 	}
 	admitProviderCommand(t, store, owner, session.ID, "host-loss-provider-command", false)
@@ -1253,7 +1253,7 @@ func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T)
 
 func TestProviderAttemptAbandonedByHostLossKeepsRecoveryFrontier(t *testing.T) {
 	store, session, owner := claimedSession(t)
-	if err := store.StampCodeHostInstance(t.Context(), owner, "00000000-0000-4000-8000-000000000001"); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, "00000000-0000-4000-8000-000000000001"); err != nil {
 		t.Fatal(err)
 	}
 	admitProviderCommand(t, store, owner, session.ID, "unresolved-host-loss-provider-command", false)
@@ -1290,7 +1290,7 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store, session, owner := claimedSession(t)
-			if err := store.StampCodeHostInstance(t.Context(), owner, "00000000-0000-4000-8000-000000000001"); err != nil {
+			if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, "00000000-0000-4000-8000-000000000001"); err != nil {
 				t.Fatal(err)
 			}
 			commandID := "host-loss-successor-" + string(tc.kind)
@@ -1365,7 +1365,7 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 
 func TestProviderHostLossDoesNotResetExhaustedBudget(t *testing.T) {
 	store, session, owner := claimedSession(t)
-	if err := store.StampCodeHostInstance(t.Context(), owner, "00000000-0000-4000-8000-000000000001"); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, "00000000-0000-4000-8000-000000000001"); err != nil {
 		t.Fatal(err)
 	}
 	const commandID = "host-loss-exhausted-budget"
