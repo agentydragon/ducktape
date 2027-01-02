@@ -90,7 +90,7 @@ func (s *Service) setAdmission(ctx context.Context, sessionID string, change adm
 func (s *Service) changeAdmission(ctx context.Context, sessionID string, caller store.Caller, change admissionChange) (*dispatcherpb.Session, error) {
 	row, err := change(ctx, sessionID, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return s.describeSession(ctx, row)
 }

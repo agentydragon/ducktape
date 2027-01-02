@@ -49,7 +49,7 @@ func (s *Service) ListSessionDispatches(ctx context.Context, request *dispatcher
 	}
 	response, next, err := s.Store.ReadDispatchPage(ctx, id, caller, int(limit), before)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	if next != 0 {
 		response.NextPageToken = resumetoken.Encode(next, dispatchPageDigest(id, caller))
@@ -75,5 +75,5 @@ func (s *Service) BatchGetDispatches(ctx context.Context, request *dispatcherpb.
 		return nil, status.Error(codes.InvalidArgument, "command IDs must be distinct")
 	}
 	result, err := s.Store.BatchGetDispatches(ctx, request.GetSessionId(), caller, ids)
-	return result, apiError(err)
+	return result, apiError(ctx, err)
 }

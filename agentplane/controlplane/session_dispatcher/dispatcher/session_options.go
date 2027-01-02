@@ -68,7 +68,7 @@ func (s *Service) ReadSessionOptions(ctx context.Context, request *dispatcherpb.
 	}
 	options, err := s.Store.ReadSessionOptions(ctx, request.GetSessionId())
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.ReadSessionOptionsResponse{Options: options}, nil
 }
@@ -101,7 +101,7 @@ func (s *Service) UpdateSessionOptions(ctx context.Context, request *dispatcherp
 	}
 	row, err := s.Store.GetSessionForCaller(ctx, request.GetSessionId(), caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	// The host kind is immutable. The capability RPC doesn't need a row lock.
 	if err := s.validateHostSessionOptions(ctx, row.Placement, options); err != nil {
@@ -110,12 +110,12 @@ func (s *Service) UpdateSessionOptions(ctx context.Context, request *dispatcherp
 	if len(mask.GetPaths()) != 0 {
 		row, err = s.Store.SetSessionOptions(ctx, request.GetSessionId(), caller, options)
 		if err != nil {
-			return nil, apiError(err)
+			return nil, apiError(ctx, err)
 		}
 	}
 	session, err := s.describeSession(ctx, row)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.UpdateSessionOptionsResponse{Session: session}, nil
 }

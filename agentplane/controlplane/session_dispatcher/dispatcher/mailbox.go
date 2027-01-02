@@ -88,13 +88,13 @@ func (s *Service) ReadMailbox(ctx context.Context, request *dispatcherpb.ReadMai
 	}
 	mailbox, entries, err := s.Store.MailboxEntriesAfter(ctx, request.GetSessionId(), request.GetAfterCursor(), int(limit), caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	response := &dispatcherpb.ReadMailboxResponse{Mailbox: describeMailbox(mailbox)}
 	for _, entry := range entries {
 		described, err := s.describeMailboxEntry(ctx, entry)
 		if err != nil {
-			return nil, apiError(err)
+			return nil, apiError(ctx, err)
 		}
 		response.Entries = append(response.Entries, described)
 	}
@@ -114,7 +114,7 @@ func (s *Service) AcknowledgeMailbox(ctx context.Context, request *dispatcherpb.
 	}
 	mailbox, err := s.Store.AcknowledgeMailbox(ctx, request.GetSessionId(), request.GetThroughCursor(), caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.AcknowledgeMailboxResponse{Mailbox: describeMailbox(mailbox)}, nil
 }
@@ -136,17 +136,17 @@ func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.
 		SubscriptionIDs: event.GetSubscriptionIds(), Payload: event.GetPayload(),
 	}, caller)
 	if err != nil {
-		return nil, mailboxAppendError(err)
+		return nil, mailboxAppendError(ctx, err)
 	}
 	described, err := s.describeMailboxEntry(ctx, entry)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.AppendMailboxEventResponse{Entry: described}, nil
 }
 
-func mailboxAppendError(err error) error {
-	base := apiError(err)
+func mailboxAppendError(ctx context.Context, err error) error {
+	base := apiError(ctx, err)
 	if !errors.Is(err, store.ErrSessionClosed) {
 		return base
 	}
@@ -176,11 +176,11 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 		return nil, status.Error(codes.NotFound, "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Environment")
 	}
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	described, err := s.describeMailboxEntry(ctx, entry)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.AppendMailboxMessageResponse{Entry: described}, nil
 }
@@ -279,7 +279,7 @@ func (s *Service) FollowMailbox(request *dispatcherpb.FollowMailboxRequest, stre
 		if s.Hub.Connected() {
 			mailbox, entries, err := s.Store.MailboxEntriesAfter(leaseCtx, request.GetSessionId(), last, mailboxReadPage, caller)
 			if err != nil {
-				return watchEnd(ctx, leaseCtx, apiError(err))
+				return watchEnd(ctx, leaseCtx, apiError(ctx, err))
 			}
 			// Only the request's cursor can be ahead: later ones come from entries already read.
 			if last > mailbox.LastCursor {
@@ -288,7 +288,7 @@ func (s *Service) FollowMailbox(request *dispatcherpb.FollowMailboxRequest, stre
 			for _, entry := range entries {
 				described, err := s.describeMailboxEntry(ctx, entry)
 				if err != nil {
-					return apiError(err)
+					return apiError(ctx, err)
 				}
 				last = entry.Cursor
 				if err := send(leaseCtx, &dispatcherpb.FollowMailboxResponse{Frame: &dispatcherpb.FollowMailboxResponse_Entry{Entry: described}}); err != nil {
@@ -379,7 +379,7 @@ func (s *Service) WatchMailboxStatus(request *dispatcherpb.WatchMailboxStatusReq
 		if s.Hub.Connected() {
 			current, err := s.Store.GetMailboxStatus(leaseCtx, request.GetSessionId(), time.Now(), s.MailboxNoticeDebounce, caller)
 			if err != nil {
-				return watchEnd(ctx, leaseCtx, apiError(err))
+				return watchEnd(ctx, leaseCtx, apiError(ctx, err))
 			}
 			described := describeMailboxStatus(current)
 			if last == nil || !proto.Equal(last, described) {
@@ -414,7 +414,7 @@ func (s *Service) GetMailboxStatus(ctx context.Context, request *dispatcherpb.Ge
 	}
 	current, err := s.Store.GetMailboxStatus(ctx, request.GetSessionId(), time.Now(), s.MailboxNoticeDebounce, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.GetMailboxStatusResponse{Status: describeMailboxStatus(current)}, nil
 }
@@ -430,7 +430,7 @@ func (s *Service) GetMailboxMessage(ctx context.Context, request *dispatcherpb.G
 	}
 	sent, err := s.Store.GetSentMailboxMessage(ctx, id, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.GetMailboxMessageResponse{Message: &dispatcherpb.MailboxSentMessage{
 		MessageId: sent.ID.String(), SessionId: sent.SessionID, IdempotencyKey: sent.IdempotencyKey,

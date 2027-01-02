@@ -43,11 +43,11 @@ func (s *Service) authorizeSessionWatch(ctx context.Context, owner store.Identit
 	}
 	row, err := s.Store.GetSession(ctx, target)
 	if err != nil {
-		return apiError(err)
+		return apiError(ctx, err)
 	}
 	if !s.canWatchSession(owner.Identity, row.ExecutionIdentity) {
 		// Do not distinguish an inaccessible Session from a missing one.
-		return apiError(store.ErrNotFound)
+		return apiError(ctx, store.ErrNotFound)
 	}
 	return nil
 }

@@ -28,7 +28,7 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *jou
 	}
 	row, err := a.Store.GetSession(ctx, req.SessionId)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	// Match the retained execution Identity by UID, including after deletion or name reuse.
 	match := store.SameIdentity(row.ExecutionIdentity, req.ExecutionIdentity)
@@ -82,7 +82,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 	}
 	row, err := s.Store.GetSessionForCaller(ctx, id, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	if s.Host == nil {
 		return nil, status.Error(codes.FailedPrecondition, "reattachment disabled")
@@ -90,7 +90,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 	conflict := status.Error(codes.FailedPrecondition, "Session placement or handoff changed")
 	h, err := s.Store.ReadHandoff(ctx, id, g)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	if h != nil && h.DestinationUID != uid {
 		return nil, conflict
@@ -122,7 +122,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 				return nil, err
 			}
 			if err := s.Store.BeginHandoff(ctx, h, caller); err != nil {
-				return nil, apiError(err)
+				return nil, apiError(ctx, err)
 			}
 			// RestoreHandoff carries the inspected Identity; the recheck only proves it is still current.
 			target, _, err = s.attachTarget(ctx, caller, row, h)
@@ -144,19 +144,19 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 			return nil, err
 		}
 		if err := s.Store.CompleteHandoff(ctx, h, caller); err != nil {
-			return nil, apiError(err)
+			return nil, apiError(ctx, err)
 		}
 	}
 	row, err = s.Store.GetSessionForCaller(ctx, id, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	if row.PlacementGeneration != g+1 || row.EnvironmentUID != uid {
 		return nil, conflict
 	}
 	session, err := s.describeSession(ctx, row)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.AttachSessionResponse{Session: session}, nil
 }

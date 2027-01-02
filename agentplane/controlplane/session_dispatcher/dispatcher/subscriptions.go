@@ -49,7 +49,7 @@ func (s *Service) subscriptionOwner(ctx context.Context, session string) (store.
 	return identity, nil
 }
 
-func subscriptionResult(sub *store.Subscription, err error) (*dispatcherpb.MailboxSubscription, error) {
+func subscriptionResult(ctx context.Context, sub *store.Subscription, err error) (*dispatcherpb.MailboxSubscription, error) {
 	switch {
 	case errors.Is(err, store.ErrSubscriptionConflict):
 		return nil, status.Error(codes.AlreadyExists, err.Error())
@@ -60,7 +60,7 @@ func subscriptionResult(sub *store.Subscription, err error) (*dispatcherpb.Mailb
 	case errors.Is(err, store.ErrNotFound):
 		return nil, status.Error(codes.NotFound, "Session or subscription not found")
 	case err != nil:
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	source := new(notificationspb.Source)
 	if err := proto.Unmarshal(sub.Source, source); err != nil {
@@ -112,7 +112,7 @@ func (s *Service) SetupThreadSubscription(ctx context.Context, r *dispatcherpb.S
 	}
 	row, err := s.Store.GetSession(ctx, r.SessionId)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	if r.ExpectedIdentityUid == "" || row.ExecutionIdentity.GetUid() != r.ExpectedIdentityUid {
 		return nil, status.Error(codes.FailedPrecondition, "Session Identity changed")
@@ -163,7 +163,8 @@ func (s *Service) createSubscription(ctx context.Context, r *notificationspb.Cre
 		Key: r.IdempotencyKey, Days: days, Provider: provider,
 		ProviderSPIFFEID: principal, Source: data, WatchedSessionID: watched,
 	}
-	return subscriptionResult(s.Store.CreateSubscription(ctx, r.SessionId, spec, s.SubscriptionLimits, owner))
+	created, err := s.Store.CreateSubscription(ctx, r.SessionId, spec, s.SubscriptionLimits, owner)
+	return subscriptionResult(ctx, created, err)
 }
 
 func (s *Service) subscriptionTarget(ctx context.Context, sessionID, subscriptionID string) (store.IdentityCaller, uuid.UUID, error) {
@@ -193,7 +194,7 @@ func (s *Service) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscr
 		return nil, status.Error(codes.InvalidArgument, "subscription_id must be a UUID")
 	}
 	row, err := s.Store.GetSubscription(ctx, r.SessionId, id, caller)
-	sub, err := subscriptionResult(row, err)
+	sub, err := subscriptionResult(ctx, row, err)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +213,8 @@ func (s *Service) CancelSubscription(ctx context.Context, r *dispatcherpb.Cancel
 	if err != nil {
 		return nil, err
 	}
-	sub, err := subscriptionResult(s.Store.UpdateSubscription(ctx, r.SessionId, id, nil, owner))
+	cancelled, err := s.Store.UpdateSubscription(ctx, r.SessionId, id, nil, owner)
+	sub, err := subscriptionResult(ctx, cancelled, err)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +233,8 @@ func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSu
 	if r.Version <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "version must be positive")
 	}
-	sub, err := subscriptionResult(s.Store.GetSubscription(ctx, r.Subscription.SessionId, id, owner))
+	current, err := s.Store.GetSubscription(ctx, r.Subscription.SessionId, id, owner)
+	sub, err := subscriptionResult(ctx, current, err)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +243,8 @@ func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSu
 			return nil, err
 		}
 	}
-	renewed, err := subscriptionResult(s.Store.UpdateSubscription(ctx, r.Subscription.SessionId, id, &store.Renewal{Days: days, Version: r.Version, Limits: s.SubscriptionLimits}, owner))
+	updated, err := s.Store.UpdateSubscription(ctx, r.Subscription.SessionId, id, &store.Renewal{Days: days, Version: r.Version, Limits: s.SubscriptionLimits}, owner)
+	renewed, err := subscriptionResult(ctx, updated, err)
 	if err != nil {
 		return nil, err
 	}
@@ -260,11 +264,11 @@ func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSub
 	}
 	rows, err := s.Store.ListSubscriptions(ctx, r.SessionId, r.AfterVersion, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	page := new(dispatcherpb.ListSubscriptionsResponse)
 	for _, row := range rows {
-		sub, err := subscriptionResult(row, nil)
+		sub, err := subscriptionResult(ctx, row, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -323,7 +327,7 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 			if r.IncludeProviderStatus {
 				data, err := s.Store.ProviderStatuses(lease, r.SessionId, reader)
 				if err != nil {
-					return watchEnd(ctx, lease, apiError(err))
+					return watchEnd(ctx, lease, apiError(ctx, err))
 				}
 				snapshot := new(notificationspb.SubscriptionSnapshot)
 				for _, b := range data {
@@ -380,7 +384,7 @@ func (s *Service) ReportProviderStatus(ctx context.Context, request *dispatcherp
 		return nil, status.Error(codes.NotFound, "active assignment not found")
 	}
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.ReportProviderStatusResponse{}, nil
 }

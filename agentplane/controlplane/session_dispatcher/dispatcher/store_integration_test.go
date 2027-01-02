@@ -1428,7 +1428,7 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 					t.Fatalf("uncertain Session reason lost owner evidence: %q", retry.Reason)
 				}
 				if test.openingState == store.SessionFailedState || test.openingState == store.SessionUnknownState {
-					if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, uid, input(uuid.NewString(), "after owner response")); !errors.Is(err, store.ErrSessionUnconfirmed) || status.Code(apiError(err)) != codes.FailedPrecondition {
+					if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, uid, input(uuid.NewString(), "after owner response")); !errors.Is(err, store.ErrSessionUnconfirmed) || status.Code(apiError(ctx, err)) != codes.FailedPrecondition {
 						t.Fatalf("new command accepted after terminal opening: %v", err)
 					}
 					deliveryOwner := claimSessionOwner(t, queueStore, sessionID)

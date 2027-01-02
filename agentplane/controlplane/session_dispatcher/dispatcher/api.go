@@ -228,7 +228,7 @@ func (s *Service) describeSession(ctx context.Context, row *store.Session) (*dis
 	}
 	handoff, err := s.Store.ReadHandoff(ctx, row.SessionID, row.PlacementGeneration)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	if handoff != nil {
 		phase := dispatcherpb.SessionHandoff_PHASE_RESERVED
@@ -475,7 +475,7 @@ func (s *Service) requireLiveIdentity(ctx context.Context, session *store.Sessio
 	return nil
 }
 
-func apiError(err error) error {
+func apiError(ctx context.Context, err error) error {
 	switch {
 	case err == nil:
 		return nil
@@ -519,7 +519,7 @@ func apiError(err error) error {
 		if _, ok := status.FromError(err); ok {
 			return err
 		}
-		return status.Error(codes.Unavailable, "dispatcher storage unavailable")
+		return rpcerror.Fail(ctx, codes.Unavailable, "dispatcher storage failed", err)
 	}
 }
 
@@ -548,7 +548,7 @@ func (s *Service) environment(ctx context.Context, uid string) (EnvironmentSnaps
 func (s *Service) commandTarget(ctx context.Context, sessionID string, caller store.Caller, input bool) (*store.Session, error) {
 	session, err := s.Store.GetSessionForCaller(ctx, sessionID, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	if session.EnvironmentUID == "" {
 		if _, err := lookupSessionIdentity(ctx, s.IdentityNames, session.ExecutionIdentity.GetUid()); err != nil {
@@ -593,7 +593,7 @@ func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, comm
 	}
 	row, err := s.Store.Enqueue(ctx, sessionID, session.EnvironmentUID, command, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return store.DescribeDispatch(row, false)
 }
@@ -669,23 +669,23 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	row, err := s.Store.GetSession(ctx, request.GetSessionId())
 	if err == nil {
 		if err := row.AuthorizeCreateRetry(caller); err != nil {
-			return nil, apiError(err)
+			return nil, apiError(ctx, err)
 		}
 		sessionPlacement, err := placement.PlacementFromRequest(request)
 		if err != nil {
-			return nil, apiError(store.ErrSessionConflict)
+			return nil, apiError(ctx, store.ErrSessionConflict)
 		}
 		if err := row.MatchRequest(sessionPlacement, identityUID, request.GetSpec(), request.SetupScript, request.GetOptions()); err != nil {
-			return nil, apiError(err)
+			return nil, apiError(ctx, err)
 		}
 		session, err := s.describeSession(ctx, row)
 		if err != nil {
-			return nil, apiError(err)
+			return nil, apiError(ctx, err)
 		}
 		return &dispatcherpb.CreateSessionResponse{Session: session}, nil
 	}
 	if !errors.Is(err, store.ErrNotFound) {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	sessionPlacement, err := placement.PlacementFromRequest(request)
 	if err != nil {
@@ -790,16 +790,16 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if isIdentityCaller && errors.Is(err, store.ErrEnvironmentDeleted) {
 			return nil, status.Error(codes.NotFound, "Environment not found")
 		}
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	if !isIdentityCaller {
 		if _, err := s.Store.GetSessionForCaller(ctx, row.SessionID, caller); err != nil {
-			return nil, apiError(err)
+			return nil, apiError(ctx, err)
 		}
 	}
 	session, err := s.describeSession(ctx, row)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.CreateSessionResponse{Session: session}, nil
 }
@@ -821,11 +821,11 @@ func (s *Service) GetSession(ctx context.Context, request *dispatcherpb.GetSessi
 	}
 	row, err := s.Store.GetSessionForCaller(ctx, request.GetSessionId(), caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	session, err := s.describeSession(ctx, row)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.GetSessionResponse{Session: session}, nil
 }
@@ -862,7 +862,7 @@ func (s *Service) ListSessions(ctx context.Context, request *dispatcherpb.ListSe
 	}
 	rows, err := s.Store.ListSessionsForCaller(ctx, after, int(limit)+1, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	response := &dispatcherpb.ListSessionsResponse{}
 	if len(rows) > int(limit) {
@@ -872,7 +872,7 @@ func (s *Service) ListSessions(ctx context.Context, request *dispatcherpb.ListSe
 	for _, row := range rows {
 		session, err := s.describeSession(ctx, row)
 		if err != nil {
-			return nil, apiError(err)
+			return nil, apiError(ctx, err)
 		}
 		response.Sessions = append(response.Sessions, session)
 	}
@@ -889,11 +889,11 @@ func (s *Service) GetDispatch(ctx context.Context, request *dispatcherpb.GetDisp
 	}
 	row, err := s.Store.GetDispatchForCaller(ctx, request.GetCommandId(), caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	dispatch, err := store.DescribeDispatch(row, true)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.GetDispatchResponse{Dispatch: dispatch}, nil
 }
@@ -909,7 +909,7 @@ func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.Canc
 	}
 	queued, err := s.Store.GetDispatchForCaller(ctx, commandID, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	if !store.Privileged(caller) {
 		if _, err := s.commandTarget(ctx, queued.SessionID, caller, queued.Command.GetSubmitInput() != nil); err != nil {
@@ -918,11 +918,11 @@ func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.Canc
 	}
 	row, err := s.Store.CancelForCaller(ctx, commandID, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	dispatch, err := store.DescribeDispatch(row, false)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.CancelDispatchResponse{Dispatch: dispatch}, nil
 }

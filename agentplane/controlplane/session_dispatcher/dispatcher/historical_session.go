@@ -62,7 +62,7 @@ func (s *Service) setHistoricalSessionArchived(ctx context.Context, id string, a
 		return nil, status.Error(codes.NotFound, "historical Session not found")
 	}
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return describeHistoricalSession(*row), nil
 }
