@@ -657,29 +657,29 @@ http_file(
 http_file(
     name = "grafana_grafana_crd",
     downloaded_file_path = "grafana.integreatly.org_grafanas.yaml",
-    sha256 = "d57db09cb69ae181ee6f3dd93a974ef2cc5fb8d4feb5de60d101159b76690b70",
-    urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.22.2/config/crd/bases/grafana.integreatly.org_grafanas.yaml"],
+    sha256 = "d2595ea27541296a583487627844055862b54f2f2006ce242329fbe1d8eaaa8b",
+    urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.26.0/config/crd/bases/grafana.integreatly.org_grafanas.yaml"],
 )
 
 http_file(
     name = "grafana_grafanadashboard_crd",
     downloaded_file_path = "grafana.integreatly.org_grafanadashboards.yaml",
-    sha256 = "e0a76978377eb49e4d082d352b2a4c1a168c54f6c4d7c64dd911a54f0f780813",
-    urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.22.2/config/crd/bases/grafana.integreatly.org_grafanadashboards.yaml"],
+    sha256 = "263bc7b1c6eb352bce14faaddd081dc0cb1cf19f63d582777c0e0f58e0e9238d",
+    urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.26.0/config/crd/bases/grafana.integreatly.org_grafanadashboards.yaml"],
 )
 
 http_file(
     name = "grafana_grafanadatasource_crd",
     downloaded_file_path = "grafana.integreatly.org_grafanadatasources.yaml",
-    sha256 = "7c97903e50ace55b6cd94a2066c8398e12ce1dd7453942604c67401fd09565df",
-    urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.22.2/config/crd/bases/grafana.integreatly.org_grafanadatasources.yaml"],
+    sha256 = "6cdc78a18975350b4f11d5cfa5574c21a1d8daeaed3671499b76966301564150",
+    urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.26.0/config/crd/bases/grafana.integreatly.org_grafanadatasources.yaml"],
 )
 
 http_file(
     name = "grafana_grafanaserviceaccount_crd",
     downloaded_file_path = "grafana.integreatly.org_grafanaserviceaccounts.yaml",
-    sha256 = "35422e22bb8c1f5be563484cd24eda0d93c64a8cabc9a794272d1f31e5323dae",
-    urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.22.2/config/crd/bases/grafana.integreatly.org_grafanaserviceaccounts.yaml"],
+    sha256 = "713926c6ee84955c65289061c033faff35499bfd8d58e1e3a2c0304430f875c8",
+    urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.26.0/config/crd/bases/grafana.integreatly.org_grafanaserviceaccounts.yaml"],
 )
 
 # Match the kyverno chart 3.10.0 (appVersion v1.20.0) in cluster/cdk8s/kyverno/app.py.

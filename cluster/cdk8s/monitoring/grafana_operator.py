@@ -24,7 +24,7 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=oci_helm_repository(chart, NAME, "flux-system", url="oci://ghcr.io/grafana/helm-charts"),
         chart=NAME,
-        version="~5.22",
+        version="~5.26",
         interval="30m",
         chart_interval="12h",
         # 2026-05-24: nothing else writes the operator's Deployment, so it's
