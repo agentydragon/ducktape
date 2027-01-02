@@ -79,9 +79,13 @@ type DraftTarget =
 export class ComposerDrafts extends Listeners {
   private writer = writerPrefix();
   private ordinal = 0;
+  // Keep pending receipts separate from the latest outbox snapshot: a confirmed
+  // revision can still be in that snapshot when React renders again.
   private submitted = new Set<string>();
+  private observedOutbox = new Set<string>();
   private recoverReceipts = true;
   private checkingReceipts = false;
+  private receiptCheckAgain = false;
   private account = "";
   private shared: Draft[] = [];
   private pending = new Map<string, Edit>();
@@ -358,7 +362,9 @@ export class ComposerDrafts extends Listeners {
     if (this.account && this.account !== payload.accountKey) {
       this.pending.clear();
       this.submitted.clear();
+      this.observedOutbox.clear();
       this.recoverReceipts = true;
+      this.receiptCheckAgain = false;
       this.snapshot = EMPTY;
       this.selectionChanged = false;
     }
@@ -480,7 +486,17 @@ export class ComposerDrafts extends Listeners {
   }
 
   observeOutbox(submitted: readonly string[]): void {
-    for (const id of submitted) this.submitted.add(id);
+    if (this.target.kind !== "session") return;
+    let added = false;
+    for (const id of submitted) {
+      if (this.observedOutbox.has(id) || this.submitted.has(id)) continue;
+      this.submitted.add(id);
+      added = true;
+    }
+    this.observedOutbox = new Set(submitted);
+    if (!added) return;
+    if (this.checkingReceipts) this.receiptCheckAgain = true;
+    else this.schedule();
   }
 
   private async checkReceipts(): Promise<void> {
@@ -504,6 +520,10 @@ export class ComposerDrafts extends Listeners {
     } finally {
       this.checkingReceipts = false;
       this.publish();
+      if (this.receiptCheckAgain) {
+        this.receiptCheckAgain = false;
+        this.schedule();
+      }
     }
   }
 
