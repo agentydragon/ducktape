@@ -1,9 +1,13 @@
 # Subscribe, wait, and clean up
 
+When you start a worker or take over its follow-up, create a watch in your own inbox.
+Verify that the provider accepted the watch; a create response alone does not establish acceptance.
+
 ## Manage a watch without a shell
 
-Make these Code Mode calls without an execution profile: they run as your Identity. To follow another Session,
-call `sessions__CreateSubscription` with these arguments:
+Make these Code Mode calls without an execution profile: they run as your Session's Identity. To follow a
+worker, call `sessions__CreateSubscription`. The outer `session_id` is your inbox;
+`source.session.session_id` is the worker:
 
 ```json
 {
@@ -20,7 +24,6 @@ call `sessions__CreateSubscription` with these arguments:
 
 Choose exactly one source: `session`, `threads`, `actions` or `github`. Retry an uncertain
 create with identical arguments. Save the returned `subscription.subscription_id`.
-Creation alone does not confirm that the provider accepted the watch.
 
 In Code Mode, call `sessions__GetSubscription` with the receiving `session_id` and a
 `subscription_id` from an inbox event's `subscription_ids`. Check the returned subscription's
@@ -44,7 +47,7 @@ To cancel, call `sessions__CancelSubscription` with top-level `session_id` and
 
 ## Follow another Session
 
-For a worker, follow completed turns, closure and failures in your current Session's inbox:
+From a shell, follow the worker's ended turns, closure, and failures in your current Session's inbox:
 
 ```bash
 agentplane notifications subscribe session WATCHED_SESSION_ID \
@@ -65,7 +68,8 @@ The two Session IDs must differ. You can follow a Session with your Identity UID
 For another Identity, you need `session_access.read` on that Identity. A read grant never lets
 you manage its inbox.
 
-Keep the subscription ID for renewal or cancellation. The default key is `session:WATCHED_SESSION_ID`.
+Keep the subscription ID and verify it separately with `agentplane notifications subscription ID`.
+The default key is `session:WATCHED_SESSION_ID`.
 Retry the same command after an uncertain response. Pass a fresh `--key` for different interests
 or after cancellation.
 The default lifetime is seven days. Use `--lifetime-days N` for one to thirty days.
@@ -103,6 +107,22 @@ Retry creation with the identical body and subscription key. Keys are local to t
 changing the body under the same key is refused with `ALREADY_EXISTS`, and reusing a cancelled
 subscription's key returns that cancelled record. Confirm success and retain the returned
 subscription `subscriptionId`, `sessionId`, and which task depends on it. A failed creation is not a subscription.
+
+## Handle a notice
+
+Read the inbox entries and check the source's current state. In Code Mode, call
+`sessions__ReadMailbox` with your `session_id` and `after_cursor`. Then call
+`sessions__AcknowledgeMailbox` with your `session_id` and `through_cursor`: acknowledge only the
+contiguous prefix you handled. Do not skip an unhandled entry. From a shell:
+
+```bash
+agentplane rpc sessions ReadMailbox '{"sessionId":"SESSION_ID","afterCursor":"CURSOR"}'
+agentplane rpc sessions AcknowledgeMailbox '{"sessionId":"SESSION_ID","throughCursor":"CURSOR"}'
+```
+
+Both cursor fields are decimal strings. See [inbox handling](/notifications/inbox_handling.md)
+for cursor selection, paging, and how to verify the source before acting.
+For pull request watches, see [GitHub notifications](/notifications/github.md).
 
 ## Wait without polling
 
