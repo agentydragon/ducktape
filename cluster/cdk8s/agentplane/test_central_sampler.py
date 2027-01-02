@@ -238,7 +238,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert qwen["chat_sampling"].items() >= {"top_p": 0.95, "top_k": 20}.items()
     expected_context_groups = {
         "antigravity-gemini-flash": [
-            "antigravity/ant-messages/gemini-3-flash",
+            "antigravity/ant-messages/gemini-3.8-flash-tiered",
             "antigravity/ant-messages/gemini-3.5-flash-lite",
         ],
         "chatgpt-sub-gpt6": [

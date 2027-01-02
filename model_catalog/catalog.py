@@ -548,14 +548,14 @@ ANTIGRAVITY_SONNET = Route(
 )
 ANTIGRAVITY_GEMINI_FLASH = Route(
     Model(
-        id="gemini-3-flash",
-        display_name="Gemini 3 Flash",
-        reasoning=False,
+        id="gemini-3.8-flash-tiered",
+        display_name="Gemini 3.8 Flash",
+        reasoning=True,
         limits=TokenLimits(max_input_tokens=1_048_576, max_output_tokens=65_536),
     ),
     ANTIGRAVITY_MESSAGES,
     publish_limits=True,
-    reasoning_efforts=_ANTIGRAVITY_GEMINI_EFFORTS,
+    reasoning_efforts=("low", "medium", "high"),
 )
 ANTIGRAVITY_GEMINI_FLASH_LITE = Route(
     Model(
