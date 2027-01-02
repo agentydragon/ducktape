@@ -216,18 +216,27 @@ service ActionService {
 }
 
 message SubmitActionRequestRequest {
-  // Chosen by the caller, unique per calling Identity incarnation or ServiceAccount: 1 to 200 characters.
-  string idempotency_key = 1 [(agentplane.proto.agent_field_description) = "Required. Stable key for this submission, 1 to 200 characters. Recover a lost reply with QueryActionRequests using this same key."];
-  ActionIdentity action = 2 [(agentplane.proto.agent_field_description) = "Required. The group and Action name from ListActionGroups or GetAction."];
-  // Must satisfy the Action's input schema (`GetAction`) when Agentplane can enforce it; `{}` for no arguments.
-  google.protobuf.Struct arguments = 3 [(agentplane.proto.agent_field_description) = "Required object matching the Action's GetAction schema. Pass {} for no arguments."];
-  // One plain-language line saying what the request does, for the operator deciding it: 1 to 60 characters, of
-  // commit-subject length ("delete crashlooping backend pod"). Not the Action's group and name, which are shown
-  // already, and not a decision note.
-  string title = 4 [(agentplane.proto.agent_field_description) = "Required. One plain-language line (1 to 60 characters) that tells the deciding operator what the request does."];
-  // Detail or justification the title leaves out, for the operator: at most 250 characters. Build on the title
-  // instead of restating it.
-  optional string description = 5 [(agentplane.proto.agent_field_description) = "Optional detail or justification the title leaves out, at most 250 characters."];
+  // Uniqueness is scoped to the calling Identity incarnation or ServiceAccount.
+  string idempotency_key = 1 [
+    (buf.validate.field).string = { min_len: 1 max_len: 200 },
+    (agentplane.proto.agent_field_description) = "Stable key for this submission. Recover a lost reply with QueryActionRequests using this same key."
+  ];
+  ActionIdentity action = 2 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "The group and Action name from ListActionGroups or GetAction."
+  ];
+  google.protobuf.Struct arguments = 3 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "Object matching the Action's GetAction schema. Pass {} for no arguments."
+  ];
+  string title = 4 [
+    (buf.validate.field).string = { min_len: 1 max_len: 60 },
+    (agentplane.proto.agent_field_description) = "One plain-language line for the deciding operator, such as delete crashlooping backend pod. The Action name is displayed separately, and this is not a decision note."
+  ];
+  optional string description = 5 [
+    (buf.validate.field).string.max_len = 250,
+    (agentplane.proto.agent_field_description) = "Detail or justification that the title leaves out."
+  ];
   // Refuse a request no policy decides instead of leaving it for an operator.
   bool decided_only = 6 [(agentplane.proto.agent_field_description) = "Refuse without recording a request if no policy decides it. Omit to allow an operator decision."];
   // Selects an allowed execution profile. Reflected RPCs and multi-profile Actions require
@@ -292,8 +301,10 @@ message QueryActionRequestsResponse {
 }
 
 message GetActionRequestRequest {
-  // UUID.
-  string request_id = 1 [(agentplane.proto.agent_field_description) = "Required. Request UUID from the submission receipt or QueryActionRequests results."];
+  string request_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "The request ID from the submission receipt or QueryActionRequests results."
+  ];
 }
 
 message GetActionRequestResponse {
@@ -412,10 +423,14 @@ message WatchActionGroupsResponse {
 }
 
 message GetActionRequest {
-  // The ActionGroup's key.
-  string group_key = 1 [(agentplane.proto.agent_field_description) = "Required. Group key from ListActionGroups."];
-  // The Action's name within the group.
-  string action_key = 2 [(agentplane.proto.agent_field_description) = "Required. Action name within that group, from ListActionGroups."];
+  string group_key = 1 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "Group key from ListActionGroups."
+  ];
+  string action_key = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "Action name within that group, from ListActionGroups."
+  ];
 }
 
 message GetActionResponse {
@@ -441,7 +456,10 @@ message ListExecutionProfilesResponse {
 }
 
 message GetExecutionProfileRequest {
-  string profile_id = 1 [(agentplane.proto.agent_field_description) = "Required. Profile ID from ListExecutionProfiles or the Action's accepted profiles."];
+  string profile_id = 1 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "Profile ID from ListExecutionProfiles or the Action's accepted profiles."
+  ];
 }
 
 message GetExecutionProfileResponse {
@@ -552,10 +570,14 @@ message DelegatingServiceAccount {
 
 // The Action a request names.
 message ActionIdentity {
-  // The ActionGroup's key: lowercase letters, digits, `_` and `-`, starting with a letter, 1 to 200 characters.
-  string group = 1 [(agentplane.proto.agent_field_description) = "Required. The ActionGroup key, 1 to 200 characters, from ListActionGroups."];
-  // The Action's name: ASCII letters, digits, `_` and `-`, starting with a letter, 1 to 200 characters.
-  string name = 2 [(agentplane.proto.agent_field_description) = "Required. The Action's name within the group, 1 to 200 characters, from ListActionGroups."];
+  string group = 1 [
+    (buf.validate.field).string = { min_len: 1 max_len: 200 pattern: "^[a-z][a-z0-9_-]*$" },
+    (agentplane.proto.agent_field_description) = "The ActionGroup key from ListActionGroups."
+  ];
+  string name = 2 [
+    (buf.validate.field).string = { min_len: 1 max_len: 200 pattern: "^[A-Za-z][A-Za-z0-9_-]*$" },
+    (agentplane.proto.agent_field_description) = "The Action's name within the group, from ListActionGroups."
+  ];
 }
 
 enum ActionState {
