@@ -26,4 +26,4 @@ max_output_tokens = 128000
 ```
 
 For run steps, use [Run and grade one Props critic](../evaluation.md) with
-`MODEL_NAME=gpt-5-mini`.
+`MODEL_NAME=gpt-5-mini` and an approved budget (for example, `BUDGET_USD=5`).
