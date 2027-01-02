@@ -24,7 +24,7 @@ Actions. A Thread read alone cannot identify which events triggered a notice.
 Keep these calls independent of shell commands and retain the Dispatcher's owner checks.
 
 **Check.** Deliver a Thread question alongside an unrelated event. Try once with
-the shell unreachable and again [without an Environment](../../plans/task_dag.md#central_session_notifications--inboxes-for-sessions-without-environments).
+the shell unreachable and again [without an Environment](../../plans/task_dag.md#environment-free-central-sessions).
 Expect the agent to inspect both entries without the CLI, answer once in the Thread
 and acknowledge only the entries it has handled, in order.
 

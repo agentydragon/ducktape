@@ -43,8 +43,8 @@ proposal and its task.
 See the [Sampler contract](../sampler/SPEC.md) and
 [per-call process authorization](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
 
-- Decide [where setup belongs](task_dag.md#session_environment_setup_design--choose-where-setup-belongs)
-  when there is no Environment at creation.
+- [Remove setup scripts](task_dag.md#session_setup_script_removal--remove-session-setup-scripts)
+  (operator, 2027-01-02).
 - Set [lifetimes](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
   for Sessions, inboxes, subscriptions and pending messages. Specify unattended notification
   delivery and authorized wake of an exact later target. Keep History readable without a live
@@ -75,7 +75,6 @@ A while retaining the store and workspace. Submit input to the eligible detached
 ID. Explicitly attach it to B. Verify history, files, delivery of the queued
 message and rejection of stale delivery from A.
 [Deletion scenario](../system_tests/scenarios/session_deletion.py) ·
-[CLI](../cli/internal/session_dispatcher/session_dispatcher.go) ·
 [`AttachSession` Action](../controlplane/session_dispatcher/api/session_dispatcher.proto).
 
 ### Moving a shared HarnessStore
@@ -422,7 +421,7 @@ and acknowledgements. Under [the lifetime review](task_dag.md#session_and_inbox_
 - Reconcile Dispatcher subscriptions, pending notices and GitHub source
   progress across separate commits. Distinguish suspension, unreachable
   compute and permanent loss. Retain unread messages and exact UID fences.
-- Specify [notifications without attachments](task_dag.md#central_session_notifications--inboxes-for-sessions-without-environments).
+- Keep notifications for Sessions without an Environment, which subscribe and receive notices by Session ID.
   Preserve authorized wake without selecting an arbitrary target.
 - For a missing Identity, restrict inspection and administration to human
   operators through an authenticated, explicitly privileged service. Scope
@@ -450,12 +449,8 @@ start API. Evaluate explicit warmup only for an identified caller.
 - Report setup failures with the Session ID, status and relevant output.
   Support inspection, close and archive without a ready harness. Use a new
   UUID for corrected configuration. Do not retry failed scripts in place.
-- Decide [where setup belongs](task_dag.md#session_environment_setup_design--choose-where-setup-belongs)
-  (operator, 2026-12-14). Compare instructions alone with a one-time workspace
-  script. A private clone may need to wait for the first authorized mount.
-  Cover shared workspaces, delegation, cwd and prompt freezing. Avoid
-  implicit setup on resume or each new attachment. A Session without a
-  target cannot run an Environment script.
+- [Remove setup scripts](task_dag.md#session_setup_script_removal--remove-session-setup-scripts);
+  short instructions replace them (operator, 2027-01-02).
 
 ### Environment deletion and explicit Session deletion
 
@@ -550,7 +545,7 @@ submitInput(N, otherCommandId, "Inspect the project")
 
 ## Session address inventory and follow-up work
 
-Coordinate the [data-preserving cutover](task_dag.md#central_session_without_environment--central-session-without-an-environment).
+Coordinate the [data-preserving cutover](task_dag.md#central_session_environment_contract--retire-the-fixed-executor).
 Keep [delivery authority](../docs/runner_delivery_and_harness_design.md#destination-checks-and-authority)
 separate from address lookup. Broader provisioning, service regrouping and
 multi-target UI need not block initial zero-Environment support.

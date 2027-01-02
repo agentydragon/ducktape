@@ -1,10 +1,11 @@
 # Decoupling Agentplane from Kubernetes
 
-[Choose the first cluster-free workflow](task_dag.md#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
-Compare external MCP Actions with standalone egress for an external workload.
-Trace startup, caller authentication, grant enforcement and recovery end to end.
-The [PolicyService catalog fixture](service_and_storage_boundaries.md#where-a-test-can-already-omit-the-api-server)
-already exercises an external MCP Action without an API server.
+Records live in PostgreSQL, and the
+[PolicyService catalog fixture](service_and_storage_boundaries.md#where-a-test-can-already-omit-the-api-server)
+completes an external MCP Action without an API server. Operator, 2027-01-02 19:53 UTC: "we have already
+decoupled a bunch of stuff from kubernetes". What still needs Kubernetes is listed below. Running a Runtime
+without Kubernetes is unscheduled. The leftover policy namespace fields are
+[`POLICY_NAMESPACE_FIELDS`](task_dag.md#policy_namespace_fields--drop-the-policy-namespace-from-policyservice-messages).
 [Product requirements](service_and_storage_boundaries.md#what-agentplane-must-support)
 
 ## Kubernetes coupling that remains

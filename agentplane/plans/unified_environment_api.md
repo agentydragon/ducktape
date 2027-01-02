@@ -9,7 +9,8 @@ needs its original HarnessStore to resume, even if its workspace changes.
 
 ### First milestone: run a command from MCP in agentplane-staging
 
-**Next goal (operator, 2026-12-28).** An agent connected through MCP starts a Pod from a
+**Met for `claude-ai` on 2027-01-02 ([MCP Pod milestone](task_dag.md#mcp-pod-milestone)); set by the operator
+on 2026-12-28.** An agent connected through MCP starts a Pod from a
 [typed spec](#typed-launch), runs a command in it and removes it, all automatically approved
 by policy. Caller A launches as A, so no new Identity or native Session is needed. Code in the
 Pod has A's authority. An operator configures the role once.
@@ -17,9 +18,7 @@ Pod has A's authority. An operator configures the role once.
 The operator retired the separate Action box interface without requiring full feature parity.
 The [MCP milestone](task_dag.md#mcp-pod-milestone) tracks the remaining Environment work.
 
-These arrive in order: launch from retained Volumes and run commands with manual approval, then
-automatic approval within limits for the caller's own Environments. Every PR must do something usable
-once deployed (operator, 2026-12-28).
+Every PR must do something usable once deployed (operator, 2026-12-28).
 
 ```text
 CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {
@@ -37,19 +36,10 @@ Use operator-created Volumes for the manual proof. The
 covers caller authorization. Agents allocating their own Volumes need [Volume grants](#agent-volume-grants).
 File RPCs remain separate.
 
-1. **Finish the manual proof.** Delete the Environment and verify that capacity returns, including after a
-   timeout.
-2. **Limit and grant automatic launches.** Cap Environments and their lifetime per Identity, because nobody
-   reviews these launches, and grant them on staging. Both await operator decisions. Start and write need
-   the same grant, because input to a shell can run anything; reading one's own process can be automatic.
-   Give B the same role.
-   B must fail to launch as A, or to execute on or delete A's Pod. If Volumes are included, B must fail to
-   attach A's. Reject an over-budget request before reserving resources.
-3. **Verify the workflow with `claude-ai`.** Observe a conversation create an Environment,
-   run and inspect processes, resume after interruption and release its resources. Check
-   [recovery](task_dag.md#action_build_box_lifecycle--recover-interrupted-builds-in-environments) and
-   [storage limits](task_dag.md#action_build_box_storage--size-build-environment-storage).
-4. **Later: launch workers with their own Identity.** `launch_sandbox` was deleted without a
+1. **Limit automatic launches.** Staging grants `claude-ai` its own Environments and Volumes without
+   approval. Cap Environments and their lifetime per Identity, because nobody reviews these launches
+   ([`MCP_POD_ADMISSION`](task_dag.md#mcp-pod-milestone)).
+2. **Later: launch workers with their own Identity.** `launch_sandbox` was deleted without a
    replacement for this (operator, 2026-12-28). Until then, use manually approved `environments/create`
    with an existing Identity. [`AGENT_IDENTITY_PROVISIONING`](task_dag.md#agent_identity_provisioning--let-agents-request-new-identities-and-permissions) covers the rest.
 
