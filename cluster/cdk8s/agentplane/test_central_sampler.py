@@ -72,6 +72,7 @@ def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
     pod = deployment["spec"]["template"]["spec"]
     containers = {container["name"]: container for container in pod["containers"]}
     supervisor = containers[central_sampler.SUPERVISOR_NAME]
+    assert supervisor["imagePullPolicy"] == containers[central_sampler.NAME]["imagePullPolicy"] == "IfNotPresent"
     env = {entry["name"]: entry for entry in supervisor["env"]}
     assert env["AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
         "key": "uri",

@@ -57,6 +57,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-central-sampler:unset"
 _SUPERVISOR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-code-mode-supervisor:unset"
+_IMAGE_PULL_POLICY = ImagePullPolicy.IF_NOT_PRESENT
 _SUPERVISOR_CONFIG_ENV = "AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG"
 _SUPERVISOR_DATABASE_URL_ENV = "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"
 _LOGS_PATH = "/var/log/central-sampler"
@@ -77,7 +78,6 @@ class CentralSampler(Construct):
         *,
         database_url: EnvValue,
         code_mode_supervisor_login: bool = False,
-        supervisor_image_pull_policy: ImagePullPolicy = ImagePullPolicy.ALWAYS,
         tool_peers: tuple[peertls_config_pb2.ToolPeer, ...] = (),
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
@@ -198,6 +198,7 @@ class CentralSampler(Construct):
             termination_grace=_TERMINATION_GRACE,
             placement=placement,
             registry_secret_name=registry_secret_name,
+            image_pull_policy=_IMAGE_PULL_POLICY,
             telemetry_enabled=True,
             go_memory_limit=True,
         )
@@ -226,7 +227,7 @@ class CentralSampler(Construct):
             supervisor = workload.deployment.add_container(
                 name=central_sampler.SUPERVISOR_NAME,
                 image=_SUPERVISOR_IMAGE,
-                image_pull_policy=supervisor_image_pull_policy,
+                image_pull_policy=_IMAGE_PULL_POLICY,
                 env_variables={
                     _SUPERVISOR_DATABASE_URL_ENV: supervisor_database.env_value(self, "supervisor-database-url"),
                     **{

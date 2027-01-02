@@ -859,7 +859,6 @@ def add_central_sampler(chart: Chart, env: Environment) -> Construct:
         env,
         database_url=Database.CENTRAL_SAMPLER.url(chart, namespace=env.namespace),
         code_mode_supervisor_login=True,
-        supervisor_image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
         placement=None,
         registry_secret_name=None,
     )
