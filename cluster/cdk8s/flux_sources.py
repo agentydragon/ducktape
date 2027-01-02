@@ -64,7 +64,7 @@ class Sources:
             chart,
             "sshpiper-source",
             url="https://github.com/tg123/sshpiper.git",
-            tag="v1.6.2",
+            tag="v1.6.4",
             # Keep only the CRD. In particular, plugin/kubernetes/sample.yaml is an example
             # Pipe, not a production route to apply. Flux generates a kustomization.yaml for
             # this plain-YAML path.
