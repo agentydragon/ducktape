@@ -251,7 +251,7 @@ def _reflected_services(env: Environment) -> tuple[ExposedService, ...]:
 
 
 def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]:
-    """Attach the profiles offered by reflected RPCs and History waits."""
+    """Attach the caller profiles for reflected RPCs and hand-written waits."""
     groups: dict[str, config_pb2.ActionGroup] = {}
     for service in _reflected_services(env):
         groups[service.key] = config_pb2.ActionGroup(
@@ -284,6 +284,19 @@ def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]
             available=True,
             caller_profile_id=history_wait.caller_profile_id,
         )
+    environment_wait = env.actions.environment_wait
+    if environment_wait is not None:
+        groups[actions.ENVIRONMENT_WAIT_GROUP] = config_pb2.ActionGroup(
+            title="Environment readiness waits",
+            description="Wait for observed readiness on one exact Environment UID.",
+            executor=config_pb2.Executor(
+                executor_kind=executor_kind_pb2.EXECUTOR_KIND_ENVIRONMENT_WAIT,
+                description="Watch Environment readiness as the calling Identity.",
+                endpoint=_sessions(env.namespace).key,
+            ),
+            available=True,
+            caller_profile_id=environment_wait.caller_profile_id,
+        )
     return groups
 
 
@@ -293,6 +306,9 @@ def grpc_endpoints(env: Environment) -> dict[str, config_pb2.ServicePeer]:
     if env.actions.history_wait is not None:
         history = _history(env.namespace)
         endpoints[history.key] = history
+    if env.actions.environment_wait is not None:
+        sessions = _sessions(env.namespace)
+        endpoints[sessions.key] = sessions
     return {
         key: actions.service_peer(endpoint.service, endpoint.server_uri, _ENDPOINT_TIMEOUT_SECONDS)
         for key, endpoint in sorted(endpoints.items())

@@ -61,6 +61,7 @@ _ACTIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-action-service"
 # Where the Action Service reads linked upstream MCP client credentials from the OAuth Secret.
 MCP_OAUTH_DIR = "/etc/agentplane-mcp"
 HISTORY_WAIT_GROUP = "history_wait"
+ENVIRONMENT_WAIT_GROUP = "environment_wait"
 _PEER_TIMEOUT_SECONDS = 15
 CONFIG_FILE_ENV = "AGENTPLANE_ACTIONS_CONFIG_FILE"
 DATABASE_URL_ENV = "AGENTPLANE_ACTIONS_DATABASE_URL"
@@ -100,7 +101,9 @@ def history_service_delegation_enabled(env: Environment) -> bool:
 
 def environment_service_delegation_enabled(env: Environment) -> bool:
     """Whether the Environment Service accepts forwarded caller Identity from the Action Service."""
-    return bool({ExposedServiceKey.ENVIRONMENTS, ExposedServiceKey.SESSIONS} & env.actions.exposed_services)
+    return env.actions.environment_wait is not None or bool(
+        {ExposedServiceKey.ENVIRONMENTS, ExposedServiceKey.SESSIONS} & env.actions.exposed_services
+    )
 
 
 def egress_service_delegation_enabled(env: Environment) -> bool:

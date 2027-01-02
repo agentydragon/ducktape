@@ -1138,6 +1138,7 @@ def environment() -> Environment:
             exposed_services=frozenset(ExposedServiceKey),
             exposed_caller_profile_id=_CALLER_IDENTITY_PROFILE,
             history_wait=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
+            environment_wait=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
         ),
         mcp_edge=McpEdgeProps(
             operator_oidc=_OPERATOR_OIDC,

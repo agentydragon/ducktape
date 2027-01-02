@@ -263,6 +263,7 @@ class ActionsProps:
     exposed_services: frozenset[ExposedServiceKey] = frozenset()
     exposed_caller_profile_id: Key | None = None
     history_wait: ServiceActionGroupProps | None = None
+    environment_wait: ServiceActionGroupProps | None = None
 
     def __post_init__(self) -> None:
         if (
