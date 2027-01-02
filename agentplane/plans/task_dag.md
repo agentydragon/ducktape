@@ -952,6 +952,7 @@ flowchart LR
     K3S_BUNDLED_SERVICES_SPIKE[Unscheduled: measure bundled control-plane services]
     KUBERNETES_DECOUPLING_DESIGN[Decision, unscheduled: how far to decouple from Kubernetes]
     KUBERNETES_DECOUPLING_DESIGN -. related test-weight options .-> K3S_BUNDLED_SERVICES_SPIKE
+    HELD_PAGE_TITLES[Unscheduled: revisit Session, Thread, Environment and Identity headers]
     DOCKABLE_PANES[Unscheduled: dockable panes in the web app]
     ACTION_SURFACES_DESIGN -. related .-> DOCKABLE_PANES
     NOTIFICATION_PRESENTATION[Blocked: compact notification rendering, section 2]
@@ -1682,6 +1683,13 @@ thought through): notification buttons ignore `offersCardDecisionButtons`. The s
 Approve/Deny when exactly one Action waits, withholding it only for [reads or execution profiles it
 cannot verify](../frontend/actions/notifications/decision.ts), so a notification can approve
 a call (a long shell script, a large file push) that the app offers only on the full card.
+
+### `HELD_PAGE_TITLES` — revisit Session, Thread, Environment, and Identity headers
+
+**Unscheduled; operator, 2027-01-02.** Keep the Session, Thread, Environment, and Identity
+header choices from [the title audit (#29836)](https://github.com/agentydragon/ducktape/pull/29836)
+for a later decision. If revisited, compare desktop and phone headers and keep each entity's
+icon beside its name without a section prefix between them.
 
 ### `DOCKABLE_PANES` — dockable panes in the web app
 
