@@ -1,6 +1,5 @@
-import { toJson } from "@bufbuild/protobuf";
-import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { Decision_Outcome, Decision_Reason, type Decision } from "../../egress/api/egress_admin_pb";
+import { timestampText } from "../transport/response_fields";
 
 /** An unrecognized outcome is neither an admission nor a refusal. */
 export function decisionOutcome(decision: Decision): "allow" | "deny" | "unknown" {
@@ -21,7 +20,7 @@ export function decisionReason(decision: Decision): string | null {
 }
 
 export function decisionAt(decision: Decision): string {
-  return decision.at ? (toJson(TimestampSchema, decision.at) as string) : "0001-01-01T00:00:00Z";
+  return timestampText(decision.at) ?? "0001-01-01T00:00:00Z";
 }
 
 /** The requests of one outcome to one destination by one method, decided the same way. */

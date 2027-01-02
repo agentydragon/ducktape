@@ -1,8 +1,7 @@
 import { Alert, Badge, Box, Button, Group, Paper, Stack, Text } from "@mantine/core";
 import { type JSX, type ReactNode } from "react";
-import { toJson } from "@bufbuild/protobuf";
 import { useMutation } from "@tanstack/react-query";
-import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { timestampText } from "../../transport/response_fields";
 import { useStreamStatus } from "../../transport/stream_status";
 import { useWatchCollection, type CollectionConfig } from "../../transport/watch_collection";
 import { LastSeen } from "../../ui/last_seen";
@@ -127,13 +126,6 @@ function ConnectionState({ health }: { health: McpHealth }): JSX.Element {
   );
 }
 
-function retryAtIso(value: Timestamp | undefined): string | null {
-  if (value === undefined) return null;
-  const json = toJson(TimestampSchema, value);
-  if (typeof json !== "string") throw new Error("The Action Service returned an invalid refresh retry time.");
-  return json;
-}
-
 function linkageStatus(status: McpLinkageStatus): { label: string; color: "green" | "orange" | "gray" } {
   switch (status) {
     case McpLinkageStatus.UNLINKED:
@@ -162,7 +154,7 @@ function LinkageState({ status }: { status: McpLinkageStatus }): JSX.Element {
 function RefreshFailure({ linkage }: { linkage: McpServerLinkage }): JSX.Element | null {
   const failure = linkage.refreshFailure;
   if (failure === undefined) return null;
-  const retryAt = retryAtIso(failure.retryAt);
+  const retryAt = timestampText(failure.retryAt);
   const next =
     failure.action === McpRefreshAction.RECONNECT ? (
       "link the account again"

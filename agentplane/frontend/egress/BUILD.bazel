@@ -50,8 +50,8 @@ ts_library(
     srcs = ["decision_groups.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        "//:node_modules/@bufbuild/protobuf",
         "//agentplane/egress/api:egress_admin_pb",
+        "//agentplane/frontend/transport:response_fields",
     ],
 )
 
