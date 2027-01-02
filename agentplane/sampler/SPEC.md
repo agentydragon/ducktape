@@ -984,11 +984,11 @@ the JavaScript promise is rejected without replay. Cursor-based `process/read` m
 same execution session and retry once with the same ID and cursor. The adapter returns exact native
 frames to the sampler's existing boundary journal without exposing native JSON as an execution API.
 For `view_image` block reads, frame payloads are stored as byte counts and SHA-256 digests so raw
-image bytes remain excluded from the journal. Every provider
-request carries Codex's `gpt-6.1-sol` base instructions as Responses `instructions` or Anthropic
-`system`, whatever the model. The stored effective Session prompt is added as standing guidance;
-it does not replace the provider/harness base. Standing instructions are supported; remote
-AGENTS.md discovery, subagents, skills/MCP and approvals/hooks are deferred.
+image bytes remain excluded from the journal. Provider requests carry the Agentplane-owned harness
+base as Responses `instructions`, Anthropic `system`, or a Chat Completions system message.
+The stored effective Session prompt is added as standing guidance. The provider request path
+reuses the retained base once a request has recorded it. Remote AGENTS.md discovery, subagents,
+skills/MCP and approvals/hooks are deferred.
 
 The conversation carries Codex's `<environment_context>` with the Session cwd, the name of
 the executor-reported shell that `exec_command` launches (omitted for an executor that reports none,
