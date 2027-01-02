@@ -102,17 +102,6 @@ func environmentVars(endpoint string) map[string]string {
 	return listService(map[string]string{"AGENTPLANE_ENVIRONMENTS_CREDENTIAL": testCredential}, "environments", endpoint)
 }
 
-func TestEnvironmentGetByNameShowsResolvedUID(t *testing.T) {
-	fixture := &environmentFixture{}
-	code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "environment-one")
-	if code != 0 || stderr != "" || decodeObject(t, stdout)["uid"] != "environment-uid-1" {
-		t.Fatalf("get by name: exit %d stdout %q stderr %q", code, stdout, stderr)
-	}
-	if got := onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog).GetName(); got != "environment-one" {
-		t.Fatalf("lookup name = %q; want environment-one", got)
-	}
-}
-
 func TestEnvironmentWaitPrintsLastFrameOnSuccessOrDeletion(t *testing.T) {
 	const uid = "environment-uid-1"
 	for _, tc := range []struct {
@@ -198,22 +187,10 @@ func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	}
 }
 
-func TestEnvironmentReadByUID(t *testing.T) {
-	fixture := &environmentFixture{}
-	code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "--uid", "environment-uid-1")
-	if code != 0 || decodeObject(t, stdout)["uid"] != "environment-uid-1" {
-		t.Fatalf("get by UID: exit %d output %q stderr %q", code, stdout, stderr)
-	}
-}
-
 func TestEnvironmentCommandsRejectRedundantOrEmptySelectors(t *testing.T) {
 	fixture := &environmentFixture{}
 	env := environmentVars(environmentEndpoint(t, fixture))
 	for _, args := range [][]string{
-		{"get", "environment-one", "environment-uid-1"},
-		{"get", "--uid", "environment-one", "environment-uid-1"},
-		{"get", "--uid", ""},
-		{"get", ""},
 		{"resume", "environment-one", "environment-uid-1", "--resume-token", "observed"},
 		{"resume", "", "--resume-token", "observed"},
 	} {
@@ -222,9 +199,7 @@ func TestEnvironmentCommandsRejectRedundantOrEmptySelectors(t *testing.T) {
 			t.Errorf("environments %q: exit %d, stdout %q, stderr %q", args, code, out, stderr)
 		}
 	}
-	if len(received[*environmentpb.ResumeEnvironmentRequest](&fixture.unaryLog)) != 0 ||
-		len(received[*environmentpb.GetEnvironmentRequest](&fixture.unaryLog)) != 0 ||
-		len(received[*environmentpb.GetEnvironmentByNameRequest](&fixture.unaryLog)) != 0 {
+	if len(received[*environmentpb.ResumeEnvironmentRequest](&fixture.unaryLog)) != 0 {
 		t.Fatal("invalid selectors reached EnvironmentService")
 	}
 }
@@ -319,7 +294,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 func TestEnvironmentGetReturnsCurrentFacts(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
-	code, stdout, stderr := invoke(environmentVars(endpoint), "environments", "get", "--uid", "environment-uid-1")
+	code, stdout, stderr := invoke(environmentVars(endpoint), "rpc", "environments", "GetEnvironment", `{"environmentUid":"environment-uid-1"}`)
 	onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
 	if code != 0 || stderr != "" {
 		t.Fatalf("get: exit %d stdout %q stderr %q", code, stdout, stderr)
@@ -342,7 +317,7 @@ func TestEnvironmentSendsOnlyAConfiguredCredential(t *testing.T) {
 			env := environmentVars(environmentEndpoint(t, fixture))
 			env["AGENTPLANE_ENVIRONMENTS_CREDENTIAL"] = tc.credential
 
-			code, _, stderr := invoke(env, "environments", "get", "--uid", "environment-uid-1")
+			code, _, stderr := invoke(env, "rpc", "environments", "GetEnvironment", `{"environmentUid":"environment-uid-1"}`)
 			if code != 0 || stderr != "" {
 				t.Fatalf("get: exit %d stderr %q", code, stderr)
 			}
@@ -365,7 +340,7 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 			if tc.endpoint != "" {
 				listService(env, "environments", tc.endpoint)
 			}
-			code, stdout, stderr := invoke(env, "environments", "get", "--uid", "environment-uid-1")
+			code, stdout, stderr := invoke(env, "environments", "resume", "environment-uid-1", "--resume-token", "observed")
 			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(errorOf(t, stderr).Message, tc.wantStderr) {
 				t.Fatalf("exit %d stdout %q stderr %q, want a usage error naming %q", code, stdout, stderr, tc.wantStderr)
 			}
@@ -415,30 +390,4 @@ func TestVolumeRejectsMixedCredentials(t *testing.T) {
 	if code == 0 || !strings.Contains(stderr, "no bearer credential") {
 		t.Fatalf("%d %s", code, stderr)
 	}
-}
-
-func TestExactEnvironmentReadUsesUIDWithoutNeedingLabels(t *testing.T) {
-	actor := "acting-uid"
-	for _, uid := range []string{"original", "replacement", ""} {
-		fixture := &environmentFixture{descriptor: &environmentpb.EnvironmentDescriptor{Uid: uid, IdentityUid: &actor}}
-		env := environmentVars(environmentEndpoint(t, fixture))
-		code, out, stderr := invoke(env, "environments", "get", "--uid", "original")
-		if uid == "original" {
-			if code != 0 || decodeObject(t, out)["uid"] != "original" || decodeObject(t, out)["identity_uid"] != "acting-uid" {
-				t.Fatalf("UID-only descriptor: %d, %q, %q", code, out, stderr)
-			}
-		} else if code == 0 || out != "" {
-			t.Fatalf("accepted descriptor with UID %q: %d, %q", uid, code, out)
-		}
-		onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
-	}
-}
-
-func TestDiscoveryChecksTheReturnedName(t *testing.T) {
-	fixture := &environmentFixture{}
-	code, out, _ := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "another-name")
-	if code == 0 || out != "" {
-		t.Fatalf("accepted different Environment: %d, %q", code, out)
-	}
-	onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog)
 }

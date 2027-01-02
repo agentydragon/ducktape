@@ -6,8 +6,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	"github.com/agentydragon/ducktape/agentplane/cli/internal/notifications"
-	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/cli/internal/session_dispatcher"
 	"github.com/spf13/cobra"
 )
 
@@ -28,9 +26,8 @@ const rootHelp = `Call Agentplane APIs and read shared guides.
 Configure RPC routes and authentication with AGENTPLANE_RPC_SERVICES and AGENTPLANE_<NAME>_CREDENTIAL: https://github.com/agentydragon/ducktape/blob/devel/agentplane/cli/SPEC.md#configuration-and-credentials
 
 Run agentplane guide for the guide index.
-API commands print compact ProtoJSON: one value for a unary response, or one per line for a list.
-stdout is the answer and stderr the diagnostics; after exit 1-5
-stdout is empty except when a waiting command prints the last receipt. Nothing depends on a terminal.
+API commands print compact ProtoJSON. Stdout is the answer and stderr the diagnostics; a wait can
+print the last response even on a transient error. Nothing depends on a terminal.
 
 Exit status is the platform's answer, never a payload's: an Action that succeeded exits 0 whatever
 its result says (a script's exit code, an MCP isError).
@@ -62,6 +59,6 @@ func (a *app) root() *cobra.Command {
 	root.SetErr(a.Stderr())
 	root.CompletionOptions.DisableDefaultCmd = true
 	a.BindFlags(root)
-	root.AddCommand(a.rpcCommand(), a.guideCommand(), actions.Command(a.Invocation), sessiondispatcher.Command(a.Invocation), notifications.Command(a.Invocation), a.egressCommand(), environments.Command(a.Invocation))
+	root.AddCommand(a.rpcCommand(), a.guideCommand(), actions.Command(a.Invocation), a.egressCommand(), environments.Command(a.Invocation))
 	return root
 }

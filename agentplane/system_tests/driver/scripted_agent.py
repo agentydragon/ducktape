@@ -62,9 +62,6 @@ class ScriptedAgent:
         assert isinstance(result, dict), result
         return result
 
-    async def run(self, *args: str) -> action_service_pb2.ActionRequest:
-        return json_format.Parse(await self._command(*args), action_service_pb2.ActionRequest())
-
     async def _command(self, *args: str) -> str:
         """Run `agentplane ARGS` in the session and return its JSON line."""
         async with asyncio.TaskGroup() as turns:
@@ -73,9 +70,16 @@ class ScriptedAgent:
             return await play_cli_turn(self.model, *args)
 
     async def submit(
-        self, group: str, action: str, arguments: dict[str, Any], *, profile: str | None, title: str, wait: bool
+        self, group: str, action: str, arguments: dict[str, Any], *, profile: str | None, title: str
     ) -> action_service_pb2.ActionRequest:
-        return await self.run(*submission(group, action, arguments, profile=profile, title=title, wait=wait))
+        sent = json_format.Parse(
+            await self._command(*submission(group, action, arguments, profile=profile, title=title)),
+            action_service_pb2.SubmitActionRequestResponse(),
+        )
+        return json_format.Parse(
+            await self._command("actions", "wait", sent.action_request.id),
+            action_service_pb2.GetActionRequestResponse(),
+        ).action_request
 
     async def read_action_policy(self) -> action_service_pb2.CallerActionPolicy:
         """Read the Action policy resolved for this session's Identity."""

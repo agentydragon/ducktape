@@ -23,23 +23,21 @@ def json_command(*args: str) -> str:
     return shlex.join([CLI, *args])
 
 
-def submission(
-    group: str, action: str, arguments: dict[str, Any], *, profile: str | None, title: str, wait: bool
-) -> list[str]:
-    """The `agentplane` arguments that submit one Action request under a fresh key. `profile` is None for an
-    unprofiled Action."""
+def submission(group: str, action: str, arguments: dict[str, Any], *, profile: str | None, title: str) -> list[str]:
+    """Submit one Action request through the unary RPC with a fresh key."""
     return [
+        "rpc",
         "actions",
-        "submit",
-        f"{group}/{action}",
-        *(["--profile", profile] if profile is not None else []),
-        "--title",
-        title,
-        "--arguments",
-        json.dumps(arguments),
-        "--key",
-        str(uuid4()),
-        *(["--wait"] if wait else []),
+        "SubmitActionRequest",
+        json.dumps(
+            {
+                "action": {"group": group, "name": action},
+                "title": title,
+                "arguments": arguments,
+                "idempotencyKey": str(uuid4()),
+                **({"executionProfileId": profile} if profile is not None else {}),
+            }
+        ),
     ]
 
 
@@ -50,10 +48,8 @@ async def assert_retired_submission(
     action: str,
     arguments: dict[str, Any],
 ) -> None:
-    """A stale CLI must not accidentally submit under the sole remaining service profile."""
-    command = json_command(
-        *submission(group, action, arguments, profile=CALLER_PROFILE, title="Legacy caller profile", wait=False)
-    )
+    """A retired profile must not fall back to the remaining service profile."""
+    command = json_command(*submission(group, action, arguments, profile=CALLER_PROFILE, title="Legacy caller profile"))
     output = await cluster.exec(
         view.kubernetes_diagnostics.pod.name,
         "sh",

@@ -18,12 +18,17 @@ and events. Only the submitting Identity can cancel its request.
 
 ## Discover and check access
 
-1. Find the operation with `agentplane rpc actions ListActionGroups '{}'`. Fetch its current argument schema and validation status with
-   `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`; do not guess arguments. The show output also lists the Action's
-   accepted execution profile IDs. Use `agentplane rpc actions ListExecutionProfiles '{}'` and `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'` to
-   inspect their profile descriptions, which explain the authority and authorization basis.
-   `agentplane rpc actions ListActionGroups '{}'` includes
-   group health and tool validation status.
+1. Find the Action by group and name without printing every input schema:
+
+   ```bash
+   agentplane rpc actions ListActionGroups '{}' | jq -c '.actionGroups[]? | {key, actions: [.actions[]?.name]}'
+   ```
+
+   Fetch the selected Action's schema, validation status, and accepted execution profile IDs with
+   `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`. Do not guess arguments.
+   `agentplane rpc actions ListExecutionProfiles '{}'` lists profiles; inspect the authority and
+   authorization basis of one with `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'`.
+
 2. Inspect `agentplane rpc actions GetActionPolicy '{}'`: if `synced` is true, match the exact Action group/name and
    intended arguments against `auto_approve_if`. Check argument-schema constraints,
    owner/repository constraints, and any server-side repository visibility requirement.

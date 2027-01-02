@@ -15,14 +15,13 @@ import (
 )
 
 func (a *commands) environmentsCommand() *cobra.Command {
-	return invocation.Group("environments", "Discover existing environments this account may use",
-		`Discovers Environments and refreshes exact Environment identities for the authenticated caller.
-Calls the EnvironmentService entry in AGENTPLANE_RPC_SERVICES.
+	return invocation.Group("environments", "Wait for or resume an Environment",
+		`Calls the EnvironmentService entry in AGENTPLANE_RPC_SERVICES.
 For manager commands use https and configure AGENTPLANE_ENVIRONMENTS_CA_FILE,
 AGENTPLANE_ENVIRONMENTS_CERT_FILE, AGENTPLANE_ENVIRONMENTS_KEY_FILE and
 AGENTPLANE_ENVIRONMENTS_CLIENT_URI instead of a bearer credential.
 Explicit resume still requires current backend policy.`,
-		a.getEnvironmentCommand(), a.resumeEnvironmentCommand(), a.waitEnvironmentCommand())
+		a.resumeEnvironmentCommand(), a.waitEnvironmentCommand())
 }
 
 func (a *commands) waitEnvironmentCommand() *cobra.Command {
@@ -74,9 +73,9 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "resume UID --resume-token TOKEN",
 		Short: "Request resume of one exact eligible environment",
-		Long: `Requests desired running state for the exact existing Environment using a fresh opaque token from environments get.
+		Long: `Requests desired running state for the exact existing Environment using a fresh opaque token from rpc environments GetEnvironment.
 The token binds the request to the Environment UID and observed wake generation; the backend rechecks current caller policy.
-REQUESTED is acceptance, not readiness. Refresh with environments get to read current readiness before issuing new
+REQUESTED is acceptance, not readiness. Use rpc environments GetEnvironment to read current readiness before issuing new
 work. If the reply is uncertain, refresh the exact target and use only a fresh descriptor's token for another explicit
 request. This command never retries the mutation or replays an earlier command.`,
 		Args: cobra.ExactArgs(1),
@@ -90,7 +89,7 @@ request. This command never retries the mutation or replays an earlier command.`
 			return resume(cmd, args)
 		},
 	}
-	command.Flags().StringVar(&resumeToken, "resume-token", "", "opaque precondition returned by environments get for this exact Environment generation")
+	command.Flags().StringVar(&resumeToken, "resume-token", "", "opaque precondition returned by GetEnvironment for this exact Environment generation")
 	_ = command.MarkFlagRequired("resume-token")
 	return command
 }
@@ -131,65 +130,6 @@ func resumeFailure(ctx context.Context, err error) error {
 
 func (a *commands) environmentCommand(run func(context.Context, environmentpb.EnvironmentServiceClient, []string) error) func(*cobra.Command, []string) error {
 	return invocation.GRPCCommand(a.Invocation, environmentpb.EnvironmentService_ServiceDesc.ServiceName, environmentpb.NewEnvironmentServiceClient, run)
-}
-
-func (a *commands) getEnvironmentCommand() *cobra.Command {
-	var byUID bool
-	cmd := &cobra.Command{
-		Use:   "get {NAME | --uid UID}",
-		Short: "Discover an Environment by name or refresh an exact UID",
-		Long: `Fetch current readiness, explicit-resume eligibility, token and runtime facts.
-Use the returned UID for follow-up operations on the same Environment.`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, args []string) error {
-			if args[0] == "" {
-				return invocation.UsageFailure("Environment name or UID must not be empty")
-			}
-			if !byUID {
-				response, err := LookupByName(ctx, client, args[0])
-				if err != nil {
-					return err
-				}
-				return a.showEnvironment(response)
-			}
-			response, err := readExact(ctx, client, args[0])
-			if err != nil {
-				return err
-			}
-			return a.showEnvironment(response)
-		}),
-	}
-	cmd.Flags().BoolVar(&byUID, "uid", false, "Interpret the argument as an immutable Environment UID")
-	return cmd
-}
-
-func readExact(ctx context.Context, client environmentpb.EnvironmentServiceClient, uid string) (*environmentpb.EnvironmentDescriptor, error) {
-	request := &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid}
-	response, err := client.GetEnvironment(ctx, request)
-	if err != nil {
-		return nil, invocation.GRPCFailure(ctx, err)
-	}
-	if response.GetEnvironment().GetUid() != uid {
-		return nil, invocation.InvalidResponse("GetEnvironment returned an incomplete or different target")
-	}
-	return response.GetEnvironment(), nil
-}
-
-func LookupByName(ctx context.Context, client environmentpb.EnvironmentServiceClient, name string) (*environmentpb.EnvironmentDescriptor, error) {
-	response, err := client.GetEnvironmentByName(ctx, &environmentpb.GetEnvironmentByNameRequest{Name: name})
-	if err != nil {
-		return nil, invocation.GRPCFailure(ctx, err)
-	}
-	environment := response.GetEnvironment()
-	if environment.GetName() != name || environment.GetUid() == "" {
-		return nil, invocation.InvalidResponse("GetEnvironmentByName returned an incomplete or different target")
-	}
-	return environment, nil
-}
-
-func (a *commands) showEnvironment(environment *environmentpb.EnvironmentDescriptor) error {
-	return invocation.ShowProto(a.Invocation, []*environmentpb.EnvironmentDescriptor{environment},
-		protojson.MarshalOptions{UseProtoNames: true})
 }
 
 type commands struct{ *invocation.Invocation }

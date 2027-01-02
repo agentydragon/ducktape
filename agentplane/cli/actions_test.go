@@ -2,11 +2,7 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -16,7 +12,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func resultValue(t *testing.T, value string) *structpb.Value {
@@ -47,55 +42,12 @@ func TestSucceededActionExitsZeroWhateverItsResultSays(t *testing.T) {
 			fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
 				return &action_servicepb.GetActionRequestResponse{ActionRequest: requestWithResult(t, value)}, nil
 			}
-			for _, args := range [][]string{
-				{"actions", "result", waitedID},
-				{"actions", "wait", waitedID},
-			} {
-				code, stdout, _ := invoke(actionsEnv(endpoint), args...)
-				if args[1] == "result" {
-					var got, want any
-					if err := json.Unmarshal([]byte(stdout), &got); err != nil {
-						t.Fatalf("result JSON %q: %v", stdout, err)
-					}
-					if err := json.Unmarshal([]byte(value), &want); err != nil {
-						t.Fatalf("test result JSON %q: %v", value, err)
-					}
-					if code != 0 || !reflect.DeepEqual(got, want) {
-						t.Errorf("%v: exit %d, stdout %q; want exit 0 and %s", args, code, stdout, value)
-					}
-					continue
-				}
-				got := decodeObject(t, stdout)
-				execution, ok := got["execution"].(map[string]any)
-				_, hasResult := execution["result"]
-				if code != 0 || got["id"] != waitedID || got["state"] != "ACTION_STATE_SUCCEEDED" || !ok || !hasResult {
-					t.Errorf("%v: exit %d, stdout %q; want its successful receipt", args, code, stdout)
-				}
+			code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "wait", waitedID)
+			if code != 0 {
+				t.Errorf("exit %d, stdout %q; want success", code, stdout)
 			}
+			assertResponse(t, stdout, &action_servicepb.GetActionRequestResponse{ActionRequest: requestWithResult(t, value)})
 		})
-	}
-}
-
-func TestResultPreservesTheToolPayload(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	const result = `{"content":[{"type":"text","text":"one"},{"type":"image","data":"test-data"}],"isError":false}`
-	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
-		return &action_servicepb.GetActionRequestResponse{ActionRequest: requestWithResult(t, result)}, nil
-	}
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "result", waitedID)
-	if code != 0 || stderr != "" || !reflect.DeepEqual(decodeObject(t, stdout), decodeObject(t, result)) {
-		t.Fatalf("result: exit %d, stdout %q, stderr %q; want the full tool payload", code, stdout, stderr)
-	}
-}
-
-func TestResultOfAnUnsuccessfulActionPrintsTheReceipt(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
-		return &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_DENIED)}, nil
-	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "result", waitedID)
-	if got := decodeObject(t, stdout); code != invocation.ExitDenied || got["id"] != waitedID {
-		t.Errorf("exit %d, stdout %q; want exit 11 and the receipt", code, stdout)
 	}
 }
 
@@ -135,152 +87,26 @@ func TestCancelOfAnUnknownRequestExitsNotFound(t *testing.T) {
 	}
 }
 
-func TestGetExitsZeroForAnyState(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
-		return &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_DENIED)}, nil
-	}
-	if code, _, _ := invoke(actionsEnv(endpoint), "actions", "get", waitedID); code != 0 {
-		t.Errorf("get of a denied request: exit %d, want 0", code)
-	}
-}
-
-func TestGetByKeyThatMatchesNothingExitsNotFound(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "get", "--key", "nobody")
-	if code != invocation.ExitNotFound || stdout != "" || fake.count("QueryActionRequests") != 1 {
-		t.Errorf("exit %d, stdout %q, QueryActionRequests calls %d; want exit 5 after one lookup", code, stdout, fake.count("QueryActionRequests"))
-	}
-}
-
 func TestJSONOutputIsGeneratedProtoJSON(t *testing.T) {
 	fake, endpoint := newActionFake(t)
+	next := "next-request"
 	fake.queryRequests = func(context.Context, *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
 		return &action_servicepb.QueryActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{
 			receiptAt("test-request-one", action_servicepb.ActionState_ACTION_STATE_SUCCEEDED),
 			receiptAt("test-request-two", action_servicepb.ActionState_ACTION_STATE_FAILED),
-		}}, nil
+		}, NextCursor: &next}, nil
 	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "requests")
-	got := jsonLines(t, stdout)
-	if code != 0 || len(got) != 2 || got[0]["id"] != "test-request-one" || got[0]["state"] != "ACTION_STATE_SUCCEEDED" {
-		t.Errorf("exit %d, output %v; want the generated ActionRequest objects", code, got)
+	code, stdout, _ := invoke(actionsEnv(endpoint), "rpc", "actions", "QueryActionRequests", "{}")
+	if code != 0 {
+		t.Fatalf("exit %d: %q", code, stdout)
 	}
-}
-
-func TestListFlattensTheCatalogIntoActions(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.listGroups = func(context.Context, *action_servicepb.ListActionGroupsRequest) (*action_servicepb.ListActionGroupsResponse, error) {
-		return &action_servicepb.ListActionGroupsResponse{ActionGroups: []*action_servicepb.ActionGroup{
-			{Key: "offline"},
-			{Key: "empty", Available: true},
-			{Key: "g1", Title: "One", ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP, Available: true, Actions: []*action_servicepb.Action{
-				{Group: "g1", Name: "a", Description: "first", InputSchema: &structpb.Struct{Fields: map[string]*structpb.Value{}}},
-				{Group: "g1", Name: "b", Description: "second", InputSchema: &structpb.Struct{Fields: map[string]*structpb.Value{}}},
-			}},
-			{Key: "g2", Title: "Two", ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_POD, Available: true, Actions: []*action_servicepb.Action{
-				{Group: "g2", Name: "c", Description: "third", InputSchema: &structpb.Struct{Fields: map[string]*structpb.Value{}}},
-			}},
-		}}, nil
-	}
-	for _, tc := range []struct {
-		args     []string
-		wantExit int
-		want     []string
-	}{
-		{[]string{"list"}, 0, []string{"a", "b", "c"}},
-		{[]string{"list", "g2"}, 0, []string{"c"}},
-		{[]string{"list", "offline"}, invocation.ExitTransient, nil},
-		{[]string{"list", "empty"}, 0, nil},
-		{[]string{"list", "missing"}, invocation.ExitNotFound, nil},
-	} {
-		code, stdout, _ := invoke(actionsEnv(endpoint), append([]string{"actions"}, tc.args...)...)
-		var names []string
-		for _, action := range jsonLines(t, stdout) {
-			names = append(names, action["name"].(string))
-		}
-		if code != tc.wantExit || !slices.Equal(names, tc.want) {
-			t.Errorf("%v: exit %d, actions %v; want exit %d and %v", tc.args, code, names, tc.wantExit, tc.want)
-		}
-	}
-}
-
-func TestRequestsFollowPagesAndMapStateFilters(t *testing.T) {
-	for _, tc := range []struct {
-		limit int
-		want  int
-	}{{0, 300}, {200, 200}, {3, 3}, {500, 300}} {
-		fake, endpoint := newActionFake(t)
-		requests := make([]*action_servicepb.ActionRequest, 300)
-		for i := range requests {
-			requests[i] = receiptAt(fmt.Sprintf("test-request-%03d", i), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
-		}
-		fake.queryRequests = func(_ context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
-			if len(request.GetStates()) != 1 || request.GetStates()[0] != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
-				t.Errorf("state filter = %v", request.GetStates())
-			}
-			start := 0
-			if request.GetAfterId() != "" {
-				start = -1
-				for i, item := range requests {
-					if item.GetId() == request.GetAfterId() {
-						start = i + 1
-					}
-				}
-				if start < 0 {
-					return nil, status.Error(codes.NotFound, "unknown after id")
-				}
-			}
-			end := len(requests)
-			if request.Limit != nil {
-				end = min(start+int(request.GetLimit()), end)
-			}
-			return &action_servicepb.QueryActionRequestsResponse{ActionRequests: requests[start:end]}, nil
-		}
-		code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "requests", "--state", "ACTION_STATE_SUCCEEDED", "--limit", strconv.Itoa(tc.limit))
-		if got := jsonLines(t, stdout); code != 0 || len(got) != tc.want {
-			t.Errorf("--limit %d: exit %d with %d items, want %d", tc.limit, code, len(got), tc.want)
-		}
-		for _, call := range fake.callLog() {
-			if call.method != "QueryActionRequests" {
-				t.Fatalf("call %s, want QueryActionRequests", call.method)
-			}
-		}
-	}
-}
-
-func TestRequestsAfterAnUnknownIDExitsNotFound(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.queryRequests = func(context.Context, *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
-		return nil, status.Error(codes.NotFound, "unknown after id")
-	}
-	if code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "requests", "--after", "unknown"); code != invocation.ExitNotFound || stdout != "" {
-		t.Errorf("exit %d, stdout %q; want exit 5", code, stdout)
-	}
-}
-
-func TestEventsFollowPagesFromASequence(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.listEvents = func(_ context.Context, request *action_servicepb.ListActionRequestEventsRequest) (*action_servicepb.ListActionRequestEventsResponse, error) {
-		if request.GetRequestId() != waitedID {
-			return nil, status.Error(codes.InvalidArgument, "wrong request id")
-		}
-		if request.GetAfterSequence() == 4 {
-			return &action_servicepb.ListActionRequestEventsResponse{Events: []*action_servicepb.ActionEvent{
-				{Sequence: 5, State: action_servicepb.ActionState_ACTION_STATE_RUNNING},
-			}}, nil
-		}
-		return &action_servicepb.ListActionRequestEventsResponse{}, nil
-	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "events", waitedID, "--after", "4")
-	if got := jsonLines(t, stdout); code != 0 || len(got) != 1 || got[0]["sequence"] != "5" {
-		t.Errorf("exit %d, stdout %q; want sequence 5", code, stdout)
-	}
+	want, _ := fake.queryRequests(context.Background(), nil)
+	assertResponse(t, stdout, want)
 }
 
 func TestActionsSendTheConfiguredBearerAsMetadata(t *testing.T) {
 	fake, endpoint := newActionFake(t)
-	_, _, _ = invoke(actionsEnv(endpoint), "actions", "list")
+	_, _, _ = invoke(actionsEnv(endpoint), "actions", "wait", waitedID)
 	calls := fake.callLog()
 	if len(calls) != 1 || !slices.Equal(calls[0].authorization, []string{"Bearer " + testCredential}) {
 		t.Errorf("calls %+v; want the credential as Authorization metadata", calls)
@@ -290,47 +116,9 @@ func TestActionsSendTheConfiguredBearerAsMetadata(t *testing.T) {
 func TestActionBaseURLRejectsAPathBeforeCallingTheService(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	env := actionsEnv(endpoint + "/prefix")
-	code, stdout, stderr := invoke(env, "actions", "list")
-	if code != invocation.ExitUsage || stdout != "" || fake.count("ListActionGroups") != 0 || !strings.Contains(stderr, "must not include a path") {
+	code, stdout, stderr := invoke(env, "actions", "wait", waitedID)
+	if code != invocation.ExitUsage || stdout != "" || len(fake.callLog()) != 0 || !strings.Contains(stderr, "must not include a path") {
 		t.Errorf("exit %d, stdout %q, stderr %q, calls %+v", code, stdout, stderr, fake.callLog())
-	}
-}
-
-func TestActionLookupByKeyUsesTheGeneratedRequestFilter(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.queryRequests = func(_ context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
-		if request.IdempotencyKey == nil || request.GetIdempotencyKey() != "test-key" {
-			t.Errorf("idempotency key filter = %v", request.IdempotencyKey)
-		}
-		return &action_servicepb.QueryActionRequestsResponse{ActionRequests: []*action_servicepb.ActionRequest{
-			receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED),
-		}}, nil
-	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "get", "--key", "test-key")
-	if code != 0 || decodeObject(t, stdout)["id"] != waitedID {
-		t.Errorf("exit %d, stdout %q", code, stdout)
-	}
-}
-
-func TestEventCursorRejectsNegativeValues(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "events", waitedID, "--after=-1")
-	if code != invocation.ExitUsage || stdout != "" || fake.count("ListActionRequestEvents") != 0 {
-		t.Errorf("exit %d, stdout %q, calls %+v", code, stdout, fake.callLog())
-	}
-}
-
-func TestEventsDoNotPrintPartialOutputAfterALateRenderingError(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.listEvents = func(context.Context, *action_servicepb.ListActionRequestEventsRequest) (*action_servicepb.ListActionRequestEventsResponse, error) {
-		return &action_servicepb.ListActionRequestEventsResponse{Events: []*action_servicepb.ActionEvent{
-			{Sequence: 1, State: action_servicepb.ActionState_ACTION_STATE_RUNNING},
-			{Sequence: 2, State: action_servicepb.ActionState_ACTION_STATE_SUCCEEDED, At: &timestamppb.Timestamp{Seconds: 253402300800}},
-		}}, nil
-	}
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "events", waitedID)
-	if code != invocation.ExitRefused || stdout != "" {
-		t.Errorf("exit %d, stdout %q, stderr %q; want invalid response and no partial output", code, stdout, stderr)
 	}
 }
 

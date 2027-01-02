@@ -6,7 +6,7 @@ Use the configured CLI or direct tools as your Identity. If a service is missing
 authentication, see `/platform/rpc_troubleshooting.md`. A Session ID does not select an owner or
 grant access. The operator routes are not a workload API.
 
-Find operations in `.actionGroups[].actions` with `agentplane rpc actions ListActionGroups '{}'`. Fetch the chosen Action's argument schema with
+List group keys and Action names with `agentplane rpc actions ListActionGroups '{}' | jq -c '.actionGroups[]? | {key, actions: [.actions[]?.name]}'`. Fetch the chosen Action's argument schema with
 `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`. Check `agentplane rpc actions GetActionPolicy '{}'` for your current
 bindings, expiry, and exact argument constraints. A catalog entry alone grants nothing.
 `agentplane actions --help` lists every command. Use `agentplane guide /actions/index.md` or
@@ -16,7 +16,7 @@ client. Read current Action descriptions and schemas with `get_action`.
 Execution-profile Actions show their accepted IDs in `agentplane rpc actions GetAction` or MCP `get_action`.
 Discover profiles with `agentplane rpc actions ListExecutionProfiles '{}'` or MCP `list_execution_profiles`, and inspect one
 with `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'` or MCP `get_execution_profile`. Submit a multi-profile Action
-with `--profile ID` or `request.execution_profile_id`. Auto-approval requires a rule matching that profile ID, Action and arguments.
+with `executionProfileId` in the CLI request, or `request.execution_profile_id` in MCP. Auto-approval requires a rule matching that profile ID, Action and arguments.
 
 Session and Environment results reflect the selected principal. Follow pagination within that scope.
 An empty list or `NOT_FOUND` can mean the target is outside your view. See `/actions/session_delegation.md` for
