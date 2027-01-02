@@ -14,7 +14,7 @@ type transactionJournalBatchKey struct{}
 type transactionJournalBatch struct {
 	store    *Store
 	sessions map[string]*Session
-	notified bool
+	notified map[string]bool
 }
 
 func journalBatchFromContext(ctx context.Context) *transactionJournalBatch {

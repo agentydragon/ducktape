@@ -87,7 +87,7 @@ func TestTransactionJournalBatchSupportsReadAfterWrite(t *testing.T) {
 			return errors.New("journal range read did not flush the final buffered event")
 		}
 		var calls int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM wake_log WHERE channel=$1 AND payload=''`, OutboxChannel).Scan(&calls); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM wake_log WHERE channel=$1 AND payload=$2`, OutboxChannel, session.ID).Scan(&calls); err != nil {
 			return err
 		}
 		if calls != 1 {
@@ -111,6 +111,45 @@ func TestTransactionJournalBatchSupportsReadAfterWrite(t *testing.T) {
 	cursor, err := store.CurrentCursor(t.Context(), session.ID)
 	if err != nil || cursor != before+3 {
 		t.Fatalf("current cursor=%d err=%v, want %d", cursor, err, before+3)
+	}
+}
+
+func TestJournalNotifiesEveryChangedSessionOnce(t *testing.T) {
+	store, first, _ := claimedSession(t)
+	second := openSessionForStore(t, store, "")
+	ids := []string{first.ID, second.ID}
+	slices.Sort(ids)
+	err := store.transaction(t.Context(), "sampler.test_multi_session_journal", func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, traceJournalWakeups); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			_, session, err := lockSessionHeader(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			for range 2 {
+				if _, err := store.appendEvent(ctx, tx, session, &eventpb.Event{
+					Observation: &eventpb.Event_HarnessStarted{HarnessStarted: &eventpb.HarnessStarted{}},
+				}); err != nil {
+					return err
+				}
+				if err := store.flushJournal(ctx, tx, session); err != nil {
+					return err
+				}
+			}
+		}
+		var payloads pq.StringArray
+		if err := tx.QueryRowContext(ctx, `SELECT array_agg(payload ORDER BY payload) FROM wake_log WHERE channel=$1`, OutboxChannel).Scan(&payloads); err != nil {
+			return err
+		}
+		if !slices.Equal(payloads, ids) {
+			return fmt.Errorf("outbox payloads = %v, want one for each changed Session %v", payloads, ids)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -193,7 +232,7 @@ func TestSplitJournalFlush(t *testing.T) {
 			var groups pq.Int64Array
 			var calls int
 			if err := tx.QueryRowContext(ctx, `SELECT array_agg(width ORDER BY ordinal),
-				(SELECT count(*) FROM wake_log WHERE channel=$1 AND payload='') FROM insert_log`, OutboxChannel).Scan(&groups, &calls); err != nil {
+				(SELECT count(*) FROM wake_log WHERE channel=$1 AND payload=$2) FROM insert_log`, OutboxChannel, session.ID).Scan(&groups, &calls); err != nil {
 				return err
 			}
 			want := []int64{eventblock.MaxEntries, 1}
