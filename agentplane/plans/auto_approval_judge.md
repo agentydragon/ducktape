@@ -352,7 +352,11 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    that ends without a call times out to Rai (step 9). It reads through the normal Agentplane reads the CLI wraps (Rai, 2027-01-02 01:08 UTC: "we could
    probably just let the reviewer use normal agentplane CLI to read the session logs etc"), called as RPC tools
    because it has no Environment to run the CLI in (Rai, 01:09 UTC: "it doesn't actually need an environment so I
-   guess we can keep it running in central without one"). No writes and no execution: Agentplane has no read-only
+   guess we can keep it running in central without one"). **Gotcha:** the Dispatcher doesn't yet allow a central
+   Session without an Environment; each has a fixed executor Environment
+   ([SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md), [TODO](../controlplane/session_dispatcher/TODO.md)).
+   Until environment-free central Sessions exist, the reviewer gets an Environment bound to its own Identity and
+   no tools that run there. No writes and no execution: Agentplane has no read-only
    Executor mode for Guardian-style local checks. It re-reads rules and consent from the platform record for each
    request rather than trusting its own memory of them.
 5. **What it sees.** The request as recorded: Action, typed arguments, the method's `action` description and field
@@ -425,6 +429,9 @@ numbers.
   Session's History and calls `DecideActionRequest`. The Action Service stores that call as a shadow verdict,
   shown only after Rai decides. The test cases of step 10 run on demand beside it.
 - **Judge.** False approvals and needless holds per class, from the live requests and the test cases.
+- **Setup.** Rai launches the reviewer in the App: on an Environment bound to the reviewer Identity, a new
+  Session from the reviewer SessionPreset. He then sets the reviewed Session's option to shadow, naming that
+  reviewer Session.
 - **Off.** Rai sets the option to off. The reviewer has no decide authority, so nothing else needs revoking.
 
 Changes, as separate PRs:
