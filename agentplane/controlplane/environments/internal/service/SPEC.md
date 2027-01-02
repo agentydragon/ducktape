@@ -41,6 +41,7 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
 - Exact configured service readers may read the entire namespace, including creation and deletion
   regardless of workload placement. This grant never crosses Identity delegation.
 - Resume independently checks the exact target and explicit authority through the lifecycle manager.
+  Direct configured service operators keep requested-stop resume.
   An Identity needs a matching `environment` rule with `resume`, including for an operator-requested
   stop. Automatic wake respects all requested stops. Read permission alone does not
   authorize resume. Ordinary ServiceAccount self-resume remains retired. Missing grants are hidden
