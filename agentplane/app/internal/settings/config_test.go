@@ -532,7 +532,7 @@ func TestVolumeDefaults(t *testing.T) {
 	}
 }
 
-func TestSettingsRejectWorkDirectoryAndSetupOnUnplacedSamplerPreset(t *testing.T) {
+func TestSettingsRejectWorkDirectoryAndSetupOnSamplerPreset(t *testing.T) {
 	for _, tc := range []struct {
 		name, field, value              string
 		referenced, identity, wantError bool
@@ -541,7 +541,8 @@ func TestSettingsRejectWorkDirectoryAndSetupOnUnplacedSamplerPreset(t *testing.T
 		{name: "explicit cwd", field: "cwd", value: "/state/workspaces/{session_id}", identity: true, wantError: true},
 		{name: "explicit empty setup", field: "setup_script", identity: true, wantError: true},
 		{name: "unused preset with cwd", field: "cwd", value: "/state/test", wantError: true},
-		{name: "attached legacy preset", field: "setup_script", value: "echo hello", referenced: true},
+		{name: "referenced preset with setup", field: "setup_script", value: "echo hello", referenced: true, wantError: true},
+		{name: "referenced preset with cwd", field: "cwd", value: "/state/test", referenced: true, wantError: true},
 		{name: "referenced preset with own Identity", field: "setup_script", value: "echo hello", referenced: true, identity: true, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
