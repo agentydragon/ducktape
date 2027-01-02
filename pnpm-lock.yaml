@@ -98,8 +98,8 @@ importers:
         specifier: ^8.21.0
         version: 8.21.0
       chart.js:
-        specifier: ^4.6.4
-        version: 4.6.4
+        specifier: ^4.6.2
+        version: 4.6.2
       cockatiel:
         specifier: ^4.0.0
         version: 4.0.0
@@ -122,8 +122,8 @@ importers:
         specifier: 8.0.7
         version: 8.0.7
       marked:
-        specifier: ^18.4.5
-        version: 18.4.5
+        specifier: ^18.4.0
+        version: 18.4.0
       mermaid:
         specifier: 11.17.2
         version: 11.17.2
@@ -269,11 +269,11 @@ importers:
         specifier: ^3.64.0
         version: 3.64.0(react@19.3.1)
       chart.js:
-        specifier: ^4.6.4
-        version: 4.6.4
+        specifier: ^4.6.2
+        version: 4.6.2
       chartjs-chart-matrix:
         specifier: ^3.1.1
-        version: 3.1.1(chart.js@4.6.4)
+        version: 3.1.1(chart.js@4.6.2)
       date-fns:
         specifier: ^4.4.0
         version: 4.4.0
@@ -281,8 +281,8 @@ importers:
         specifier: ^11.13.0
         version: 11.13.0
       marked:
-        specifier: ^18.4.5
-        version: 18.4.5
+        specifier: ^18.4.0
+        version: 18.4.0
       openapi-fetch:
         specifier: ^0.17.0
         version: 0.17.0
@@ -1806,8 +1806,8 @@ packages:
   character-entities@2.0.2:
     resolution: {integrity: sha512-shx7oQ0Awen/BRIdkjkvz54PnEEI/EjwXDSIZp86/KKdbafHh1Df/RYGBhn4hbe2+uKC9FnT5UCEdyPz3ai9hQ==}
 
-  chart.js@4.6.4:
-    resolution: {integrity: sha512-gY/VvLgTTN1lLn3CPDjkaNp3SGj8rYbE0mQy3DAGJO4Gi8wyRz3045j8srUntjZpJCwErHBJ/bww1X9OGnZdAQ==}
+  chart.js@4.6.2:
+    resolution: {integrity: sha512-xachB+pPHjp0syJi7llUBA1w3kMYl6NF3o7eVrvjnWCT+IB2zMaF2pX5UYDiwbbfsioFEIRnAjreNOMsGj5TIA==}
     engines: {pnpm: '>=12'}
 
   chartjs-chart-matrix@3.1.1:
@@ -3066,8 +3066,8 @@ packages:
     engines: {node: '>= 20'}
     hasBin: true
 
-  marked@18.4.5:
-    resolution: {integrity: sha512-iabnNqolmUQPpe52I8bWvcPRrqf7Ytl5pxF1Yq3X0A1/+qiCQG0Oj4Pj63WwLuryY0E/Uc6hr852m0VfmKfjlA==}
+  marked@18.4.0:
+    resolution: {integrity: sha512-evbvoaiBPFO2lk2kSkIbrwjPMuX/HjKyefPdZbtwccsJWY91xlLF/SzB5hRsAOwStztmKC09i+IGsUcTYMt//A==}
     engines: {node: '>= 20'}
     hasBin: true
 
@@ -5610,13 +5610,13 @@ snapshots:
 
   character-entities@2.0.2: {}
 
-  chart.js@4.6.4:
+  chart.js@4.6.2:
     dependencies:
       '@kurkle/color': 0.6.6
 
-  chartjs-chart-matrix@3.1.1(chart.js@4.6.4):
+  chartjs-chart-matrix@3.1.1(chart.js@4.6.2):
     dependencies:
-      chart.js: 4.6.4
+      chart.js: 4.6.2
 
   chokidar@5.0.0:
     dependencies:
@@ -7055,7 +7055,7 @@ snapshots:
 
   marked@16.4.2: {}
 
-  marked@18.4.5: {}
+  marked@18.4.0: {}
 
   math-intrinsics@1.1.0: {}
 
