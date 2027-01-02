@@ -1670,7 +1670,7 @@
         "id": "00000000-0000-0000-0000-0000000000e1",
         "state": "EXECUTION_STATE_FAILED",
         "error": {
-         "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
+         "kind": 15,
          "message": "test box é 🚀 \"not\" ready\n"
         },
         "createdAt": "2026-01-02T03:04:06.120000Z",
@@ -1685,7 +1685,7 @@
     "content": [
      {
       "type": "text",
-      "text": "{\"id\":\"00000000-0000-0000-0000-000000000007\",\"state\":\"failed\",\"version\":7,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-7\",\"action\":{\"group\":\"test-sandbox\",\"name\":\"exec\"},\"arguments\":{},\"title\":\"test title 7\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"failed\",\"error\":{\"kind\":\"EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE\",\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"},\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":null}}"
+      "text": "{\"id\":\"00000000-0000-0000-0000-000000000007\",\"state\":\"failed\",\"version\":7,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:05:00.999999Z\",\"input\":{\"idempotency_key\":\"test-key-7\",\"action\":{\"group\":\"test-sandbox\",\"name\":\"exec\"},\"arguments\":{},\"title\":\"test title 7\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"failed\",\"error\":{\"kind\":15,\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"},\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":\"2026-01-02T03:04:07.000005Z\",\"completed_at\":\"2026-01-02T03:05:00.999999Z\",\"reconciled_at\":null}}"
      }
     ],
     "structuredContent": {
@@ -1727,7 +1727,7 @@
       "id": "00000000-0000-0000-0000-0000000000e1",
       "state": "failed",
       "error": {
-       "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
+       "kind": 15,
        "message": "test box é 🚀 \"not\" ready\n"
       },
       "created_at": "2026-01-02T03:04:06.12Z",
@@ -1788,7 +1788,7 @@
         "id": "00000000-0000-0000-0000-0000000000e1",
         "state": "EXECUTION_STATE_FAILED",
         "error": {
-         "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
+         "kind": 15,
          "message": "test box é 🚀 \"not\" ready\n"
         },
         "createdAt": "2026-01-02T03:04:06.120000Z",
@@ -1803,14 +1803,14 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000007 failed without a result: {\"kind\":\"EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE\",\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"}"
+      "text": "Action request 00000000-0000-0000-0000-000000000007 failed without a result: {\"kind\":15,\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"}"
      }
     ],
     "structuredContent": {
      "request_id": "00000000-0000-0000-0000-000000000007",
      "state": "failed",
      "error": {
-      "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
+      "kind": 15,
       "message": "test box é 🚀 \"not\" ready\n"
      }
     },
@@ -3313,7 +3313,7 @@
         "id": "00000000-0000-0000-0000-0000000000e1",
         "state": "EXECUTION_STATE_FAILED",
         "error": {
-         "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
+         "kind": 15,
          "message": "test box é 🚀 \"not\" ready\n"
         },
         "createdAt": "2026-01-02T03:04:06.120000Z",
@@ -3328,14 +3328,14 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000007 failed without a result: {\"kind\":\"EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE\",\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"}"
+      "text": "Action request 00000000-0000-0000-0000-000000000007 failed without a result: {\"kind\":15,\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"}"
      }
     ],
     "structuredContent": {
      "request_id": "00000000-0000-0000-0000-000000000007",
      "state": "failed",
      "error": {
-      "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
+      "kind": 15,
       "message": "test box é 🚀 \"not\" ready\n"
      }
     },
@@ -6433,7 +6433,7 @@
         "id": "00000000-0000-0000-0000-0000000000e1",
         "state": "EXECUTION_STATE_FAILED",
         "error": {
-         "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
+         "kind": 15,
          "message": "test box é 🚀 \"not\" ready\n"
         },
         "createdAt": "2026-01-02T03:04:06.120000Z",
@@ -6483,7 +6483,7 @@
         "id": "00000000-0000-0000-0000-0000000000e1",
         "state": "EXECUTION_STATE_FAILED",
         "error": {
-         "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
+         "kind": 15,
          "message": "test box é 🚀 \"not\" ready\n"
         },
         "createdAt": "2026-01-02T03:04:06.120000Z",
@@ -6498,14 +6498,14 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000007 failed without a result: {\"kind\":\"EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE\",\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"}"
+      "text": "Action request 00000000-0000-0000-0000-000000000007 failed without a result: {\"kind\":15,\"message\":\"test box é 🚀 \\\"not\\\" ready\\n\"}"
      }
     ],
     "structuredContent": {
      "request_id": "00000000-0000-0000-0000-000000000007",
      "state": "failed",
      "error": {
-      "kind": "EXECUTION_ERROR_KIND_SANDBOX_UNAVAILABLE",
+      "kind": 15,
       "message": "test box é 🚀 \"not\" ready\n"
      }
     },
