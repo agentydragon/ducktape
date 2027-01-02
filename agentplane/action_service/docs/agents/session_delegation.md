@@ -1,39 +1,15 @@
 # Delegate work to a Session
 
-This walkthrough uses caller Identity authority to run a task in a separate Agentplane Session and read its result.
-It works from an authorized workload shell or an external MCP connection. The caller needs an
-eligible **existing** environment; an external MCP caller can have no local environment or parent
-Session of its own. Authorization stays with the authenticated caller and the owning backends; a
-target or parent relationship grants nothing. This workflow creates no environment or grants.
-Explicit resume is available only when the receiving backend allows the authenticated effective
-caller under the target's current policy; it grants no authority to another caller or a new
-environment. Automatic wake-on-send remains a separate backend policy.
+Have a worker Session ID? Send an authorized inbox follow-up using
+[/notifications/messages.md](/notifications/messages.md). To follow the worker, use
+[/notifications/subscriptions.md](/notifications/subscriptions.md). To open or control another Session,
+read the [launch and control recipe](#launch-and-control-recipe) below; creation, resume, and input
+each have their own authorization. For an existing Session's output, use the [History recipe](#history-recipe).
+Dispatcher status and retained History have separate coverage; check both before calling a Session missing.
 
-## Recover your own tool calls after compaction
-
-Use the Session ID in your instructions. When calling History directly as yourself, reads
-Sessions retained under your Identity's exact name and UID. A Session ID alone grants no access.
-You can read the current turn while it is running.
-
-1. If you know the item ID, call `history__ReadSessionEvents` with `session_id`,
-   `"items": {"item_ids": ["<item_id>"]}` and a `limit`. Otherwise, find the turn with
-   `history__ListSessionTurns` and use the [turn read below](#mcp-call-recipe).
-2. Match `tool_arguments` and `item_completed` by item ID. The completed tool's `tool.output`
-   holds the retained result. Check `cuts` before relying on it.
-3. To read the end of a cut result, copy the cut's `cursor` and `field` into
-   `history__ReadEventBodies`. For example:
-
-   ```json
-   {
-     "session_id": "<your Session ID>",
-     "reads": [{ "cursor": "123", "field": "BODY_FIELD_TOOL_OUTPUT", "last_bytes": 4096 }],
-     "max_bytes": 4096
-   }
-   ```
-
-Omit `last_bytes` to start at the beginning. For the next chunk, set `offset` to the returned
-offset plus the UTF-8 byte length of `text`, as a decimal string. Stop at `full_bytes`.
-If access fails or History no longer retains the evidence, say what's missing.
+- [Recover your own tool calls after compaction](#recover-your-own-tool-calls-after-compaction)
+- [Use delegated Actions](#discover-the-tools-and-an-existing-target)
+- [Use MCP](#mcp-call-recipe) or [the CLI](#cli-equivalent)
 
 ## Follow worker progress
 
@@ -69,11 +45,21 @@ agentplane notifications send WORKER_SESSION_ID --body 'Please check the latest 
 
 This uses inbox authorization directly. It needs no Action approval, even when
 `sessions/SubmitInput` requires operator review. An idle worker can start a turn on
-the notice. A suspended Sandbox may need to resume first. Give the worker your
-Session ID for replies and verify the result. See `/notifications/messages.md`.
+the notice. If the worker's Environment is suspended, it may need to resume first. Give
+the worker your Session ID for replies and verify the result. See `/notifications/messages.md`.
 
 Use the Dispatcher workflow below when you need an explicit input command and
 its dispatch receipt. Inbox access alone does not grant Session control.
+
+## Launch and control recipe
+
+You can use an authorized workload shell or an external MCP connection. The MCP caller does not
+need a local Environment or parent Session. Running work in an Environment requires an eligible
+target. Use an existing one or follow the creation recipe below. Authorization stays with the
+authenticated caller and the owning backends; a target or parent relationship grants nothing.
+Explicit resume is available only when the receiving backend allows the authenticated effective
+caller under the target's current policy; it grants no authority to another caller or a new
+Environment. Automatic wake-on-send remains a separate backend policy.
 
 ## Need a new Environment?
 
@@ -130,8 +116,8 @@ corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPo
 An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
 its description. To select another allowed profile, use generic `request_action` with the profile ID.
 
-For shell clients, run `agentplane rpc environments ListEnvironments '{"limit":50}'` or discover a Sandbox by name with
-`agentplane environments get NAME`. Refresh the selected Sandbox with
+For shell clients, run `agentplane rpc environments ListEnvironments '{"limit":50}'` or discover a Environment by name with
+`agentplane environments get NAME`. Refresh the selected Environment with
 `agentplane environments get --uid UID`. Inspect the Action with
 `agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"ListEnvironments"}'`. Use
 `agentplane session-dispatcher --help` for direct Dispatcher commands when its credentials are
@@ -143,9 +129,9 @@ Start with `environments__ListEnvironments` (or `agentplane rpc environments Lis
 { "limit": 20 }
 ```
 
-Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
+Under caller Identity authority, Environment discovery lists only current, non-deleting Environments
 bound to your exact Identity or covered by an Environment `read` grant. Follow each returned continuation with the same caller and profile.
-An empty final page means you have exhausted that view. A known Sandbox may belong to another
+An empty final page means you have exhausted that view. A known Environment may belong to another
 Identity. Use the descriptor's `identity_uid` for the acting Identity.
 To resolve a known name, call `environments__GetEnvironmentByName` once and keep the returned `uid`.
 
@@ -320,6 +306,8 @@ and `wait_seconds` greater than zero and at most 30. On timeout, continue from
 `resume_after_cursor`. Confirm the command as above even when the wait succeeds: a
 different turn can finish first.
 
+## History recipe
+
 The Dispatcher Session record and the History summary are two reads of the same Session UUID:
 
 ```json
@@ -389,6 +377,32 @@ Put the substituted `sessions__CreateSession` input in `create-session.json` fir
 `history ListSessionTurns` and `history ReadSessionEvents` the same way, with their recipe inputs.
 Retain the Session and command IDs. For direct Dispatcher operations, see
 `agentplane session-dispatcher --help`.
+
+## Recover your own tool calls after compaction
+
+Use the Session ID in your instructions. When calling History directly as yourself, reads
+Sessions retained under your Identity's exact name and UID. A Session ID alone grants no access.
+You can read the current turn while it is running.
+
+1. If you know the item ID, call `history__ReadSessionEvents` with `session_id`,
+   `"items": {"item_ids": ["<item_id>"]}` and a `limit`. Otherwise, find the turn with
+   `history__ListSessionTurns` and use the [History recipe](#history-recipe).
+2. Match `tool_arguments` and `item_completed` by item ID. The completed tool's `tool.output`
+   holds the retained result. Check `cuts` before relying on it.
+3. To read the end of a cut result, copy the cut's `cursor` and `field` into
+   `history__ReadEventBodies`. For example:
+
+   ```json
+   {
+     "session_id": "<your Session ID>",
+     "reads": [{ "cursor": "123", "field": "BODY_FIELD_TOOL_OUTPUT", "last_bytes": 4096 }],
+     "max_bytes": 4096
+   }
+   ```
+
+Omit `last_bytes` to start at the beginning. For the next chunk, set `offset` to the returned
+offset plus the UTF-8 byte length of `text`, as a decimal string. Stop at `full_bytes`.
+If access fails or History no longer retains the evidence, say what's missing.
 
 ## Stop or reconcile safely
 
