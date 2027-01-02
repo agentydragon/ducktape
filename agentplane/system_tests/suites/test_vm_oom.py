@@ -13,7 +13,6 @@ from agentplane.system_tests.driver.native_platform import environment_harness_h
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.scenario import ScenarioResources
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.driver.tracing import traced_scenario
 from agentplane.system_tests.scenarios import vm_environment_oom
 
 # gazelle:include_dep //agentplane/system_tests/vm:pytest_plugin
@@ -39,18 +38,15 @@ async def test_codex_tool_oom(
 ) -> None:
     models = await models_offered_for(client, [session_pb2.HARNESS_CODEX])
     async with scenario_resources() as (owned_client, environments), environment_harness_host(cluster) as control:
-        await traced_scenario(
-            "codex-tool-oom",
-            vm_environment_oom.codex_tool_oom(
-                cluster,
-                owned_client,
-                dispatcher,
-                control,
-                environments,
-                models[session_pb2.HARNESS_CODEX],
-                scripted,
-                native_profile=os.environ.get("AGENTPLANE_VM_NATIVE_PROFILE") == "1",
-            ),
+        await vm_environment_oom.codex_tool_oom(
+            cluster,
+            owned_client,
+            dispatcher,
+            control,
+            environments,
+            models[session_pb2.HARNESS_CODEX],
+            scripted,
+            native_profile=os.environ.get("AGENTPLANE_VM_NATIVE_PROFILE") == "1",
         )
 
 

@@ -470,11 +470,6 @@ py_test(
         ":tracing",
         "//:conftest",
         "//agentplane/system_tests:conftest",
-        "//devinfra/testing:undeclared_outputs",
-        "//util:otel",
-        "@pypi//opentelemetry_api",
-        "@pypi//opentelemetry_sdk",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
