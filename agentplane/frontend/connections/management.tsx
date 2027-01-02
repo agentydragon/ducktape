@@ -108,7 +108,7 @@ function ConnectionRow({
       } catch (refreshFailure) {
         throw new Error(
           `Connection changed elsewhere. Refresh failed: ${displayableError(refreshFailure)}. Nothing was retried.`,
-          { cause: failure }
+          { cause: refreshFailure }
         );
       }
       throw new Error(`Connection changed elsewhere. ${conflictAdvice} Nothing was retried.`, { cause: failure });

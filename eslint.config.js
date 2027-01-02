@@ -208,4 +208,10 @@ export default [
     files: ["devinfra/js/debundle/**/fixtures/**/*.js"],
     languageOptions: { globals: globals.node },
   },
+
+  // Debundle inputs keep unread assignments and never-assigned variables on purpose: the code shape is what they test.
+  {
+    files: ["devinfra/js/debundle/**/fixtures/**/*.{js,mjs}"],
+    rules: { "no-useless-assignment": "off", "no-unassigned-vars": "off" },
+  },
 ];
