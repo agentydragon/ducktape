@@ -57,13 +57,12 @@ text(result.output);
 await notify("fixture-pool-notification");`))
 
 	exchange := h.provider.next(t)
-	if parts := exchange.toolOutput(t, "pool-callback").parts; len(parts) < 2 ||
-		!strings.HasPrefix(parts[0], "Script completed") || !strings.Contains(parts[1], "fixture-pool-callback") {
-		t.Fatalf("pool callback output without a legacy host = %q", parts)
+	outputs := exchange.toolOutputs()
+	if len(outputs) != 2 {
+		t.Fatalf("tool outputs without the legacy host = %+v, want the cell result and its notification", outputs)
 	}
-	if !exchange.inputContains("fixture-pool-notification") {
-		t.Fatal("notification was not settled by the pool owner")
-	}
+	assertCellOutput(t, outputs[0], "pool-callback", "Script completed", "fixture-pool-callback")
+	assertNotification(t, outputs[1], "pool-callback", "fixture-pool-notification")
 	exchange.respond(message(t, "finished without a legacy host"))
 	h.assertTurnCompleted(t, sessionID, "pool-only")
 }
