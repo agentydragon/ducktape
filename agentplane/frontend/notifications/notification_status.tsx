@@ -1,7 +1,6 @@
 /** Read-only, Session-addressed inbox diagnostics. Payloads and acknowledgement remain private. */
 import { Accordion, Divider, Drawer, Group, Paper, ScrollArea, Select, Stack, Text } from "@mantine/core";
-import { toJson } from "@bufbuild/protobuf";
-import { TimestampSchema, timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import {
   SourceFailureKind,
@@ -20,6 +19,7 @@ import {
   type MailboxSubscription,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
+import { timestampText } from "../transport/response_fields";
 import { useOptionalStreamStatus, useStreamStatus } from "../transport/stream_status";
 import { clockTime, isoTime, timeAgo } from "../ui/format_time";
 import { LastSeen } from "../ui/last_seen";
@@ -34,11 +34,8 @@ import { followMailboxEntries, followMailboxStatus } from "./mailbox_watch";
 
 type SubscriptionFilter = "not-cancelled" | "active" | "expired" | "cancelled" | "all";
 
-function iso(value: Timestamp | undefined): string | undefined {
-  return value ? (toJson(TimestampSchema, value) as string) : undefined;
-}
 function time(value: Timestamp | undefined): string {
-  const text = iso(value);
+  const text = timestampText(value);
   return text ? `${timeAgo(text)} (${isoTime(text)})` : "unknown";
 }
 function SharedRefresh({
@@ -382,6 +379,7 @@ function InboxDetails({
           )}
           {ordered.map((entry, index) => {
             const label = entryLabel(entry);
+            const createdAt = timestampText(entry.createdAt);
             return (
               <div key={entry.cursor.toString()}>
                 {entry.cursor > covered && (index === 0 || ordered[index - 1].cursor <= covered) && (
@@ -409,7 +407,7 @@ function InboxDetails({
                     )}
                   </Stack>
                   <Text size="xs" c="dimmed">
-                    {iso(entry.createdAt) ? clockTime(iso(entry.createdAt)!) : ""}
+                    {createdAt ? clockTime(createdAt) : ""}
                   </Text>
                 </Group>
               </div>

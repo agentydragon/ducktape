@@ -1,9 +1,8 @@
 /** Live per-Session inbox state; reading it never acknowledges an entry. */
 import { Tooltip, UnstyledButton } from "@mantine/core";
-import { toJson } from "@bufbuild/protobuf";
-import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { type Context, createContext, useContext, useEffect, useState, type JSX } from "react";
 
+import { timestampText } from "../transport/response_fields";
 import { IconCountBadge } from "../ui/icon_with_badges";
 import { clockTime } from "../ui/format_time";
 import { followMailboxStatus } from "./mailbox_watch";
@@ -84,7 +83,7 @@ export function SessionNoticeBadge({ status, live }: { status?: MailboxStatus; l
     unacknowledged > 0 &&
     (status.latestNotice?.state === DeliveryState.QUEUED_IN_DISPATCHER ||
       status.latestNotice?.state === DeliveryState.DELIVERING_TO_RUNNER);
-  const eligible = status.noticeDueAt ? (toJson(TimestampSchema, status.noticeDueAt) as string) : undefined;
+  const eligible = timestampText(status.noticeDueAt);
   const lines = [
     error === undefined ? null : `Delivery failed: ${error}`,
     unacknowledged === 0

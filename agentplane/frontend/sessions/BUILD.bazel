@@ -1064,7 +1064,10 @@ ts_library(
     name = "session_presentation",
     srcs = ["session_presentation.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//:node_modules/@bufbuild/protobuf"],
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/frontend/transport:response_fields",
+    ],
 )
 
 ts_library(
