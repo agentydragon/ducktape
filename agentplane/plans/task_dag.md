@@ -3409,6 +3409,7 @@ flowchart LR
     RUNNER_LAYERING_VM[Paused: layered VM guest, section 7] --> K3S_TEST_GUEST_RETIRE[Blocked: delete the k3s test guest]
     HISTORY_SERVICE_RENAME[Unscheduled rename, section 8] -. takes its name .-> HISTORY_DATABASE_RENAME[Deferred: rename the sandbox_service database and role]
     CONTROL_PLANE_MIGRATIONS_MERGE[Unscheduled: one migration history for the control plane]
+    ENUM_NAME_STRINGS[Unscheduled: stop building and trimming enum names outside the CLI]
 ```
 
 ### Unblocked
@@ -3427,6 +3428,20 @@ with one baseline adopted at both recorded versions. Decide whether `environment
 `public`.
 Keep every row in place, and check that a fresh install and an adopted copy of staging end with the
 same schema.
+
+#### `ENUM_NAME_STRINGS` — stop building and trimming enum names outside the CLI
+
+**Unscheduled; found 2027-01-02 reviewing [#30251](https://github.com/agentydragon/ducktape/pull/30251),** which
+applied the operator's pick ("Full proto names, in and out") to the `agentplane` CLI only. Two other places still
+build or trim protobuf enum names as strings:
+
+- [`recordstore/runtime_assignments.go`](../controlplane/environments/internal/recordstore/runtime_assignments.go)
+  stores Runtime admission without its `RUNTIME_ADMISSION_` prefix and rebuilds the name on read. The
+  `runtime_assignment_admission_check` constraint lists the short names, so a change needs a migration.
+- [`history_service/cmd/config.go`](../history_service/cmd/config.go) `eventPackers` reads
+  `event_block_target_bytes_by_kind` keys as `EVENT_KIND_` plus the uppercased key.
+
+The operator has not yet said whether these should change.
 
 ### Awaiting operator review
 
