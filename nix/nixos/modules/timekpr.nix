@@ -77,12 +77,7 @@ in
 
     package = lib.mkOption {
       type = lib.types.package;
-      # nixpkgs timekpr omits libayatana-appindicator from buildInputs, so
-      # AyatanaAppIndicator3 is absent from GI_TYPELIB_PATH and the client
-      # silently falls back to the legacy GTK StatusIcon (invisible in GNOME 3+).
-      default = pkgs.timekpr.overrideAttrs (old: {
-        buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.libayatana-appindicator ];
-      });
+      default = pkgs.timekpr;
       defaultText = lib.literalExpression "pkgs.timekpr";
       description = "The timekpr package to use.";
     };
