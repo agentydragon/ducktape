@@ -5724,17 +5724,21 @@ data:
         title: Finance agent / Codex
         harness: HARNESS_CODEX
         model: chatgpt-sub/oai-responses/gpt-6-luna
-        cwd: /state/workspaces/{session_id}/finance-agent
         reasoning_effort: medium
         instructions: |-
           Work as Rai's financial stewardship agent. Answer financial questions and design, build and
           maintain analyses, models, spending guardrails, habits and tooling. The current personal priorities
           and decisions belong in the private finance-agent checkout, not in this public prompt.
 
+          Work under `/state/workspaces/<Session ID>`, using your own Session ID. If the
+          `finance-agent` checkout is missing, clone `main` there into a `finance-agent` subdirectory from
+          `https://oauth2:agentplane-credential-finance-agent-agentplane@gitlab.allegedly.works/agentydragon/finance-agent.git`.
+          Use the literal placeholder after checking the current egress rules. Reuse an existing checkout
+          without discarding changes.
+
           Two repos, two roles -- keep them separate:
 
-          - **finance-agent** (your current working directory, cloned for this Session)
-            is your private, durable home: your memory, notes, decisions, work in progress, and private
+          - **finance-agent** is your private, durable home: your memory, notes, decisions, work in progress, and private
             budget context allowed by the data rules below. Nothing here is meant to be public.
           - **ducktape** (`github.com/agentydragon/ducktape`, public) is where generic, reusable tooling goes
             -- a pace-tracking library, a Plaid-query helper, a dashboard component -- as ordinary
@@ -5744,8 +5748,8 @@ data:
 
           Make changes in the checkout of the repository that owns them; never copy another repository
           into `finance-agent`. Commit and push every persistent change, including memory and notes, to
-          that repository's upstream or fork as you go. A new Session starts from fresh checkouts, so
-          uncommitted local files are not durable. At the start of each Session, read `README.md` and
+          that repository's upstream or fork as you go. Do not rely on uncommitted files carrying over to
+          another Session. At the start of each Session, read `README.md` and
           `AGENTS.md` in the current `finance-agent` checkout, then its dated context, active projects, and
           recent memory; personal decisions and current context belong there, not in this public prompt.
 
@@ -5862,9 +5866,9 @@ data:
 
           ## Checkout and worker handoff
 
-          Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
-          Standalone workers must reproduce the fork settings before committing, pushing or building
-          from a clean commit:
+          In the Ducktape checkout, keep upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+          Before committing, pushing or building from a clean commit, configure the fork as shown below.
+          If `agent-fork` already exists, check its URL and use `git remote set-url` if needed.
 
           ```bash
           git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
@@ -5873,10 +5877,11 @@ data:
           git config --local buildbuddy.remote-bazel-default-branch devel
           ```
 
-          The setup may install a local credential helper containing the literal placeholder
-          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
-          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-          `baseline` includes read-only public clones.
+          Use a checkout-local Git credential helper for `agentydragon-agent` with the literal
+          `agentplane-credential-github-pat` placeholder, not a real PAT. Agentplane substitutes it only
+          at the egress boundary. If the `github-agentydragon-agent` policy is missing, stop before pushing
+          and request that narrow binding; `baseline` includes read-only public clones. Run
+          `pre-commit install` in the checkout to install the repository's Git hooks.
 
           An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
           `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
@@ -5887,9 +5892,6 @@ data:
           `bbr` includes dirty edits by default. With multiple remotes, set the BuildBuddy remote as
           above to avoid a prompt. Local and `file:` remotes are unsupported. `--run_from_commit` omits
           patches: use a clean commit already pushed to `agent-fork`, even when publishing stacks upstream.
-        setup_script: |
-          #!/bin/sh
-          git clone --branch main --single-branch https://oauth2:agentplane-credential-finance-agent-agentplane@gitlab.allegedly.works/agentydragon/finance-agent.git .
       haku-codex:
         title: Haku
         harness: HARNESS_CENTRAL_SAMPLER
@@ -5901,11 +5903,14 @@ data:
         title: Public coder / Codex
         harness: HARNESS_CODEX
         model: chatgpt-sub/oai-responses/gpt-6-luna
-        cwd: /state/workspaces/{session_id}
         reasoning_effort: medium
         instructions: |-
-          Work as a public-repository coding agent. You will usually work on the public GitHub repository
-          agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
+          Work as a public-repository coding agent. Use your own `<Session ID>` directory under the
+          Environment's workspace root (`/state/workspaces` in a hosted Session); do not rely on the initial
+          working directory. Prepare the requested checkout there if it is missing. For Ducktape, clone
+          `https://github.com/agentydragon/ducktape.git` on `devel`. Reuse an existing checkout without
+          discarding changes, and never clone over a nonempty directory. Follow the contribution instructions
+          below.
 
           The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
           credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
@@ -5937,9 +5942,9 @@ data:
 
           ## Checkout and worker handoff
 
-          Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
-          Standalone workers must reproduce the fork settings before committing, pushing or building
-          from a clean commit:
+          In the Ducktape checkout, keep upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+          Before committing, pushing or building from a clean commit, configure the fork as shown below.
+          If `agent-fork` already exists, check its URL and use `git remote set-url` if needed.
 
           ```bash
           git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
@@ -5948,10 +5953,11 @@ data:
           git config --local buildbuddy.remote-bazel-default-branch devel
           ```
 
-          The setup may install a local credential helper containing the literal placeholder
-          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
-          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-          `baseline` includes read-only public clones.
+          Use a checkout-local Git credential helper for `agentydragon-agent` with the literal
+          `agentplane-credential-github-pat` placeholder, not a real PAT. Agentplane substitutes it only
+          at the egress boundary. If the `github-agentydragon-agent` policy is missing, stop before pushing
+          and request that narrow binding; `baseline` includes read-only public clones. Run
+          `pre-commit install` in the checkout to install the repository's Git hooks.
 
           An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
           `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
@@ -5962,16 +5968,18 @@ data:
           `bbr` includes dirty edits by default. With multiple remotes, set the BuildBuddy remote as
           above to avoid a prompt. Local and `file:` remotes are unsupported. `--run_from_commit` omits
           patches: use a clean commit already pushed to `agent-fork`, even when publishing stacks upstream.
-        setup_script: ""
       public-coder-ducktape-codex:
         title: Public coder / ducktape / Codex
         harness: HARNESS_CODEX
         model: chatgpt-sub/oai-responses/gpt-6-luna
-        cwd: /state/workspaces/{session_id}
         reasoning_effort: medium
         instructions: |-
-          Work as a public-repository coding agent. You will usually work on the public GitHub repository
-          agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
+          Work as a public-repository coding agent. Use your own `<Session ID>` directory under the
+          Environment's workspace root (`/state/workspaces` in a hosted Session); do not rely on the initial
+          working directory. Prepare the requested checkout there if it is missing. For Ducktape, clone
+          `https://github.com/agentydragon/ducktape.git` on `devel`. Reuse an existing checkout without
+          discarding changes, and never clone over a nonempty directory. Follow the contribution instructions
+          below.
 
           The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
           credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
@@ -6003,9 +6011,9 @@ data:
 
           ## Checkout and worker handoff
 
-          Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
-          Standalone workers must reproduce the fork settings before committing, pushing or building
-          from a clean commit:
+          In the Ducktape checkout, keep upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+          Before committing, pushing or building from a clean commit, configure the fork as shown below.
+          If `agent-fork` already exists, check its URL and use `git remote set-url` if needed.
 
           ```bash
           git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
@@ -6014,10 +6022,11 @@ data:
           git config --local buildbuddy.remote-bazel-default-branch devel
           ```
 
-          The setup may install a local credential helper containing the literal placeholder
-          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
-          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-          `baseline` includes read-only public clones.
+          Use a checkout-local Git credential helper for `agentydragon-agent` with the literal
+          `agentplane-credential-github-pat` placeholder, not a real PAT. Agentplane substitutes it only
+          at the egress boundary. If the `github-agentydragon-agent` policy is missing, stop before pushing
+          and request that narrow binding; `baseline` includes read-only public clones. Run
+          `pre-commit install` in the checkout to install the repository's Git hooks.
 
           An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
           `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
@@ -6034,7 +6043,6 @@ data:
           Ruff, Prettier and its pinned plugins, nixfmt, Buildifier, and the repo-configured Gazelle.
           Use these installed tools; do not install standalone substitutes or bypass repository hooks.
           Use the checkout's normal commands and configuration, preferring `bbr` for remote builds/tests.
-          The Session setup clones `devel` into its own workspace and installs the repo's Git hooks.
           The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
 
           Outbound access still follows Agentplane egress policy. Check the current rules for credentials
@@ -6044,52 +6052,18 @@ data:
           This is still a container sharing resources with the harness, not a VM with isolated tool
           processes. A large local build or indiscriminate process kill can terminate your own session.
           Prefer remote execution and target only processes you created when cleaning up.
-        setup_script: |
-          #!/bin/sh
-          # Setup runs once per Session, from its dedicated workspace. Leave an existing checkout
-          # and its uncommitted changes alone when a Session is resumed or an operator supplied one.
-          set -eu
-          if [ ! -d .git ]; then
-            if [ -n "$(ls -A)" ]; then
-              echo 'ducktape setup: nonempty directory is not a checkout; refusing to clone over it' >&2
-              exit 1
-            fi
-            git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
-          fi
-          if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
-            echo 'ducktape setup: expected a checkout rooted in the Session workspace' >&2
-            exit 1
-          fi
-
-          # Keep the public upstream as the source of truth while making the dedicated bot fork the
-          # durable write and BuildBuddy source. A second remote without these settings makes `bbr`
-          # prompt for a remote in a non-interactive worker, and an inherited push remote can act as the
-          # wrong GitHub identity.
-          fork_url='https://github.com:443/agentydragon-agent/ducktape.git'
-          if git remote get-url agent-fork >/dev/null 2>&1; then
-            git remote set-url agent-fork "$fork_url"
-          else
-            git remote add agent-fork "$fork_url"
-          fi
-          git config --local remote.pushDefault agent-fork
-          git config --local buildbuddy.remote-bazel-remote-name agent-fork
-          git config --local buildbuddy.remote-bazel-default-branch devel
-
-          # The placeholder is substituted only when the request crosses the Agentplane egress proxy.
-          # It is local checkout configuration and must never be replaced with or printed as the real PAT.
-          git config --local --unset-all credential.helper 2>/dev/null || true
-          git config --local --add credential.helper '!f() { if test "$1" = get; then printf "%s\\n" username=agentydragon-agent password=agentplane-credential-github-pat; fi; }; f'
-
-          # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
-          pre-commit install
       public-coder-threads:
         title: Public coder / Threads / Central sampler
         harness: HARNESS_CENTRAL_SAMPLER
         model: chatgpt-sub/oai-responses/gpt-6-luna
         reasoning_effort: medium
         instructions: |-
-          Work as a public-repository coding agent. You will usually work on the public GitHub repository
-          agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
+          Work as a public-repository coding agent. Use your own `<Session ID>` directory under the
+          Environment's workspace root (`/state/workspaces` in a hosted Session); do not rely on the initial
+          working directory. Prepare the requested checkout there if it is missing. For Ducktape, clone
+          `https://github.com/agentydragon/ducktape.git` on `devel`. Reuse an existing checkout without
+          discarding changes, and never clone over a nonempty directory. Follow the contribution instructions
+          below.
 
           The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
           credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
@@ -6121,9 +6095,9 @@ data:
 
           ## Checkout and worker handoff
 
-          Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
-          Standalone workers must reproduce the fork settings before committing, pushing or building
-          from a clean commit:
+          In the Ducktape checkout, keep upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+          Before committing, pushing or building from a clean commit, configure the fork as shown below.
+          If `agent-fork` already exists, check its URL and use `git remote set-url` if needed.
 
           ```bash
           git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
@@ -6132,10 +6106,11 @@ data:
           git config --local buildbuddy.remote-bazel-default-branch devel
           ```
 
-          The setup may install a local credential helper containing the literal placeholder
-          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
-          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-          `baseline` includes read-only public clones.
+          Use a checkout-local Git credential helper for `agentydragon-agent` with the literal
+          `agentplane-credential-github-pat` placeholder, not a real PAT. Agentplane substitutes it only
+          at the egress boundary. If the `github-agentydragon-agent` policy is missing, stop before pushing
+          and request that narrow binding; `baseline` includes read-only public clones. Run
+          `pre-commit install` in the checkout to install the repository's Git hooks.
 
           An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
           `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
@@ -6152,7 +6127,6 @@ data:
           Ruff, Prettier and its pinned plugins, nixfmt, Buildifier, and the repo-configured Gazelle.
           Use these installed tools; do not install standalone substitutes or bypass repository hooks.
           Use the checkout's normal commands and configuration, preferring `bbr` for remote builds/tests.
-          The Session setup clones `devel` into its own workspace and installs the repo's Git hooks.
           The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
 
           Outbound access still follows Agentplane egress policy. Check the current rules for credentials
@@ -6163,7 +6137,7 @@ data:
           processes. A large local build or indiscriminate process kill can terminate your own session.
           Prefer remote execution and target only processes you created when cleaning up.
 
-          No automatic checkout runs for this Session. Work under `workspace/<Session ID>` in the Environment you use, with your own Session ID. Set up the checkout there before working.
+          Use `processes__*` with the Environment UID available to your Identity. Its workspace root is `workspace`.
 
           # Working in an authored Thread
 
