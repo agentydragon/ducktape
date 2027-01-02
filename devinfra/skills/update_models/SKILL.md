@@ -101,19 +101,18 @@ A Session on a removed model can't continue until someone picks another one. Say
 CLIProxyAPI checks each request against a list of models and rejects an unknown ID before it reaches the provider. So a
 new ChatGPT, Claude subscription or Antigravity model needs the list first and the route second. Three files are involved:
 
-| File                                                      | Used for                                           | Updated by                                                           |
-| --------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------- |
-| `models.json` from `router-for-me/models`                 | which models each account serves, limits, efforts  | us: `upstream-models.json` in `cluster/cdk8s/cli_proxy_api/`         |
-| `codex_client_models.json` from the same repo             | what the proxy tells Codex clients about a model   | the proxy itself, every 3 hours                                      |
-| `codex-rs/models-manager/models.json` from `openai/codex` | what Agentplane tells Codex; every route needs one | us: `codex_model_catalog` in `devinfra/bazel/artifacts.MODULE.bazel` |
+| File                                                      | Used for                                           | Updated by                                                            |
+| --------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------- |
+| `models.json` from `router-for-me/models`                 | which models each account serves, limits, efforts  | us: `cli_proxy_api_models` in `devinfra/bazel/artifacts.MODULE.bazel` |
+| `codex_client_models.json` from the same repo             | what the proxy tells Codex clients about a model   | the proxy itself, every 3 hours                                       |
+| `codex-rs/models-manager/models.json` from `openai/codex` | what Agentplane tells Codex; every route needs one | us: `codex_model_catalog` in `devinfra/bazel/artifacts.MODULE.bazel`  |
 
-To refresh `upstream-models.json`:
+To refresh `cli_proxy_api_models`:
 
-1. Copy the whole file from one upstream commit, unedited, and put that commit in the
-   [CLIProxyAPI README](https://github.com/agentydragon/ducktape/blob/devel/cluster/cdk8s/cli_proxy_api/README.md#models).
+1. Point the download at a newer upstream commit and update its `sha256`.
 2. Compare the old and new `codex-*`, `claude` and `antigravity` sections. Every model we route to must still be there.
    Report changed limits and efforts, and update the catalog to match.
-3. A model upstream lacks goes in its own overlay file, with a link to the upstream PR, never into the snapshot. Delete
+3. A model upstream lacks goes in its own overlay file, with a link to the upstream PR, merged in `cli_proxy_api.py`. Delete
    an overlay, and the code that merges it, once upstream has the model. Generation fails if both have it. Compare the two
    entries first, because upstream's may offer more.
 4. Check that the pinned proxy version can read the file: `validateModelsCatalog` in its source rejects empty and

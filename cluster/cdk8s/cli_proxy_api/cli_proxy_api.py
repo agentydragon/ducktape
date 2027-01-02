@@ -51,19 +51,15 @@ _ADMIN_OIDC = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-admin-oidc")
 MANAGEMENT_PASSWORD = SecretRef(namespace=NAMESPACE, name="cli-proxy-api-management").key("management-password")
 KEY_FILES = ("cluster/cdk8s/cli_proxy_api/client-key.sops.yaml", "cluster/cdk8s/cli_proxy_api/management-key.sops.yaml")
 
-_FILES = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/cli_proxy_api"
+_RUNFILES = Runfiles.CreateOrRaise().root()
+_FILES = _RUNFILES / "ducktape/cluster/cdk8s/cli_proxy_api"
 _CONFIG = (_FILES / "config.yaml").read_text()
 
 
 def _models() -> str:
-    # Temporary addition from router-for-me/models#113, until upstream includes it.
-    catalog = json.loads((_FILES / "upstream-models.json").read_text())
-    astra = json.loads((_FILES / "astra-6.3.json").read_text())
-    for plan in ("codex-team", "codex-plus", "codex-pro"):
-        if any(model["id"] == astra["id"] for model in catalog[plan]):
-            raise ValueError(f"{astra['id']} already exists in upstream {plan}; remove the overlay")
-        catalog[plan].insert(0, astra)
-    return json.dumps(catalog, separators=(",", ":"))
+    return json.dumps(
+        json.loads((_RUNFILES / "cli_proxy_api_models/file/models.json").read_text()), separators=(",", ":")
+    )
 
 
 def _namespace(scope: Construct) -> None:
