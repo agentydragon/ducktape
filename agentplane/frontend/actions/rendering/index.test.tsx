@@ -7,7 +7,13 @@ import { describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { act, useState } from "react";
 
-import { ActionIdentitySchema, ActionState, type ActionIdentity } from "../../../action_service/api/action_service_pb";
+import {
+  ActionIdentitySchema,
+  ActionState,
+  ExecutionProfileSchema,
+  type ActionIdentity,
+} from "../../../action_service/api/action_service_pb";
+import { ExecutionProfileMode } from "../../../action_service/api/execution_profile_mode_pb";
 import { CallToolResultView, type CallToolResult } from "../call_tool_result";
 import { installActionRpc, button, SSH_EXEC_ARGUMENTS, sshExec, toolResult } from "../testing/harness";
 import { mount } from "../testing/registry_harness";
@@ -17,6 +23,7 @@ import { ACTION_RENDERERS, appActionRendering } from "./index";
 import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
 import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { BodyField, EventKind, HistoryService } from "../../../history_service/api/history_service_pb";
+import { VolumeLayout, VolumePurpose } from "../../../proto/volume_pb";
 import { rpcAction, rpcArguments, rpcInvocation, rpcResult } from "../testing/rpc_fixtures";
 
 function identity(group: string, name: string, rpcMethod?: string): PresentedAction {
@@ -1869,10 +1876,32 @@ describe("card decision buttons capability", () => {
     expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(true);
   });
 
+  it("offers CreateVolume decisions under the caller profile only when its scope is known", () => {
+    const { group, name, rpcMethod, args } = rpcInvocation(EnvironmentService.method.createVolume, {
+      uid: "90200000-0000-4000-8000-000000000001",
+      poolUid: "90200000-0000-4000-8000-000000000002",
+      identityUid: "90200000-0000-4000-8000-000000000003",
+      capacityBytes: 1024n,
+      purpose: VolumePurpose.HARNESS_STORE,
+      layout: VolumeLayout.DIRECTORY_TREE,
+    });
+    const action = identity(group, name, rpcMethod);
+    const caller = create(ExecutionProfileSchema, { id: "test-caller", mode: ExecutionProfileMode.CALLER_IDENTITY });
+    expect(appActionRendering.actionOffersCardDecisionButtons(action, args, caller)).toBe(true);
+    expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(false);
+    for (const invalid of [
+      { ...args, identity_uid: "" },
+      { ...args, purpose: 999 },
+      { ...args, unknown: true },
+    ]) {
+      expect(appActionRendering.actionOffersCardDecisionButtons(action, invalid, caller)).toBe(false);
+    }
+    expect(appActionRendering.actionCompactCardExpands(action, { ...args, unknown: true })).toBe(true);
+  });
+
   it.each([
     rpcInvocation(EnvironmentService.method.createEnvironment, { name: "env-1", actingIdentityUid: "identity-1" }),
     rpcInvocation(EnvironmentService.method.deleteEnvironment, { environmentUid: "uid-1" }),
-    rpcInvocation(EnvironmentService.method.createVolume, { uid: "volume-1", capacityBytes: 1024n }),
     rpcInvocation(EnvironmentService.method.deleteVolume, { uid: "volume-1" }),
     rpcInvocation(SessionDispatcherService.method.acknowledgeMailbox, { sessionId: "session-1", throughCursor: 6n }),
   ])("keeps $group/$name in full review", ({ group, name, rpcMethod, args }) => {

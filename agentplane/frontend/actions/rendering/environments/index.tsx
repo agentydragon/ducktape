@@ -11,7 +11,7 @@ import {
   ResumeOutcome,
   type Volume,
 } from "../../../../controlplane/environments/api/environment_service_pb";
-import { VolumeLayout } from "../../../../proto/volume_pb";
+import { VolumeLayout, VolumePurpose } from "../../../../proto/volume_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../../reads/environments";
 import { EnvironmentResultActions } from "../../../environments/environment_menu";
@@ -196,17 +196,25 @@ export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGro
     }),
     rpcCall(methods.createVolume, {
       label: "Create volume",
+      compactDecision: ({ uid, identityUid, poolUid, capacityBytes, purpose, layout }) =>
+        !!uid &&
+        !!identityUid &&
+        !!poolUid &&
+        capacityBytes > 0n &&
+        (purpose === VolumePurpose.WORKSPACE || purpose === VolumePurpose.HARNESS_STORE) &&
+        layout !== VolumeLayout.UNSPECIFIED &&
+        VolumeLayout[layout] !== undefined,
       args: ({ args }) => (
         <Text size="sm">
-          Creates a {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
+          A {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
           {args.identityUid && (
             <>
               {" "}
               for <IdentityLink uid={args.identityUid} />
             </>
-          )}
-          {args.layout !== VolumeLayout.UNSPECIFIED && `, stored as ${VolumeLayout[args.layout]},`} in storage pool{" "}
-          {args.poolUid}.
+          )}{" "}
+          in storage pool {args.poolUid}.
+          {args.layout !== VolumeLayout.UNSPECIFIED && ` Layout: ${VolumeLayout[args.layout]}.`}
         </Text>
       ),
       result: ({ result }) => <VolumeResult volume={result.volume} />,

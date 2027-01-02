@@ -3,7 +3,14 @@ import { Text } from "@mantine/core";
 import type { ReactNode } from "react";
 
 import { supportsSessionReadProfile } from "../presentation";
-import { rpcEntry, type MethodInput, type MethodOutput, type NativeRead, type UnaryMethod } from "../rpc";
+import {
+  messageDecoder,
+  rpcEntry,
+  type MethodInput,
+  type MethodOutput,
+  type NativeRead,
+  type UnaryMethod,
+} from "../rpc";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { type ArgumentsPreview, defineMessagePreview, type PreviewProps } from "./entry";
 import { defineMessageResultPreview, type ResultPreview, type ResultPreviewProps } from "./result_entry";
@@ -67,15 +74,30 @@ export function rpcRead<M extends UnaryMethod>(
   };
 }
 
-/** A native call decided in full review. */
-export function rpcCall<M extends UnaryMethod>(method: M, view: RpcView<M>): RpcPresentation {
+/** A native call decided in full review unless its entire decision preview fits on the closed card. */
+export function rpcCall<M extends UnaryMethod>(
+  method: M,
+  view: RpcView<M> & { compactDecision?: (args: MethodInput<M>) => boolean }
+): RpcPresentation {
+  const args = defineMessagePreview<M["input"]>(method.input, view.args);
+  const result = defineMessageResultPreview<M["output"]>(method.output, view.result);
+  if (!view.compactDecision) return { method, presentation: presentation(view.label, args, result) };
+
+  const decoder = messageDecoder<M["input"]>(method.input);
+  const canDecide = view.compactDecision;
   return {
     method,
-    presentation: presentation(
-      view.label,
-      defineMessagePreview<M["input"]>(method.input, view.args),
-      defineMessageResultPreview<M["output"]>(method.output, view.result)
-    ),
+    presentation: {
+      fallbackLabel: view.label,
+      pane: { collapsed: args },
+      details: { arguments: args, nativeResult: result },
+      compactCardExpands: expandsForRejectedArguments(args.schema),
+      offersCardDecisionButtons: (input, profile) => {
+        const parsed = decoder.safeParse(input);
+        if (!parsed.success || !canDecide(parsed.data) || !supportsSessionReadProfile(profile)) return false;
+        return profile ? "with-profile" : true;
+      },
+    },
   };
 }
 

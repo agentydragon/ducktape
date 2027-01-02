@@ -1,3 +1,4 @@
+import { expect } from "playwright/test";
 import {
   EnvironmentService,
   KubernetesVolumeState,
@@ -15,6 +16,16 @@ const readyPod = {
   configuration: { spec: { backend: { case: "kubernetesPod", value: {} } } },
   observedState: { operatingMode: OperatingMode.RUNNING, readiness: { state: ReadinessState.READY } },
 } as const;
+const pendingWorkspaceVolume = {
+  uid: "new-workspace",
+  identityUid: "example-identity",
+  capacityBytes: 21474836480n,
+  poolUid: "test-pool",
+  purpose: VolumePurpose.WORKSPACE,
+  layout: VolumeLayout.DIRECTORY_TREE,
+};
+const workspaceVolumePreview =
+  "A 20.0 GiB workspace volume for example- in storage pool test-pool. Layout: DIRECTORY_TREE.";
 
 presentations("environments", [
   rpcExample(methods.listEnvironments, {
@@ -88,25 +99,17 @@ presentations("environments", [
     compactCardExpands: false,
   }),
   rpcExample(methods.createVolume, {
-    arguments: {
-      uid: "new-workspace",
-      identityUid: "example-identity",
-      capacityBytes: 21474836480n,
-      poolUid: "test-pool",
-      purpose: VolumePurpose.WORKSPACE,
-      layout: VolumeLayout.DIRECTORY_TREE,
+    arguments: pendingWorkspaceVolume,
+    compact: [workspaceVolumePreview],
+    approval: "compact",
+    compactCardExpands: false,
+    pendingText: [workspaceVolumePreview],
+    checkCompact: async (sidebar) => {
+      await expect(sidebar.getByRole("button", { name: /^Deny / })).toBeVisible();
     },
-    pendingText: [
-      "Creates a 20.0 GiB workspace volume for example-, stored as DIRECTORY_TREE, in storage pool test-pool.",
-    ],
     result: {
       volume: {
-        uid: "new-workspace",
-        identityUid: "example-identity",
-        purpose: VolumePurpose.WORKSPACE,
-        layout: VolumeLayout.DIRECTORY_TREE,
-        capacityBytes: 21474836480n,
-        poolUid: "test-pool",
+        ...pendingWorkspaceVolume,
         backing: {
           case: "kubernetes",
           value: { storageClass: "test-storage", state: KubernetesVolumeState.PROVISIONING },
