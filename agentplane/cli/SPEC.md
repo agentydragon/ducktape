@@ -31,11 +31,11 @@ configuration is absent exits `2` naming the missing
 variables and leaves the others usable. Output, configuration, errors and exit codes are shared by every
 group, so another service joins as one more group under them.
 
-| Command                                                                                                                                                                                                               | Request                                                                     |
+| Command                                                                                                                                                                                                               | Request and output                                                          |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `rpc SERVICE [METHOD [REQUEST]]`                                                                                                                                                                                      | Discover or invoke a unary RPC; calls print the full response               |
-| `actions list [GROUP]`                                                                                                                                                                                                | ListActionGroups, flattened to one Action per line                          |
-| `guide [PATH]`                                                                                                                                                                                                        | Read `/index.md` or a listed Markdown path from the docs service.           |
+| `actions list [GROUP]`                                                                                                                                                                                                | ListActionGroups, flattened to one Action per line of ProtoJSON             |
+| `guide [PATH]`                                                                                                                                                                                                        | Print `/index.md` or a listed document as Markdown from the docs service.   |
 | `actions submit GROUP/ACTION --title TEXT [--description TEXT] [--arguments JSON\|@FILE\|-] [--key KEY] [--wait [--until decision\|terminal]]`                                                                        | `SubmitActionRequest`, then optional watch                                  |
 | `actions get {ID \| --key KEY}`                                                                                                                                                                                       | `GetActionRequest` or `QueryActionRequests` by key                          |
 | `actions result {ID \| --key KEY}`                                                                                                                                                                                    | watch to terminal, then the stored result                                   |
@@ -51,14 +51,14 @@ group, so another service joins as one more group under them.
 | `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                        | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe github commit OWNER/REPO SHA [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                                  | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe create --request-file FILE\|-`                                                                                                                                                               | `SessionDispatcherService.CreateSubscription` from protobuf JSON            |
-| `notifications subscriptions`                                                                                                                                                                                         | `SessionDispatcherService.ListSubscriptions`, paged                         |
+| `notifications subscriptions`                                                                                                                                                                                         | `SessionDispatcherService.ListSubscriptions`, one subscription per line     |
 | `notifications subscription ID`                                                                                                                                                                                       | `SessionDispatcherService.GetSubscription`                                  |
 | `notifications renew ID [--lifetime-days N]`                                                                                                                                                                          | `GetSubscription`, then `RenewSubscription` with its version                |
 | `notifications cancel ID`                                                                                                                                                                                             | `SessionDispatcherService.CancelSubscription`                               |
 | `notifications send SESSION_ID {--body TEXT \| --body-file FILE\|-} [--from-session ID] [--key KEY]`                                                                                                                  | `SessionDispatcherService.AppendMailboxMessage`                             |
 | `egress rules`                                                                                                                                                                                                        | `EgressRulesService.GetRules`                                               |
 
-Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--after`, as does the one-page inbox read.
+Every command takes `--timeout`. CLI lists that fetch pages also take `--limit` and `--after`.
 
 `environments` calls the `EnvironmentService` entry of `AGENTPLANE_RPC_SERVICES`.
 `get NAME` discovers an Environment visible to the caller and shows its UID. Use `get --uid UID`
@@ -133,7 +133,7 @@ must account for coverage rather than assuming the entries are complete.
 materialization with no History yet. It requires only the Sessions URL and never contacts an
 environment. Results use retained owner authorization; the configured service-caller read scope
 also applies. `--limit` is 1-100 (default 50), and `--after` accepts the returned continuation token.
-Text output prints Sessions and a continuation hint; `--json` returns one page object with `sessions`
+The response is one page object with `sessions`
 and `nextPageToken`. Ordering is ascending Session UUID, with current reads rather than a frozen
 snapshot. Deleted Session records remain absent even if History is retained. This does not discover
 environment-free central Sessions.
@@ -160,19 +160,15 @@ Left out on purpose:
 
 ## Output
 
-- **`--json`** prints one value for a unary command and one value per line for a list, in the service's
-  order. `rpc sessions ListSessions '{"limit":50}'` returns the page object, including `nextPageToken`, so scripts can resume.
+- **API output** is compact ProtoJSON: one value for a unary command and one value per line for a
+  CLI list, in the service's order. `rpc sessions ListSessions '{"limit":50}'` returns the page object, including `nextPageToken`, so scripts can resume.
   `jq` reads either form, and `jq -s` collects line-oriented lists. Action and Session
   commands print canonical ProtoJSON from the generated gRPC messages: protobuf field names are lowerCamelCase,
   enum values keep their protobuf names, and 64-bit integers such as `version` are strings. For example,
   ActionRequest fields `idempotency_key`, `created_at` and `updated_at` become `idempotencyKey`,
   `createdAt` and `updatedAt`; nested `decided_at`, `started_at`, `completed_at` and `reconciled_at`
-  become `decidedAt`, `startedAt`, `completedAt` and `reconciledAt`. The legacy state values
-  `decision_pending`, `allowed`, `denied`, `dispatching`, `running`, `succeeded`, `failed`, `cancelled`
-  and `execution_unknown` become `ACTION_STATE_DECISION_PENDING`, `ACTION_STATE_ALLOWED`,
-  `ACTION_STATE_DENIED`, `ACTION_STATE_DISPATCHING`, `ACTION_STATE_RUNNING`, `ACTION_STATE_SUCCEEDED`,
-  `ACTION_STATE_FAILED`, `ACTION_STATE_CANCELLED` and `ACTION_STATE_EXECUTION_UNKNOWN`. Other enum
-  fields use their generated protobuf value names too (for example, `mcp` becomes `EXECUTOR_KIND_MCP`).
+  become `decidedAt`, `startedAt`, `completedAt` and `reconciledAt`. The Environment commands keep
+  the original protobuf field names, such as `environment_uid` in the resume response.
   Dispatcher `Session` JSON is the minimal authorized projection: Session ID, placement, timestamps
   and nested `SessionStatus` with materialization, reason, delivery blocker and wake assessment where
   present ([contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-resource)). It contains neither
@@ -188,8 +184,7 @@ Left out on purpose:
 - **`rpc actions ListActionGroups '{}'` is large:** the service returns every Action's full description and input
   schema inline. `actions list` prints the same Actions one per line. With an explicit group,
   an unavailable group exits 3, an unknown group exits 5 and an available empty group exits 0.
-- **Without `--json`** (except RPC calls) prints concise text, one line per item. Enum values keep their
-  protobuf names, just as in JSON. Text is not a stable interface; a script uses `--json`.
+- **`guide`** prints the document’s Markdown.
 - **Never TTY-dependent.** An agent's shell may or may not allocate a terminal, so output mode, color,
   paging and prompting do not depend on one. The CLI never prompts.
 - **stdout carries the answer, stderr the diagnostics.** After an error (exit `1`-`5` or `15`) stdout is
@@ -199,8 +194,7 @@ Left out on purpose:
 - **`get`** prints the receipt and exits `0` whatever its state. **`submit`** without `--wait` prints
   the receipt and exits `0` once the request is recorded, whatever its state.
 - **`result`** prints the stored `execution.result` when the Action succeeded: the tool's own answer
-  for an MCP group (a `CallToolResult`) and the executor's JSON for a service group. Text mode prints
-  the text content blocks, or the value as indented JSON when there are none. For any other state it
+  for an MCP group (a `CallToolResult`) and the executor's JSON for a service group. For any other state it
   prints the receipt, so the reason (a Decision note, `execution.error`) is visible.
 - **Timestamps** are RFC 3339 UTC, as the services emit them.
 
@@ -255,7 +249,7 @@ Action, Session and Egress RPC failures use the returned gRPC status code and me
 The proxy and sidecar use a single JSON `X-Agentplane-Egress` header on HTTP refusals
 ([egress spec](../egress/SPEC.md)). Error envelopes use the same
 gRPC status vocabulary. They appear
-as one line of JSON on stderr under `--json`:
+as one line of JSON on stderr:
 
 ```json
 {
@@ -271,8 +265,7 @@ as one line of JSON on stderr under `--json`:
 `source` is `grpc` for gRPC failures, whose status and message may originate in the service or
 its transport, or `client` for CLI errors. Direct HTTP callers can decode the diagnostic header
 as JSON. grpc-go can embed a CONNECT refusal, including headers and body, in its transport error
-message. The CLI preserves that message. In text mode the same fields
-print as one line. `retry_after_seconds` is the `google.rpc.RetryInfo` delay.
+message. The CLI preserves that message. `retry_after_seconds` is the `google.rpc.RetryInfo` delay.
 `NOT_FOUND` exits `5`; `ALREADY_EXISTS` and `ABORTED` exit `4`; `RESOURCE_EXHAUSTED`,
 `UNAVAILABLE` and `DEADLINE_EXCEEDED` exit `3`; other service errors exit `1`.
 
@@ -288,7 +281,7 @@ returns is never a script's, even when they coincide. A caller that needs the pa
 and the CLI has no wiring specific to one kind of Action:
 
 ```bash
-agentplane actions submit GROUP/ACTION --title TEXT --arguments @args.json --wait --json |
+agentplane actions submit GROUP/ACTION --title TEXT --arguments @args.json --wait |
   jq -e '.execution.result.exit.exit_code == 0'
 ```
 
@@ -325,7 +318,7 @@ the [recovery guide](../action_service/docs/agents/recovery.md) allows an indepe
 ## Submitting
 
 `--key` is optional. Absent, the CLI generates a random UUID and writes it to stderr before sending the
-`POST` (`idempotency key: KEY`, or `{"idempotency_key": "KEY"}` under `--json`), so a killed process
+`POST` as `{"idempotency_key": "KEY"}`, so a killed process
 leaves it in the captured stderr; the receipt on stdout carries it too. A repeated key is refused, so the
 key is the handle on a request whose response is lost: use the printed key with `get --key`
 to investigate before considering another submission. The CLI never sends a second `POST`
@@ -408,8 +401,7 @@ is omitted without it.
 
 `rpc sessions ListSessions '{"limit":50}'` reads one page of up to 100 Sessions; use its opaque
 `nextPageToken` with `pageToken`. The lists in the table follow server pages until `--limit` items (default 50; `0` is unlimited). To resume, pass the
-last printed item's `id` or `sequence` to `--after`; text mode prints that hint on stderr when the limit
-cut the list. A list prints only once complete, so a failure on a later page leaves stdout empty.
+last printed item's `id`, `sequence`, or subscription `version` to `--after`. A list prints only once complete, so a failure on a later page leaves stdout empty.
 
 `actions wait`, `result` and `submit --wait` use the generated gRPC server stream. The CLI emits the latest
 receipt as ProtoJSON; it reconnects a transiently failed stream from the request ID and does not replay

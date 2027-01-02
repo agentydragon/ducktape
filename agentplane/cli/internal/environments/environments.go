@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
@@ -37,9 +36,6 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 			return invocation.InvalidResponse("ResumeEnvironment returned a different target")
 		}
 		return invocation.ShowProto(a.Invocation, []*environmentpb.ResumeEnvironmentResponse{response},
-			func(response *environmentpb.ResumeEnvironmentResponse) (string, error) {
-				return environmentResumeText(response), nil
-			},
 			protojson.MarshalOptions{UseProtoNames: true})
 	})
 	command := &cobra.Command{
@@ -160,51 +156,7 @@ func LookupByName(ctx context.Context, client environmentpb.EnvironmentServiceCl
 
 func (a *commands) showEnvironment(environment *environmentpb.EnvironmentDescriptor) error {
 	return invocation.ShowProto(a.Invocation, []*environmentpb.EnvironmentDescriptor{environment},
-		func(environment *environmentpb.EnvironmentDescriptor) (string, error) {
-			return environmentText(environment), nil
-		},
 		protojson.MarshalOptions{UseProtoNames: true})
-}
-
-func environmentText(environment *environmentpb.EnvironmentDescriptor) string {
-	var output strings.Builder
-	configuration := environment.GetConfiguration()
-	state := environment.GetObservedState()
-	actions := environment.GetActions()
-	if name := environment.GetName(); name != "" {
-		fmt.Fprintf(&output, "%s ", name)
-	}
-	fmt.Fprintf(&output, "uid=%s readiness=%s", environment.GetUid(), state.GetReadiness().GetState())
-	if uid := environment.GetIdentityUid(); uid != "" {
-		fmt.Fprintf(&output, " identity_uid=%s", uid)
-	}
-	fmt.Fprintf(&output, " mode=%s automatic_wake=%s wake_on_send=%t", state.GetOperatingMode(), actions.GetAutomaticWake(), configuration.GetWakeOnSend())
-	eligibility := actions.GetResumeEligibility()
-	fmt.Fprintf(&output, " explicit_resume=%s reason=%s wake_generation=%d", eligibility.GetState(), eligibility.GetReason(), actions.GetWakeGeneration())
-	if actions.GetResumeToken() != "" {
-		fmt.Fprintf(&output, "\n  resume_token=%s", actions.GetResumeToken())
-	}
-	workspace := configuration.GetWorkspace()
-	fmt.Fprintf(&output, " workspace=%s", workspace.GetAvailability())
-	if workspace.GetAvailability() == environmentpb.Availability_AVAILABILITY_CONFIGURED {
-		fmt.Fprintf(&output, " root=%s provenance=%s root_enforced=%t creates_missing_cwd=%t", workspace.GetRoot(), workspace.GetProvenance(), workspace.GetRootEnforced(), workspace.GetCreatesMissingCwd())
-	}
-	fmt.Fprintf(&output, " configurations=%s", configuration.GetConfigurationsAvailability())
-	for _, runtime := range configuration.GetConfigurations() {
-		fmt.Fprintf(&output, "\n  %s %s (%s) efforts=%s", runtime.GetHarness(), runtime.GetModel(), runtime.GetDisplayName(), strings.Join(runtime.GetReasoningEfforts(), ","))
-	}
-	if readiness := state.GetReadiness(); readiness.GetReason() != "" || readiness.GetDetail() != "" {
-		fmt.Fprintf(&output, "\n  readiness_reason=%s detail=%q", readiness.GetReason(), readiness.GetDetail())
-	}
-	return output.String()
-}
-
-func environmentResumeText(response *environmentpb.ResumeEnvironmentResponse) string {
-	line := fmt.Sprintf("uid=%s outcome=%s", response.GetEnvironmentUid(), response.GetOutcome())
-	if response.WakeGeneration != nil {
-		line += fmt.Sprintf(" wake_generation=%d", response.GetWakeGeneration())
-	}
-	return line + " ready=not-established"
 }
 
 type commands struct{ *invocation.Invocation }

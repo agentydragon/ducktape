@@ -54,7 +54,6 @@ async def test_workload_session_binding(
     async def cli(*args: str, denied: bool = False) -> dict[str, Any]:
         proc = await asyncio.create_subprocess_exec(
             binary,
-            "--json",
             *args,
             env=rpc_services_env(
                 {

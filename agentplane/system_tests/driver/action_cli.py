@@ -20,7 +20,7 @@ CALLER_PROFILE = "fixture-caller"
 
 
 def json_command(*args: str) -> str:
-    return shlex.join([CLI, "--json", *args])
+    return shlex.join([CLI, *args])
 
 
 def submission(

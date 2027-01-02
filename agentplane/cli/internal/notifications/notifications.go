@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -18,7 +17,6 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const notificationsHelp = `All notification commands call
@@ -451,10 +449,10 @@ replaces the defaults when used alone.`,
 }
 
 func (a *commands) showSubscription(subscription *notificationspb.Subscription) error {
-	if subscription == nil && a.JSON() {
-		return a.ShowValue(nil, "")
+	if subscription == nil {
+		return a.ShowJSON(nil)
 	}
-	return invocation.ShowProto(a.Invocation, []*notificationspb.Subscription{subscription}, subscriptionLine, notificationJSONOptions)
+	return invocation.ShowProto(a.Invocation, []*notificationspb.Subscription{subscription}, notificationJSONOptions)
 }
 
 func (a *commands) subscriptionsCommand() *cobra.Command {
@@ -490,7 +488,7 @@ func (a *commands) subscriptionsCommand() *cobra.Command {
 				return out, nil
 			}
 			cursor := func(sub *notificationspb.Subscription) string { return strconv.FormatInt(sub.GetVersion(), 10) }
-			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, cursor, subscriptionLine, notificationJSONOptions)
+			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, cursor, notificationJSONOptions)
 		}),
 	}
 	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
@@ -572,102 +570,6 @@ the inbox.`,
 	}
 	command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
 	return command
-}
-
-func subscriptionLine(subscription *notificationspb.Subscription) (string, error) {
-	if subscription == nil {
-		return "", invocation.InvalidResponse("no subscription in the response")
-	}
-	line := invocation.Fields(subscription.Id, sourceLabel(subscription.Source), "v"+strconv.FormatInt(subscription.GetVersion(), 10))
-	if subscription.ExpiresAt != nil {
-		if err := subscription.ExpiresAt.CheckValid(); err != nil {
-			return "", invocation.InvalidResponse("expires_at: %v", err)
-		}
-		line = invocation.Fields(line, "expires "+subscription.ExpiresAt.AsTime().UTC().Format(time.RFC3339))
-	}
-	if subscription.Cancelled {
-		line += "  cancelled"
-	}
-	if subscription.ErrorKind != nil {
-		line += "  error " + subscription.ErrorKind.String()
-	}
-	if github := subscription.GetGithub(); github != nil {
-		for _, grant := range github.GetAccess() {
-			line = invocation.Fields(line, githubHealth(fmt.Sprintf("access[%d]", grant.GetInstallationId()), grant))
-		}
-		if v := github.GetSubject(); v != nil {
-			line = invocation.Fields(line, githubHealth("subject", v))
-		}
-		for _, component := range []struct {
-			name   string
-			status *notificationspb.GitHubRefreshStatus
-		}{
-			{"checks", github.GetCheckRuns()},
-			{"statuses", github.GetCommitStatuses()},
-			{"reviews", github.GetReviews()},
-			{"conversation comments", github.GetIssueComments()},
-			{"inline comments", github.GetReviewComments()},
-		} {
-			if component.status != nil {
-				line = invocation.Fields(line, githubHealth(component.name, component.status))
-			}
-		}
-	}
-
-	return line, nil
-}
-
-// Each GitHub observation is refreshed independently; a successful read is timestamped,
-// not a claim that no later event was missed. --json retains the full service response.
-func githubHealth(name string, s interface {
-	GetLastSuccessAt() *timestamppb.Timestamp
-	GetErrorKind() notificationspb.SourceFailureKind
-	GetError() string
-	GetRetryAt() *timestamppb.Timestamp
-},
-) string {
-	state := "not yet checked"
-	if at := s.GetLastSuccessAt(); at != nil {
-		state = "ok at " + at.AsTime().UTC().Format(time.RFC3339)
-	}
-	if kind := s.GetErrorKind(); kind != 0 {
-		state = kind.String()
-	}
-	if msg := s.GetError(); msg != "" {
-		state += ": " + msg
-	}
-	if at := s.GetRetryAt(); at != nil {
-		state += "; retry " + at.AsTime().UTC().Format(time.RFC3339)
-	}
-	return name + ": " + state
-}
-
-func sourceLabel(source *notificationspb.Source) string {
-	switch provider := source.GetProvider().(type) {
-	case *notificationspb.Source_Session:
-		return "session " + provider.Session.GetSessionId()
-	case *notificationspb.Source_Actions:
-		return "actions " + provider.Actions.GetRequestId()
-	case *notificationspb.Source_Github:
-		return fmt.Sprintf("github %s %s", provider.Github.GetRepository(), subjectLabel(provider.Github.GetSubject()))
-	default:
-		return "unknown source"
-	}
-}
-
-func subjectLabel(subject *notificationspb.GitHubSubject) string {
-	switch kind := subject.GetSubject().(type) {
-	case *notificationspb.GitHubSubject_PullRequest:
-		return fmt.Sprintf("pull_request:%d", kind.PullRequest.GetNumber())
-	case *notificationspb.GitHubSubject_Issue:
-		return fmt.Sprintf("issue:%d", kind.Issue.GetNumber())
-	case *notificationspb.GitHubSubject_Branch:
-		return "branch:" + kind.Branch.GetName()
-	case *notificationspb.GitHubSubject_Commit:
-		return "commit:" + kind.Commit.GetSha()
-	default:
-		return "unknown subject"
-	}
 }
 
 type commands struct {

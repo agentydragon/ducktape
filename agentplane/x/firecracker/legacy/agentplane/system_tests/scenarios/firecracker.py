@@ -104,13 +104,13 @@ def _probe(*, start: bool, session_id: str, environment: tuple[str, str]) -> str
         evidence['boot_id'] = pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip()
         evidence['pid1'] = pathlib.Path('/proc/1/comm').read_text().strip()
         evidence['projected_sa_token_present'] = pathlib.Path('/var/run/secrets/kubernetes.io/serviceaccount/token').exists()
-        rules = json.loads(subprocess.check_output(['agentplane', '--json', 'egress', 'rules'], text=True))
+        rules = json.loads(subprocess.check_output(['agentplane', 'egress', 'rules'], text=True))
         evidence['egress_rules_identity'] = rules['identity']
         sessions = json.loads(subprocess.check_output(
-            ['agentplane', '--json', 'session-dispatcher', 'list'], text=True))
+            ['agentplane', 'session-dispatcher', 'list'], text=True))
         assert {session_id!r} in [session['sessionId'] for session in sessions['sessions']], sessions
         target = json.loads(subprocess.check_output(
-            ['agentplane', '--json', 'environments', 'get', *{environment!r}], text=True))
+            ['agentplane', 'environments', 'get', *{environment!r}], text=True))
         assert (target['name'], target['uid']) == {environment!r}, target
         evidence['mounts'] = {{line.split()[4]: line.split(' - ')[1].split()[0]
                               for line in pathlib.Path('/proc/self/mountinfo').read_text().splitlines()}}
