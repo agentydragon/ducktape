@@ -41,10 +41,12 @@ SELECT id, conversation_id, generation, status FROM sampler_cell WHERE conversat
 
 -- name: LiveWork :one
 SELECT
-    (SELECT count(*) FROM sampler_cell c WHERE c.conversation_id = sqlc.arg(conversation_id) AND c.status = 'live') AS live_cells,
+    ((SELECT count(*) FROM sampler_cell legacy WHERE legacy.conversation_id = sqlc.arg(conversation_id)::uuid AND legacy.status = 'live')
+     + (SELECT count(*) FROM code_mode_cell worker JOIN sampler_session s ON s.id = worker.session_id
+        WHERE s.conversation_id = sqlc.arg(conversation_id)::uuid AND worker.finished_at IS NULL))::bigint AS live_cells,
     (SELECT count(*) FROM sampler_process p
-     WHERE p.conversation_id = sqlc.arg(conversation_id) AND p.status NOT IN ('exited', 'exited_unread', 'abandoned')) AS live_processes,
-    (SELECT count(*) FROM sampler_intent i WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.result_proto IS NULL) AS unresolved_intents;
+     WHERE p.conversation_id = sqlc.arg(conversation_id)::uuid AND p.status NOT IN ('exited', 'exited_unread', 'abandoned')) AS live_processes,
+    (SELECT count(*) FROM sampler_intent i WHERE i.conversation_id = sqlc.arg(conversation_id)::uuid AND i.result_proto IS NULL) AS unresolved_intents;
 
 -- name: HasLiveCell :one
 SELECT EXISTS (SELECT 1 FROM sampler_cell WHERE conversation_id = sqlc.arg(conversation_id) AND status = 'live');
