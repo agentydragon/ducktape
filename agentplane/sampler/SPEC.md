@@ -79,12 +79,6 @@ When the journal has live process handles, the Sampler resumes the retained nati
 session under the same Identity. It never replaces a session in response to an ownership
 denial or replays a start to recover from it.
 
-During rollout the Sampler still writes `executor_identity_owned` for older replicas. They
-would treat a missing marker as a change of owner and abandon the handles. Roll back only to
-an Identity-route image while it can still read those markers. Stop writing the column once
-every replica can resume without reading it. Remove the column in a separate migration after
-all writers are gone.
-
 Reusing an identifier with a different payload conflicts. The integration app owns neither this
 admission nor the continuation database.
 

@@ -2500,7 +2500,7 @@ flowchart LR
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form for opening without an Environment]
-    SAMPLER_GATEWAY_EXECUTOR_REMOVAL[Ready: stop writing executor_identity_owned, then drop it]
+    SAMPLER_GATEWAY_EXECUTOR_REMOVAL[Blocked: drop executor_identity_owned after the last writer rolls out]
     SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Blocked: Sampler Sessions use any Environment of their Identity]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
@@ -2701,21 +2701,15 @@ History. Preserve accepted mail and prevent grant expansion. Align cross-princip
 policy with Identity, attachment and lifetime reviews. Keep History read policy
 on operator hold. Same-principal work can proceed.
 
-### `SAMPLER_GATEWAY_EXECUTOR_REMOVAL` — remove the Sampler's Gateway Executor path
+### `SAMPLER_GATEWAY_EXECUTOR_REMOVAL` — drop the Executor ownership marker
 
-**Ready.** The Sampler calls Executor only through the Environments
-[Identity route](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization); its
-`gateway` setting ([#30036](https://github.com/agentydragon/ducktape/pull/30036)) and the Runtime Gateway's Sampler
-admission ([#30043](https://github.com/agentydragon/ducktape/pull/30043)) are gone.
-[#30101](https://github.com/agentydragon/ducktape/pull/30101) removes the Sampler's owner-change replacement
-path and stops reading `executor_identity_owned`. It also removes Session attribution from Runtime and
-reserves `ExecutionScope.session_id`. Older Sampler replicas still need the ownership marker to resume handles.
+**Blocked on rollout.** The Sampler uses the Environments
+[Identity route](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+and no longer reads or writes `executor_identity_owned`. Once every Sampler replica runs an image
+without the writer, drop `sampler_conversation.executor_identity_owned` in a separate migration PR.
+After the drop, rollback images must also omit the writer.
 
-1. Once every Sampler replica runs an image containing #30101, stop writing `executor_identity_owned`.
-2. Once every Sampler replica has stopped writing it, drop `sampler_conversation.executor_identity_owned`
-   in a separate migration PR.
-
-**Exit:** the Sampler has one Executor route and the column is gone.
+**Exit:** the column is gone.
 
 ### `SAMPLER_EXECUTOR_TARGET_DESIGN` — how a Sampler call names its Environment
 

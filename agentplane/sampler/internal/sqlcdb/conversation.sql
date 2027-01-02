@@ -50,8 +50,7 @@ UPDATE sampler_conversation SET pending_intent_id = sqlc.narg(pending_intent_id)
 WHERE id = sqlc.arg(conversation_id);
 
 -- name: SetExecutorSession :exec
-UPDATE sampler_conversation SET executor_session = sqlc.narg(executor_session)::text, executor_shell = sqlc.narg(executor_shell)::text,
-    executor_identity_owned = sqlc.arg(identity_owned)::bool
+UPDATE sampler_conversation SET executor_session = sqlc.narg(executor_session)::text, executor_shell = sqlc.narg(executor_shell)::text
 WHERE id = sqlc.arg(conversation_id);
 
 -- name: AdoptionMatchesBoundary :one
