@@ -697,7 +697,9 @@ settled transcript, under the same ownership fence. Otherwise expiry settles pro
 preserves uncertain executor effects for reconciliation. Provider phase budgets, durable attempt budgets,
 database operation limits and native observation limits still bound each step. Shutdown and explicit
 interruption also cancel active work. Setup has a separate `setup_script_timeout` limit, covering
-the executor open and the setup script; setup policy and Session ownership leases do not set the turn limit.
+the executor open and the setup script. `setup_executor_retry` retries an open explicitly refused
+before dispatch because the Environment is starting, not ready, or missing its Runtime control route.
+Setup never retries workspace or script effects. Setup policy and Session ownership leases do not set the turn limit.
 
 Database-clock leases and generations fence stale sampler writes. They cannot atomically fence an
 external shell effect: a dispatched operation with no observed result is uncertain. The persisted

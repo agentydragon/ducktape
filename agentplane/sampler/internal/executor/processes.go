@@ -135,7 +135,7 @@ func newChunkID() string {
 }
 
 func (e *Executor) Setup(ctx context.Context, script string, output func(string, []byte) error) (int, error) {
-	if err := e.prepareWorkspace(ctx); err != nil {
+	if err := e.prepareWorkspaceUsing(ctx, e.ensureSetupSession); err != nil {
 		return 0, err
 	}
 	processID := uuid.NewString()
@@ -189,6 +189,40 @@ func (e *Executor) Setup(ctx context.Context, script string, output func(string,
 				return 0, ctx.Err()
 			case <-changed:
 			}
+		}
+	}
+}
+
+// Retry only a recorded refusal before setup dispatch. An untyped RPC failure does not establish
+// whether OpenSession reached the Executor, and no script or workspace operation is replayed.
+func (e *Executor) ensureSetupSession(ctx context.Context) error {
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := e.ensureSession(ctx)
+		failure := transport.FindFailure(err, transport.FailureEnvironment)
+		if failure == nil || failure.Method != transport.MethodInitialize ||
+			failure.RemoteOutcome != executorintent.Outcome_OUTCOME_NOT_DISPATCHED {
+			return err
+		}
+		switch failure.EnvironmentState {
+		case executorpb.ExecutionEnvironmentFailure_STATE_STARTING,
+			executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY,
+			executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE:
+		default:
+			return err
+		}
+		delay, retry := e.setupExecutorRetry.Attempt(attempt)
+		if !retry {
+			return err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
 		}
 	}
 }
