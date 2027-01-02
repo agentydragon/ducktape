@@ -1066,9 +1066,6 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 		}
 		return &executorpb.ReadProcessResponse{Status: execfake.CompletedStatus(), Chunks: []*executorpb.ExecutionOutputChunk{{Seq: 6, Stream: "stdout", Data: []byte("after")}}, NextSeq: 7}, nil
 	}
-	gatewayUnavailable := make(chan struct{})
-	controlRouteUnavailable := make(chan struct{})
-	restored := make(chan struct{})
 	var resumes []*executorpb.OpenSessionRequest
 	var starts atomic.Int32
 	client.OnStartProcess = func(context.Context, *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
@@ -1078,46 +1075,28 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	routeUnavailableError := executionEnvironmentStatusError(t, executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
 	client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
 		resumes = append(resumes, proto.CloneOf(r))
-		if len(resumes) == 1 {
-			close(gatewayUnavailable)
+		switch len(resumes) {
+		case 1:
 			return nil, status.Error(codes.Unavailable, "Gateway unavailable")
-		}
-		if len(resumes) == 2 {
-			close(controlRouteUnavailable)
+		case 2:
 			return nil, routeUnavailableError
-		}
-		select {
-		case <-restored:
-			return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{Status: execfake.CompletedStatus(), IncarnationUid: r.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: "retained-executor"}}, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		default:
+			return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
+				Status: execfake.CompletedStatus(), IncarnationUid: r.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: "retained-executor",
+			}}, nil
 		}
 	}
-	reconnectTimeout := 2 * time.Second
 	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{
 		samplerSessionID: request.SessionId, environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original"},
-		rpcTimeout: 30 * time.Millisecond, reconnectTimeout: reconnectTimeout,
 	})
 	establishFakeExecutorSession(t, e, client)
-	result := make(chan error, 1)
-	go func() {
-		_, err := e.ReconcileProcesses(t.Context(), 30*time.Millisecond)
-		result <- err
-	}()
-	<-gatewayUnavailable
-	channeltest.ClosedWithin(t, reconnectTimeout, controlRouteUnavailable, "retry after control-route refusal")
-	process, err := store.Process(t.Context(), owner, "running-process")
-	if err != nil {
-		t.Fatal(err)
+	// The fake restores the route on the third resume. Do not hold that
+	// handshake open while a separate database observation runs.
+	progressed, err := e.ReconcileProcesses(t.Context(), 5*time.Second)
+	if err != nil || !progressed {
+		t.Fatalf("reconcile live process: progressed=%t, error=%v", progressed, err)
 	}
-	if process.Status != executionstate.ProcessRunning || process.AfterSequence == nil || *process.AfterSequence != 5 || string(process.BufferedOutput) != "before " {
-		t.Fatalf("transient outage abandoned or advanced the process: %+v", process)
-	}
-	close(restored)
-	if err := <-result; err != nil {
-		t.Fatal(err)
-	}
-	if len(reads) != 2 || !proto.Equal(reads[0], reads[1]) || reads[0].RequestId == "" {
+	if len(reads) != 2 || !proto.Equal(reads[0], reads[1]) || reads[0].GetRequestId() == "" || reads[0].GetAfterSeq() != 5 {
 		t.Fatalf("read intent or cursor changed across reconnect: %+v", reads)
 	}
 	if len(resumes) != 3 {
@@ -1128,7 +1107,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 			t.Fatalf("resume changed native session or identity: %+v", resume)
 		}
 	}
-	process, err = store.Process(t.Context(), owner, "running-process")
+	process, err := store.Process(t.Context(), owner, "running-process")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1140,6 +1119,10 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	}
 	if err := e.close(); err != nil {
 		t.Fatal(err)
+	}
+	read := storetest.OneExecutorIntent(t, store, owner.ConversationID, func(r *executorintent.Request) bool { return r.GetReadProcess() != nil })
+	if read.Result.GetOutcome() != executorintent.Outcome_OUTCOME_COMPLETED {
+		t.Fatalf("durable read did not complete: %v", read)
 	}
 	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 }
