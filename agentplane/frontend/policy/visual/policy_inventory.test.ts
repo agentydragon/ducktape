@@ -44,9 +44,9 @@ visual("test_identity_dense_grants", "both", async (page, capture) => {
   const raw = details.getByRole("switch", { name: "Raw", exact: true });
   await raw.press("Space");
   await expect(raw).toBeChecked();
-  const jsonBlock = details.locator(".ui-code-block-placeholder, .ui-code-block");
-  await jsonBlock.scrollIntoViewIfNeeded();
-  await expect(details.locator(".ui-code-block .cm-content")).toContainText("argumentSchema");
+  const rawPolicySet = details.getByRole("region", { name: "Raw policy set" });
+  await rawPolicySet.scrollIntoViewIfNeeded();
+  await expect(rawPolicySet.locator(".ui-code-block .cm-content")).toContainText("argumentSchema");
   await capture({ target: page.locator("#app"), checkpoint: "policy-set-json" });
   await details.getByRole("button", { name: "Close policy set details" }).click();
   const baseline = await openPolicySet(sets, "coder-baseline");
