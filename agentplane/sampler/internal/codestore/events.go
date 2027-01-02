@@ -63,17 +63,15 @@ func (s *Store) Append(ctx context.Context, cell *Cell, events []*codemodepb.Cel
 			unreadAtRefusal = unread
 			return ErrOutputBackpressure
 		}
-		for _, row := range rows {
-			last++
-			row.Seq = last
-			if err := q.InsertCodeModeEvent(ctx, row); err != nil {
-				return err
-			}
-			seq = append(seq, last)
+		for i := range rows {
+			seq = append(seq, last+int64(i)+1)
+		}
+		if err := insertEvents(ctx, q, rows, seq); err != nil {
+			return err
 		}
 		return q.UpdateCodeModeEventCursor(ctx, sqlcdb.UpdateCodeModeEventCursorParams{
 			SessionID: cell.SessionID, CellID: cell.ID,
-			LastEventSeq: last, UnreadOutputBytes: unread + int64(outputBytes),
+			LastEventSeq: seq[len(seq)-1], UnreadOutputBytes: unread + int64(outputBytes),
 		})
 	})
 	if err != nil {
@@ -84,6 +82,24 @@ func (s *Store) Append(ctx context.Context, cell *Cell, events []*codemodepb.Cel
 		return nil, err
 	}
 	return seq, nil
+}
+
+func insertEvents(ctx context.Context, q *sqlcdb.Queries, rows []sqlcdb.InsertCodeModeEventParams, seq []int64) error {
+	// Keep the scalar parameter for single events to avoid pq.ByteaArray's hex expansion.
+	if len(rows) == 1 {
+		row := rows[0]
+		row.Seq = seq[0]
+		return q.InsertCodeModeEvent(ctx, row)
+	}
+	kinds := make([]string, len(rows))
+	payloads := make([][]byte, len(rows))
+	for i, row := range rows {
+		kinds[i] = row.Kind
+		payloads[i] = row.EventProto
+	}
+	return q.InsertCodeModeEvents(ctx, sqlcdb.InsertCodeModeEventsParams{
+		SessionID: rows[0].SessionID, CellID: rows[0].CellID, Seqs: seq, Kinds: kinds, Events: payloads,
+	})
 }
 
 // Finish commits the final event and releases the lease together.

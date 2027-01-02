@@ -53,6 +53,11 @@ SELECT value FROM code_mode_value WHERE session_id = $1 AND key = $2;
 INSERT INTO code_mode_cell_event (session_id, cell_id, seq, kind, event_proto)
 VALUES (sqlc.arg(session_id), sqlc.arg(cell_id), sqlc.arg(seq), sqlc.arg(kind), sqlc.arg(event_proto));
 
+-- name: InsertCodeModeEvents :exec
+INSERT INTO code_mode_cell_event (session_id, cell_id, seq, kind, event_proto)
+SELECT sqlc.arg(session_id)::text, sqlc.arg(cell_id)::text, unnest(sqlc.arg(seqs)::bigint[]),
+    unnest(sqlc.arg(kinds)::text[]), unnest(sqlc.arg(events)::bytea[]);
+
 -- name: UpdateCodeModeEventCursor :exec
 UPDATE code_mode_cell SET last_event_seq = sqlc.arg(last_event_seq), unread_output_bytes = sqlc.arg(unread_output_bytes)
 WHERE session_id = sqlc.arg(session_id) AND cell_id = sqlc.arg(cell_id);

@@ -166,9 +166,10 @@ func TestOutputBackpressureAndFinish(t *testing.T) {
 	if _, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{output, output, output}, maxEventBytes); !errors.Is(err, ErrOutputBackpressure) {
 		t.Fatalf("oversize batch = %v; want backpressure", err)
 	}
-	seq, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{output, output}, maxEventBytes)
-	if err != nil || len(seq) != 2 || seq[0] != 1 || seq[1] != 2 {
-		t.Fatalf("accepted batch = %v, %v; want [1 2]", seq, err)
+	yield := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_YieldSignal{YieldSignal: &codemodepb.Yield{}}}
+	seq, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{output, output, yield}, maxEventBytes)
+	if err != nil || len(seq) != 3 || seq[0] != 1 || seq[1] != 2 || seq[2] != 3 {
+		t.Fatalf("accepted batch = %v, %v; want [1 2 3]", seq, err)
 	}
 	if _, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{output}, maxEventBytes); !errors.Is(err, ErrOutputBackpressure) {
 		t.Fatalf("append at capacity = %v; want backpressure", err)
@@ -180,14 +181,29 @@ func TestOutputBackpressureAndFinish(t *testing.T) {
 	if err := store.Finish(t.Context(), cell, finish, maxEventBytes); !errors.Is(err, lease.ErrLost) {
 		t.Fatalf("second finish = %v; want lost lease", err)
 	}
-	var data []byte
-	if err := db.QueryRowContext(t.Context(), `SELECT event_proto FROM code_mode_cell_event
-		WHERE session_id = $1 AND cell_id = $2 AND seq = 3`, cell.SessionID, cell.ID).Scan(&data); err != nil {
+	rows, err := db.QueryContext(t.Context(), `SELECT kind, event_proto FROM code_mode_cell_event
+		WHERE session_id = $1 AND cell_id = $2 ORDER BY seq`, cell.SessionID, cell.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var final codemodepb.CellEvent
-	if err := proto.Unmarshal(data, &final); err != nil || !proto.Equal(final.GetFinished(), finish) {
-		t.Fatalf("committed final event = %v, %v", &final, err)
+	defer rows.Close()
+	want := []*codemodepb.CellEvent{output, output, yield, {Payload: &codemodepb.CellEvent_Finished{Finished: finish}}}
+	for i, kind := range []string{"output", "output", "yield", "finished"} {
+		if !rows.Next() {
+			t.Fatalf("committed events ended before sequence %d: %v", i+1, rows.Err())
+		}
+		var data []byte
+		var gotKind string
+		if err := rows.Scan(&gotKind, &data); err != nil {
+			t.Fatal(err)
+		}
+		event := new(codemodepb.CellEvent)
+		if err := proto.Unmarshal(data, event); err != nil || gotKind != kind || !proto.Equal(event, want[i]) {
+			t.Fatalf("committed event %d = %q, %v, %v; want %q, %v", i+1, gotKind, event, err, kind, want[i])
+		}
+	}
+	if rows.Next() || rows.Err() != nil {
+		t.Fatalf("unexpected result after final event: %v", rows.Err())
 	}
 }
 
