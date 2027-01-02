@@ -13,7 +13,7 @@ import (
 
 func TestExecDescriptionDeclaresEveryNestedToolInput(t *testing.T) {
 	definitions := testToolDefinitions()
-	description, err := ExecToolDescription(definitions, protocol.ExecEncodingFreeform, 1234)
+	description, err := ExecToolDescription(definitions, protocol.ExecEncodingFreeform, 1234, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestCodeModeModelSurfaceDescribesConfiguredOutputBudget(t *testing.T) {
 		surface, err := ModelSurface(encoding, settings.ToolBudgets{
 			ForegroundYieldMS: 625, BackgroundYieldMS: 7000,
 			ViewImageBytes: 2048, PromptImageInputBytes: 4096, CodeModeDefaultOutputTokens: 1234,
-		})
+		}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -319,6 +319,34 @@ func TestCodeModeModelSurfaceDescribesConfiguredOutputBudget(t *testing.T) {
 		}
 		if encoding == protocol.ExecEncodingJSON && !strings.Contains(surface.Description, "`max_output_tokens` (default 1234)") {
 			t.Fatal("JSON exec resume does not advertise the configured budget")
+		}
+	}
+}
+
+func TestPerCommandEnvironmentContract(t *testing.T) {
+	b := settings.ToolBudgets{CodeModeDefaultOutputTokens: 1234}
+	for _, targeted := range []bool{true, false} {
+		tools := Definitions(b, targeted)
+		for _, tool := range tools {
+			if tool.Name == "apply_patch" && !targeted {
+				if tool.Kind != "freeform" {
+					t.Fatalf("fixed patch kind: %s", tool.Kind)
+				}
+				continue
+			}
+			if tool.InputSchema == nil || slices.Contains(tool.InputSchema.Required, "environment_uid") != targeted {
+				t.Fatalf("targeted=%t: wrong contract for %s: %+v", targeted, tool.Name, tool.InputSchema)
+			}
+			if tool.Name == "apply_patch" && !slices.Contains(tool.InputSchema.Required, "patch") {
+				t.Fatal("targeted patch lost its payload")
+			}
+		}
+		surface, err := ModelSurface(protocol.ExecEncodingJSON, b, targeted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(surface.Description, "ListEnvironments") != targeted || strings.Contains(surface.Description, "environment_uid") != targeted || strings.Contains(surface.Description, "{{") {
+			t.Fatalf("targeted=%t description: %s", targeted, surface.Description)
 		}
 	}
 }

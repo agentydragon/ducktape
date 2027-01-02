@@ -85,6 +85,9 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			previous.ExpectedIncarnationUid = ""
 			admission := proto.CloneOf(request)
 			admission.ExpectedIncarnationUid = ""
+			// The tool contract is selected by the Sampler on first creation.
+			// A retry after a rollout must neither replace it nor conflict.
+			admission.PerCommandEnvironment = previous.PerCommandEnvironment
 			if !proto.Equal(previous, admission) {
 				return ErrConflict
 			}

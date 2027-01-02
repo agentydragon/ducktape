@@ -84,6 +84,14 @@ type Preparation struct {
 	PreparedCompaction   PreparedCompaction
 }
 
+func (p Preparation) modelSurface() (protocol.ToolSurface, error) {
+	var launch sessionconfig.Configuration
+	if err := proto.Unmarshal(p.SessionConfiguration, &launch); err != nil {
+		return protocol.ToolSurface{}, err
+	}
+	return toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets, launch.GetPerCommandEnvironment())
+}
+
 // AnthropicParams selects the same effort and tool surface for sampling and compaction.
 // Per-message effort starts from the launch configuration and tracks later changes in messages.
 func AnthropicParams(p Preparation, instructions *string) (anthropic.RequestParams, error) {
@@ -99,7 +107,7 @@ func AnthropicParams(p Preparation, instructions *string) (anthropic.RequestPara
 		}
 		effort = launch.GetSpec().GetReasoningEffort()
 	}
-	tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets)
+	tools, err := p.modelSurface()
 	if err != nil {
 		return anthropic.RequestParams{}, err
 	}
@@ -121,7 +129,7 @@ func (chatNative) prepare(store content.ReadWriter, snapshot Snapshot, p Prepara
 	profile, system := snapshot.PreviousProfileID, snapshot.PreviousFirstID
 	sampling := chatcompletions.SamplingFromConfig(p.Model.GetChatSampling())
 	if profile == "" {
-		tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets)
+		tools, err := p.modelSurface()
 		if err != nil {
 			return Recipe{}, err
 		}
@@ -155,7 +163,7 @@ func (chatNative) prepare(store content.ReadWriter, snapshot Snapshot, p Prepara
 }
 
 func (responsesNative) prepare(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
-	tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets)
+	tools, err := p.modelSurface()
 	if err != nil {
 		return Recipe{}, err
 	}
