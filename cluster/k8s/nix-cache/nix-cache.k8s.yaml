@@ -30,6 +30,7 @@ spec:
     initdb:
       database: attic_s3
       owner: attic
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   instances: 2
   monitoring:
     enablePodMonitor: true

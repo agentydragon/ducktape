@@ -641,7 +641,7 @@ spec:
   certificates:
     serverAltDNSNames:
       - plaid-mcp-db-rw.plaid-mcp.svc.cluster.local
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   instances: 2
   managed:
     roles:
