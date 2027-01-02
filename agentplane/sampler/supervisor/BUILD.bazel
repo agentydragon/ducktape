@@ -71,15 +71,37 @@ go_binary(
     visibility = ["//visibility:public"],
 )
 
+go_binary(
+    name = "code_mode_supervisor_wait_fixture",
+    testonly = True,
+    srcs = ["fixture_waits.go"],
+    embed = [":supervisor_lib"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//agentplane/sampler:__pkg__"],
+    deps = [
+        "//agentplane/sampler/internal/codesupervisor",
+        "//agentplane/testing/postgres",
+    ],
+)
+
 go_test(
     name = "supervisor_test",
-    srcs = ["main_test.go"],
+    srcs = [
+        "fixture_waits.go",
+        "fixture_waits_test.go",
+        "main_test.go",
+    ],
     embed = [":supervisor_lib"],
     target_compatible_with = [
         "@platforms//cpu:x86_64",
         "@platforms//os:linux",
     ],
     deps = [
+        "//agentplane/sampler/internal/codesupervisor",
+        "//agentplane/testing/postgres",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials/insecure",
         "@org_golang_google_grpc//health/grpc_health_v1",

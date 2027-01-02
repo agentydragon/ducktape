@@ -92,6 +92,9 @@ func (l *ProcessLauncher) Launch(ctx context.Context, host *Host) (Worker, error
 			outcome = rpc.outcome
 			rpc.mu.Unlock()
 		}
+		if outcome == nil {
+			outcome = rpc.callbackInterruption()
+		}
 		process.done <- outcome
 		close(process.exited)
 	}()

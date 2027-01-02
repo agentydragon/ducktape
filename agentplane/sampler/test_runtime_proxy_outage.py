@@ -41,6 +41,12 @@ from agentplane.sampler.testing import Request, create_request, host_idle
 # gazelle:include_dep @pypi//protobuf
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
+
+@pytest.fixture
+def capture_code_mode_pg_waits() -> bool:
+    return True
+
+
 policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI)
 
 MODEL = "test-model"

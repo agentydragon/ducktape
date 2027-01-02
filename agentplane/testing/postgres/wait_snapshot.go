@@ -3,6 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,16 +22,36 @@ import (
 // relation OIDs to the catalogs of that database, not the observer's database.
 func (db *Database) DumpWaitSnapshot(t testing.TB, reason string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 2*time.Second)
+	dir, err := undeclaredoutputs.Dir()
+	if err != nil {
+		t.Logf("create PostgreSQL wait artifact directory: %v", err)
+		return
+	}
+	name := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()+"-"+reason) + "-pg-waits.json"
+	path := filepath.Join(dir, name)
+	if err := WriteWaitSnapshot(context.WithoutCancel(t.Context()), db.URL, path); err != nil {
+		t.Logf("capture PostgreSQL waits after %s: %v", reason, err)
+		return
+	}
+	t.Logf("PostgreSQL waits after %s: %s", reason, path)
+}
+
+// WriteWaitSnapshot is the same capture for test processes without a testing.TB.
+// It uses a separate connection and bounds the capture to two seconds.
+func WriteWaitSnapshot(ctx context.Context, databaseURL, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	dsn := URLWithApplicationName(t, db.URL, "fixture_wait_snapshot")
+	dsn, err := url.Parse(databaseURL)
+	if err != nil {
+		return errors.New("invalid PostgreSQL wait observer URL")
+	}
 	params := dsn.Query()
+	params.Set("application_name", "fixture_wait_snapshot")
 	params.Set("connect_timeout", "2")
 	dsn.RawQuery = params.Encode()
 	conn, err := sql.Open("postgres", dsn.String())
 	if err != nil {
-		t.Logf("open PostgreSQL fixture wait observer: %v", err)
-		return
+		return fmt.Errorf("open PostgreSQL fixture wait observer: %w", err)
 	}
 	defer conn.Close()
 
@@ -51,19 +74,10 @@ func (db *Database) DumpWaitSnapshot(t testing.TB, reason string) {
 		    ), '[]'::jsonb)
 		))`).Scan(&snapshot)
 	if err != nil {
-		t.Logf("capture PostgreSQL waits after %s: %v", reason, err)
-		return
+		return fmt.Errorf("query PostgreSQL waits: %w", err)
 	}
-	dir, err := undeclaredoutputs.Dir()
-	if err != nil {
-		t.Logf("create PostgreSQL wait artifact directory: %v", err)
-		return
-	}
-	name := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()+"-"+reason) + "-pg-waits.json"
-	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, append(snapshot, '\n'), 0o640); err != nil {
-		t.Logf("write PostgreSQL wait artifact: %v", err)
-		return
+		return fmt.Errorf("write PostgreSQL wait artifact: %w", err)
 	}
-	t.Logf("PostgreSQL waits after %s: %s", reason, path)
+	return nil
 }

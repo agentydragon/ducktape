@@ -90,7 +90,8 @@ type workerRPC struct {
 	server    *grpc.Server
 	listener  *workerListener
 	ctx       context.Context
-	cancel    context.CancelFunc
+	cancel    context.CancelCauseFunc
+	failOnce  sync.Once
 	stop      chan struct{}
 	ready     chan struct{}
 	completed chan struct{}
@@ -110,7 +111,7 @@ type workerRPC struct {
 func serveWorker(host *Host, conn net.Conn) *workerRPC {
 	// Commands must remain open when the supervisor cancels Host callbacks,
 	// so the worker can still receive the stop request.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	r := &workerRPC{
 		host: host, ctx: ctx, cancel: cancel, listener: newWorkerListener(conn),
 		ready: make(chan struct{}), stop: make(chan struct{}), completed: make(chan struct{}),
@@ -124,7 +125,7 @@ func serveWorker(host *Host, conn net.Conn) *workerRPC {
 	r.server = grpc.NewServer(options...)
 	codemodepb.RegisterWorkerServiceServer(r.server, r)
 	go func() {
-		defer r.cancel()
+		defer r.cancel(nil)
 		_ = r.server.Serve(r.listener)
 	}()
 	go r.flushLoop()
@@ -132,7 +133,7 @@ func serveWorker(host *Host, conn net.Conn) *workerRPC {
 }
 
 func (r *workerRPC) close() {
-	r.cancel()
+	r.cancel(nil)
 	_ = r.listener.Close()
 	r.server.Stop()
 }
@@ -147,7 +148,7 @@ func (r *workerRPC) Commands(_ *codemodepb.CommandsRequest, stream grpc.ServerSt
 	}
 	r.started = true
 	r.mu.Unlock()
-	defer r.cancel()
+	defer r.cancel(nil)
 	if err := stream.Send(workerStart(r.host.cell)); err != nil {
 		return err
 	}
@@ -158,7 +159,7 @@ func (r *workerRPC) Commands(_ *codemodepb.CommandsRequest, stream grpc.ServerSt
 	case <-r.completed:
 		return nil
 	case <-r.ctx.Done():
-		return status.Error(codes.Unavailable, "worker callbacks stopped")
+		return r.callbackStatus("worker callbacks stopped")
 	case <-stream.Context().Done():
 		return stream.Context().Err()
 	}
@@ -197,7 +198,7 @@ func (r *workerRPC) Load(_ context.Context, request *codemodepb.LoadRequest) (*c
 	defer end()
 	value, err := r.host.Load(request.GetKey())
 	if err != nil {
-		return nil, r.callbackError()
+		return nil, r.callbackError("load", err)
 	}
 	return &codemodepb.LoadResponse{ValueJson: value}, nil
 }
@@ -216,7 +217,7 @@ func (r *workerRPC) Store(_ context.Context, request *codemodepb.StoreRequest) (
 		if errors.Is(err, codestore.ErrStoreLimit) {
 			return nil, status.Error(codes.ResourceExhausted, "saved value exceeds the configured storage limit")
 		}
-		return nil, r.callbackError()
+		return nil, r.callbackError("store", err)
 	}
 	return &codemodepb.StoreResponse{}, nil
 }
@@ -246,7 +247,7 @@ func (r *workerRPC) Output(ctx context.Context, request *codemodepb.OutputReques
 			select {
 			case <-credit.done:
 				if credit.err != nil {
-					return nil, r.callbackError()
+					return nil, r.callbackError("flush_output", credit.err)
 				}
 				return &codemodepb.OutputResponse{}, nil
 			case <-ctx.Done():
@@ -254,11 +255,11 @@ func (r *workerRPC) Output(ctx context.Context, request *codemodepb.OutputReques
 			case <-r.host.Done():
 				return nil, status.Error(codes.Canceled, "worker is stopping")
 			case <-r.ctx.Done():
-				return nil, status.Error(codes.Unavailable, "worker callbacks stopped")
+				return nil, r.callbackStatus("worker callbacks stopped")
 			}
 		}
 		if !errors.Is(err, codestore.ErrOutputBackpressure) {
-			return nil, r.callbackError()
+			return nil, r.callbackError("queue_output", err)
 		}
 		if err := r.waitRetry(ctx, retry); err != nil {
 			return nil, err
@@ -312,10 +313,10 @@ func (r *workerRPC) CallTool(ctx context.Context, request *codemodepb.CallToolRe
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()
 		}
-		return nil, r.callbackError()
+		return nil, r.callbackError("wait_call_result", err)
 	}
 	if result.GetResult() == nil {
-		return nil, r.callbackError()
+		return nil, r.callbackError("wait_call_result", errMissingCallResult)
 	}
 	if uint64(proto.Size(result)) > r.host.cell.Start.GetLimits().GetCallResultBytes() {
 		return nil, status.Error(codes.ResourceExhausted, "tool result exceeds the cell's call result limit")
@@ -375,7 +376,7 @@ func (r *workerRPC) Complete(ctx context.Context, request *codemodepb.CompleteRe
 		case <-r.host.Done():
 			return nil, status.Error(codes.Canceled, "worker is stopping")
 		case <-r.ctx.Done():
-			return nil, status.Error(codes.Unavailable, "worker callbacks stopped")
+			return nil, r.callbackStatus("worker callbacks stopped")
 		}
 	}
 
@@ -388,7 +389,7 @@ func (r *workerRPC) Complete(ctx context.Context, request *codemodepb.CompleteRe
 		if errors.Is(err, codestore.ErrOutputBackpressure) {
 			return nil, status.Error(codes.ResourceExhausted, "worker output is still blocked")
 		}
-		return nil, r.callbackError()
+		return nil, r.callbackError("flush_output", err)
 	}
 	if request.GetSucceeded() != nil {
 		r.outcome = &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}
@@ -407,6 +408,10 @@ func (r *workerRPC) control(ctx context.Context, event *codemodepb.CellEvent) (i
 	for {
 		r.mu.Lock()
 		seq, err := r.batch.BeforeControl(event)
+		var callbackErr error
+		if err != nil && !errors.Is(err, codestore.ErrOutputBackpressure) {
+			callbackErr = r.callbackError("publish_control_event", err)
+		}
 		r.settleCreditLocked(err)
 		retry := r.retry
 		r.mu.Unlock()
@@ -418,7 +423,7 @@ func (r *workerRPC) control(ctx context.Context, event *codemodepb.CellEvent) (i
 				return 0, err
 			}
 		default:
-			return 0, r.callbackError()
+			return 0, callbackErr
 		}
 	}
 }
@@ -432,7 +437,7 @@ func (r *workerRPC) waitRetry(ctx context.Context, retry <-chan struct{}) error 
 	case <-r.host.Done():
 		return status.Error(codes.Canceled, "worker is stopping")
 	case <-r.ctx.Done():
-		return status.Error(codes.Unavailable, "worker callbacks stopped")
+		return r.callbackStatus("worker callbacks stopped")
 	}
 }
 
@@ -448,7 +453,7 @@ func (r *workerRPC) flushLoop() {
 			r.retry = make(chan struct{})
 			r.mu.Unlock()
 			if err != nil && !errors.Is(err, codestore.ErrOutputBackpressure) {
-				r.cancel()
+				r.cancel(nil)
 				return
 			}
 		case <-r.ctx.Done():
@@ -461,6 +466,9 @@ func (r *workerRPC) flushLoop() {
 
 func (r *workerRPC) flushLocked() error {
 	err := r.batch.Flush()
+	if err != nil && !errors.Is(err, codestore.ErrOutputBackpressure) {
+		r.callbackError("flush_output", err)
+	}
 	r.settleCreditLocked(err)
 	return err
 }
@@ -472,13 +480,4 @@ func (r *workerRPC) settleCreditLocked(err error) {
 	r.credit.err = err
 	close(r.credit.done)
 	r.credit = &outputCredit{done: make(chan struct{})}
-}
-
-func (r *workerRPC) callbackError() error {
-	if r.host.ctx.Err() != nil {
-		return status.Error(codes.Canceled, "worker is stopping")
-	}
-	// Do not let the worker retry an operation that may have committed.
-	r.cancel()
-	return status.Error(codes.Unavailable, "worker callback failed")
 }
