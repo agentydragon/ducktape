@@ -264,6 +264,7 @@ flowchart LR
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
     NOTIFICATION_WAKE_FILTER_DESIGN[Unscheduled inputs: reliable wake, watch lifetime, notice filtering]
     NOTIFICATION_WAKE_FILTER_DESIGN -. agent-run filters .-> COMMAND_WATCH_SUBSCRIPTION_DESIGN
+    SESSION_SUBSCRIPTION_FIELD_FILTER[Unscheduled: filter Session subscriptions by status fields]
     SESSION_GOAL_LOOP[Unscheduled nice-to-have: keep a Session working toward a goal]
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
     WAKE_ON_DELIVERY_DESIGN -. wake rule .-> ACTION_WAKE_AS_IDENTITY
@@ -386,6 +387,16 @@ machinery, agent-written filters, a Code Mode handler run per notification, a ca
 long Persistent-style turn with a "get PRs green" instruction and no notification mechanism, for the operator to trial.
 Notice timing stays with `SAMPLER_NOTICE_DELIVERY_DESIGN`, and running an agent's command with
 `COMMAND_WATCH_SUBSCRIPTION_DESIGN`. Add no implementation nodes until a trial shows how it would work.
+
+### `SESSION_SUBSCRIPTION_FIELD_FILTER` — filter Session subscriptions by status fields
+
+**Unscheduled; operator, 2027-01-02 06:47 UTC,** on the named Session events (`SessionSource.events` in
+[`notifications.proto`](../subscriptions/api/notifications.proto), [#30206](https://github.com/agentydragon/ducktape/pull/30206)):
+"leave a to-do that this is a bit unprincipled. I think I might rather just replace this with a proto field filter on
+what parts of the status you care about." The subscriber would name the `SessionStatus` fields it follows. A design
+also decides how the current events' guarantees carry over: a turn end survives an observation gap, and a watch on an
+already closed or failed Session wakes at once. The enforcement and backfill layers (#30207, #30209, #30210) assume
+`events` stays.
 
 ### `SESSION_GOAL_LOOP` — keep a Session working toward a goal
 
