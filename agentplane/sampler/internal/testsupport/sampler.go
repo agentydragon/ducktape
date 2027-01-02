@@ -38,8 +38,9 @@ func FillSessionConfigurationDefaults(request *sessionconfig.Configuration) {
 		}
 	}
 	if request.GetSpec() != nil && request.GetSpec().GetPlacement() == nil {
+		uid := request.GetExecutor().GetTarget().GetUid()
 		request.Spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-			ExecutorEnvironmentUid: request.GetExecutor().GetTarget().GetUid(),
+			ExecutorEnvironmentUid: &uid,
 		}}}
 	}
 }

@@ -78,7 +78,7 @@ func run() error {
 	announcement := &ingresspb.SamplerAnnouncement{
 		Session: &sessionpb.Attached{SessionId: id.String(), Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-				ExecutorEnvironmentUid: id.String(),
+				ExecutorEnvironmentUid: proto.String(id.String()),
 			}}}, Model: "maintenance-no-provider", Cwd: "/",
 		}},
 		Executor: &identitypb.EnvironmentDestination{

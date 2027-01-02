@@ -108,7 +108,7 @@ The command prints the Session resource and materialization status reported by D
 			if hosted := placement.GetEnvironmentHosted(); hosted != nil {
 				hosted.EnvironmentUid = uid
 			} else {
-				placement.GetCentralSamplerV1().ExecutorEnvironmentUid = uid
+				placement.GetCentralSamplerV1().ExecutorEnvironmentUid = &uid
 			}
 			response, err := client.CreateSession(ctx, request)
 			if err != nil {

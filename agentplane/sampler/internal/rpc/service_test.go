@@ -164,13 +164,13 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 			r.Spec.Placement.Kind = &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "environment-uid"}}
 		}, want: codes.InvalidArgument},
 		{name: "missing UID", mutate: func(r *harnesshostpb.CreateSessionRequest) {
-			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = ""
+			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = nil
 		}, want: codes.InvalidArgument},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host := HarnessHost{Sampler: Sampler{Settings: fixtureSettings()}}
 			request := &harnesshostpb.CreateSessionRequest{
-				SessionId: "test-session", Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "environment-uid"}}}},
+				SessionId: "test-session", Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: proto.String("environment-uid")}}}},
 			}
 			if tc.mutate != nil {
 				tc.mutate(request)
@@ -209,7 +209,7 @@ func TestCreateSessionReportsUnsupportedModelAndEffort(t *testing.T) {
 				SessionId: "b59b1e1b-f98e-4eef-88c4-c98bb458163a",
 				Spec: &sessionpb.SessionSpec{
 					Cwd: "/fixture", Model: tc.model, ReasoningEffort: tc.effort,
-					Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "environment-uid"}}},
+					Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: proto.String("environment-uid")}}},
 				},
 			}
 			_, err := host.CreateSession(serviceContext(t, peertls.SessionsURI), request)
