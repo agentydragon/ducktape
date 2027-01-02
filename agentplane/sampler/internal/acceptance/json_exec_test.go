@@ -40,7 +40,7 @@ func TestJSONExecRunsShellResumesAndRecovers(t *testing.T) {
 			}
 			// The cell yields while its command waits for release.
 			exchange.respond(functionCall(t, "json-exec", "exec", map[string]any{"yield_time_ms": 100, "max_output_tokens": 1000, "code": `text("before shell");
-notify("shell notification");
+await notify("shell notification");
 const result = await tools.exec_command({cmd: "while [ ! -f release ]; do sleep 0.01; done; printf json-shell-output", yield_time_ms: 30000});
 text("quoted argument: \"value\"");
 text(result.output);`}))
@@ -51,13 +51,6 @@ text(result.output);`}))
 			if cellID == nil {
 				t.Fatalf("exec output %q names no running cell", running)
 			}
-			// notify() reaches the model once, as an asynchronous developer message.
-			notifications := exchange.positions(func(item inputItem) bool {
-				return item.Type == responses.ItemMessage && item.Role == string(responses.RoleDeveloper) && strings.Contains(string(item.Content), "shell notification")
-			})
-			if len(notifications) != 1 {
-				t.Fatalf("shell notification messages at %v, want one", notifications)
-			}
 			release(t, cwd)
 			exchange.respond(functionCall(t, "json-resume", "exec", map[string]any{"cell_id": cellID[1], "yield_time_ms": 30000, "max_output_tokens": 1000}))
 
@@ -67,6 +60,14 @@ text(result.output);`}))
 				if !strings.Contains(resumed, want) {
 					t.Fatalf("resumed output %q lacks %q", resumed, want)
 				}
+			}
+			// The initial yield can race with notification settlement. Completing
+			// the cell proves that notify was acknowledged before this sample.
+			notifications := exchange.positions(func(item inputItem) bool {
+				return item.Type == responses.ItemMessage && item.Role == string(responses.RoleDeveloper) && strings.Contains(string(item.Content), "shell notification")
+			})
+			if len(notifications) != 1 {
+				t.Fatalf("shell notification messages at %v, want one", notifications)
 			}
 			exchange.respond(functionCall(t, "json-error", "exec", map[string]any{"code": `throw new Error("recoverable script error");`}))
 
