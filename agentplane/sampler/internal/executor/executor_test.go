@@ -1414,6 +1414,9 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 	if config.scope == nil {
 		config.scope = &executorpb.ExecutionScope{IdentityUid: new("test-identity")}
 	}
+	if config.effectJournalTimeout == 0 {
+		config.effectJournalTimeout = storetest.Settings().EffectJournalTimeout()
+	}
 	if config.initializeTimeout == 0 {
 		config.initializeTimeout = time.Minute
 	}
@@ -1454,6 +1457,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 		SamplerSessionID: config.samplerSessionID, EnvironmentUID: config.environmentUID, Scope: config.scope, Lifetime: t.Context(), InitialSessionID: initialSessionID,
 		RPCTimeout: config.rpcTimeout, InitializeTimeout: config.initializeTimeout, ReconnectTimeout: config.reconnectTimeout,
 		EffectJournalTimeout: config.effectJournalTimeout,
+		CleanupTimeout:       storetest.Settings().ExecutorCleanupTimeout(),
 	})
 	t.Cleanup(func() { _ = executor.close() })
 	return executor

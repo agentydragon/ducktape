@@ -591,6 +591,9 @@ func newTestTransport(client *executorfake.Client, journal *memoryJournal, initi
 	}
 	bindings := newMemoryBindings(initialSessionID)
 	journal.bindings = bindings
+	if options.effectJournalTimeout == 0 {
+		options.effectJournalTimeout = 5 * time.Second
+	}
 	if options.initializeTimeout == 0 {
 		options.initializeTimeout = time.Minute
 	}
@@ -605,6 +608,7 @@ func newTestTransport(client *executorfake.Client, journal *memoryJournal, initi
 		Scope: &executorpb.ExecutionScope{}, Lifetime: context.Background(),
 		InitialSessionID: initialSessionID, RPCTimeout: options.rpcTimeout,
 		EffectJournalTimeout: options.effectJournalTimeout,
+		CleanupTimeout:       5 * time.Second,
 		InitializeTimeout:    options.initializeTimeout, ReconnectTimeout: options.reconnectTimeout,
 	}), journal
 }

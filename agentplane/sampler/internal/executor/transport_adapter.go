@@ -1,9 +1,7 @@
 package executor
 
 import (
-	"context"
 	"errors"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
@@ -36,17 +34,4 @@ func (e *Executor) ProcessChanges() <-chan struct{} {
 
 func (e *Executor) signalProcessChange() {
 	e.processChanges.SignalProcessChange()
-}
-
-func (e *Executor) retainedExecutorSession(ctx context.Context) string {
-	if ctx.Err() != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-	}
-	sessionID, found, err := e.store.ExecutorSession(ctx, e.owner)
-	if err != nil || !found {
-		return ""
-	}
-	return sessionID
 }
