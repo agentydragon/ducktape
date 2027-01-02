@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  annotations:
+    description: One-way UDP loss between OVH nodes over the public and Nebula paths.
+  labels:
+    app.kubernetes.io/name: ovh-path-probes
+  name: ovh-path-probes
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ovh-path-probes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ovh-path-probes
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - --config_file=/etc/cloudprober/$(NODE_NAME).yaml
+            - --logtostderr
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          image: docker.io/cloudprober/cloudprober:v0.14.7@sha256:1831f31dd5570d502dae7ce3ed1f4f270a8a1eafcf6afc7c81043accfcd4fe9e
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+          name: cloudprober
+          ports:
+            - containerPort: 9313
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 20m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /etc/cloudprober
+              name: config
+              readOnly: true
+      hostNetwork: true
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      securityContext:
+        runAsGroup: 65534
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 10
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: ovh-path-probes-config
+          name: config
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: ovh-path-probes
+  namespace: monitoring
+spec:
+  podMetricsEndpoints:
+    - interval: 30s
+      metricRelabelings:
+        - action: keep
+          regex: ovh_path_probe_(total|success|lost|delayed);receive_.+
+          sourceLabels:
+            - __name__
+            - probe
+        - sourceLabels:
+            - dst
+          targetLabel: source_node
+        - action: labeldrop
+          regex: dst|probe|ptype
+      path: /metrics
+      port: http
+      relabelings:
+        - sourceLabels:
+            - __meta_kubernetes_pod_node_name
+          targetLabel: destination_node
+      scrapeTimeout: 10s
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ovh-path-probes

@@ -1,0 +1,138 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
+    name: ducktape-flux
+  name: ducktape-flux
+spec: {}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    description: Isolated target for the private Finance spend-policy Secret; namespace and access are Ducktape-owned.
+  labels:
+    goldilocks.fairwinds.com/enabled: "false"
+    name: finance-spend-config
+  name: finance-spend-config
+spec: {}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  annotations:
+    description: Allows Finance Flux to create Secrets of any name only in the isolated finance-spend-config namespace and get, patch, or update only the named spend-policy Secret; no deletes or other resource kinds.
+  name: plaid-spend-config-applier
+  namespace: finance-spend-config
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+  - apiGroups:
+      - ""
+    resourceNames:
+      - plaid-spend-policy
+    resources:
+      - secrets
+    verbs:
+      - get
+      - patch
+      - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: plaid-spend-config-applier
+  namespace: finance-spend-config
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: plaid-spend-config-applier
+subjects:
+  - kind: ServiceAccount
+    name: plaid-spend-config-applier
+    namespace: ducktape-flux
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: finance-agent
+  namespace: ducktape-flux
+spec:
+  interval: 5m
+  ref:
+    branch: main
+  secretRef:
+    name: finance-agent-flux
+  sparseCheckout:
+    - config/plaid-spend/
+  url: https://gitlab.allegedly.works/agentydragon/finance-agent.git
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plaid-spend-config-applier
+  namespace: ducktape-flux
+automountServiceAccountToken: false
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: ducktape
+  namespace: ducktape-flux
+spec:
+  interval: 30m
+  ref:
+    branch: rendered
+  url: https://github.com/agentydragon/ducktape.git
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  annotations:
+    description: Read-only public Ducktape Flux diagnostics.
+  name: ducktape-flux-reader
+  namespace: ducktape-flux
+rules:
+  - apiGroups:
+      - kustomize.toolkit.fluxcd.io
+    resources:
+      - kustomizations
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - source.toolkit.fluxcd.io
+    resources:
+      - gitrepositories
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  annotations:
+    description: Binds the Haku OIDC group to public Ducktape Flux diagnostics.
+  name: haku-ducktape-flux-reader
+  namespace: ducktape-flux
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ducktape-flux-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: oidc-ksbx-groups:haku
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: haku:access-profile:haku
+  - kind: ServiceAccount
+    name: haku
+    namespace: haku-sandbox
