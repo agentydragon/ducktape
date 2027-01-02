@@ -18267,6 +18267,40 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
+  annotations:
+    description: Lets claude-ai create and delete its own disposable Volumes in ssd-local-delete.
+  name: claude-ai-disposable-volumes
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - volume:
+          operations:
+            - OPERATION_CREATE
+            - OPERATION_DELETE
+          poolUids:
+            - c54f14aa-14b9-450b-b01f-2ec32f4bc6c8
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: claude-ai-disposable-volumes
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    policySetRefs:
+      - name: claude-ai-disposable-volumes
+    subject:
+      identity:
+        uid: 799af340-62cf-4068-bb8f-ea9e251c7772
+  referencePolicies:
+    policySets:
+      claude-ai-disposable-volumes:
+        resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
   name: ankiweb-sync
   namespace: agentplane-staging
 spec:
