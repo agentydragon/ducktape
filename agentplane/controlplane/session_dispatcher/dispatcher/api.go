@@ -269,6 +269,7 @@ func (s *Service) controlCaller(ctx context.Context) (store.Caller, error) {
 
 // Caller-only message Actions and subscription mutations do not inherit service authority.
 var adminActionMethods = sets.New(
+	dispatcherpb.SessionDispatcherService_UpdateSessionOptions_FullMethodName,
 	dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName,
 	dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName,
 	dispatcherpb.SessionDispatcherService_SubmitInput_FullMethodName,
