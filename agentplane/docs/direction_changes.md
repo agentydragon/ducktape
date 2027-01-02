@@ -204,14 +204,15 @@ For current behavior, follow the linked design docs. Dates are UTC.
   [once-per-Environment bootstrap hook](adr_environment_bootstrap.md), removed in December ([#28254](https://github.com/agentydragon/ducktape/pull/28254)).
 - **Why:** On January 2 at 16:25 UTC, Rai said that central Sessions should not attach an
   Environment: “I'd just let it ride on attachment of environment to identities probably”
-  ([decision record](https://github.com/agentydragon/ducktape/pull/30540)). At 20:19 UTC he
-  asked for this tombstone, describing the setup-script decision as “dropped it to be uniform
-  with central sampling”.
+  ([#30540](https://github.com/agentydragon/ducktape/pull/30540)). At 20:19 UTC he extended
+  the removal to hosted harnesses too, “to be uniform with central sampling”
+  ([decision and plan](https://github.com/agentydragon/ducktape/pull/30580)).
 - **Changed to:** [#30553](https://github.com/agentydragon/ducktape/pull/30553) stopped the App
-  from sending an Environment, working directory, or setup script for Sampler Sessions. The old
-  creation contract was still present for compatibility at that cutover; this entry does not
-  mark the remaining contract removal as landed. When setup is needed, give the agent explicit
-  preparation steps to run in a bound Environment or prepare the workspace before launching.
+  from sending an Environment, working directory, or setup script for Sampler Sessions. For
+  hosted harnesses, [#30581](https://github.com/agentydragon/ducktape/pull/30581) proposes
+  replacing preset scripts with short workspace and checkout instructions. The launch contract,
+  script machinery, and stored setup state are separate removal steps; this log does not mark
+  them as landed.
 - **Keep:** Workspace preparation and Session startup have different lifecycles. Retiring a
   startup hook doesn't make preparation unnecessary, and an interrupted side effect must not be
   silently retried.
