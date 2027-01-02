@@ -45,6 +45,7 @@ type fixture struct {
 	OldBase   string `json:"old_base"`
 	NewBase   string `json:"new_base"`
 	HeadSHA   string `json:"head_sha"`
+	Title     string `json:"title,omitempty"`
 	created   bool
 	baseline  bool
 	first     map[string]float64
@@ -65,6 +66,7 @@ type reading struct {
 	Requests    int      `json:"requests"`
 	Cost        *int     `json:"graphql_cost,omitempty"`
 	Remaining   *int     `json:"graphql_remaining,omitempty"`
+	UpdatedAt   string   `json:"updated_at,omitempty"`
 }
 
 type runner struct {
@@ -119,22 +121,28 @@ func (r *runner) prepare(ctx context.Context, f *fixture) error {
 	f.Base, f.Head = prefix+"-base", prefix+"-head"
 	original := [2]string{"shared.txt", prefix + " original\n"}
 	oldBaseFile := [2]string{"base.txt", prefix + " baseline\n"}
+	conflicting := original
+	conflicting[1] = prefix + " conflicting edit\n"
+	oldShared, newShared := original, original
+	switch f.Case {
+	case "conflict":
+		newShared = conflicting
+	case "conflict-cleared":
+		oldShared = conflicting
+	}
 	headEdit := [2]string{"shared.txt", prefix + " head edit\n"}
 	baseEdit := [2]string{"base.txt", prefix + " advanced base\n"}
 	common, err := r.commit(ctx, prefix, "", original)
 	if err != nil {
 		return err
 	}
-	if f.OldBase, err = r.commit(ctx, "Old base", common, original, oldBaseFile); err != nil {
+	if f.OldBase, err = r.commit(ctx, "Old base", common, oldShared, oldBaseFile); err != nil {
 		return err
 	}
 	if f.HeadSHA, err = r.commit(ctx, "Fixed head", common, headEdit); err != nil {
 		return err
 	}
-	if f.Case == "conflict" {
-		original[1] = prefix + " conflicting edit\n"
-	}
-	f.NewBase, err = r.commit(ctx, "Base-only advance", f.OldBase, original, baseEdit)
+	f.NewBase, err = r.commit(ctx, "Base-only advance", f.OldBase, newShared, baseEdit)
 	return err
 }
 
@@ -166,15 +174,30 @@ func (r *runner) open(ctx context.Context, f *fixture) error {
 	if err != nil {
 		return fmt.Errorf("create fork PR for %s: %w", f.Head, err)
 	}
-	f.PR = pr.GetNumber()
+	f.PR, f.Title = pr.GetNumber(), pr.GetTitle()
 	return r.emit(map[string]any{"event": "fixture", "fixture": f})
 }
 
-func (r *runner) readREST(ctx context.Context, f *fixture) (reading, error) {
+func (r *runner) readREST(ctx context.Context, f *fixture, edit bool) (reading, error) {
 	s := reading{Requests: 1}
-	p, _, err := r.rest.PullRequests.Get(ctx, r.owner, r.repo, f.PR)
+	var p *github.PullRequest
+	var err error
+	if edit {
+		if f.Title == "" {
+			return s, fmt.Errorf("PR #%d has no recorded title", f.PR)
+		}
+		p, _, err = r.rest.PullRequests.Edit(ctx, r.owner, r.repo, f.PR, &github.PullRequest{Title: github.Ptr(f.Title)})
+	} else {
+		p, _, err = r.rest.PullRequests.Get(ctx, r.owner, r.repo, f.PR)
+	}
 	if err != nil {
 		return s, err
+	}
+	if p.GetTitle() != f.Title {
+		return s, fmt.Errorf("PR #%d title changed outside the experiment", f.PR)
+	}
+	if p.UpdatedAt != nil {
+		s.UpdatedAt = p.UpdatedAt.Time.Format(time.RFC3339Nano)
 	}
 	s.Base, s.Head, s.TestMerge = p.GetBase().GetSHA(), p.GetHead().GetSHA(), p.GetMergeCommitSHA()
 	s.State = p.GetMergeableState()
@@ -186,7 +209,7 @@ func (r *runner) readREST(ctx context.Context, f *fixture) (reading, error) {
 	default:
 		s.Result = "CONFLICTING"
 	}
-	if s.Result == "MERGEABLE" && s.TestMerge != "" {
+	if s.Result == "MERGEABLE" && s.TestMerge != "" && (!edit || s.Base == f.NewBase) {
 		s.Requests++
 		commit, _, err := r.rest.Git.GetCommit(ctx, r.owner, r.repo, s.TestMerge)
 		var ghErr *github.ErrorResponse
@@ -275,13 +298,18 @@ func (r *runner) readGraphQL(ctx context.Context, f *fixture) (reading, error) {
 	return s, nil
 }
 
+func (s reading) provesPositive(base, head string) bool {
+	return s.Result == "MERGEABLE" && s.Head == head && s.TestMerge != "" &&
+		s.ParentCount == 2 && len(s.Parents) == 2 &&
+		((s.Parents[0] == base && s.Parents[1] == head) ||
+			(s.Parents[1] == base && s.Parents[0] == head))
+}
+
 func (s reading) classification(base, head string) string {
 	if s.Base != base || s.Head != head {
 		return "refs_not_current"
 	}
-	if s.Result == "MERGEABLE" && s.ParentCount == 2 && len(s.Parents) == 2 &&
-		((s.Parents[0] == base && s.Parents[1] == head) ||
-			(s.Parents[1] == base && s.Parents[0] == head)) {
+	if s.provesPositive(base, head) {
 		return "verified_positive"
 	}
 	if s.Result == "CONFLICTING" {
@@ -290,7 +318,7 @@ func (s reading) classification(base, head string) string {
 	return "unverified"
 }
 
-func (r *runner) observe(ctx context.Context, f *fixture, arm string, baseline bool) error {
+func (r *runner) observe(ctx context.Context, f *fixture, method string, baseline bool) error {
 	base := f.NewBase
 	phase := "poll"
 	if baseline {
@@ -299,28 +327,39 @@ func (r *runner) observe(ctx context.Context, f *fixture, arm string, baseline b
 	started := time.Now()
 	var s reading
 	var err error
-	if arm == "rest" {
-		s, err = r.readREST(ctx, f)
-	} else {
+	api := "rest"
+	switch method {
+	case "graphql":
+		api = "graphql"
 		s, err = r.readGraphQL(ctx, f)
+	case "patch":
+		s, err = r.readREST(ctx, f, true)
+	default:
+		s, err = r.readREST(ctx, f, false)
 	}
 	finished := time.Now()
 	class := s.classification(base, f.HeadSHA)
+	parentProof := s.provesPositive(base, f.HeadSHA)
 	entry := map[string]any{
-		"event": "read", "phase": phase, "pr": f.PR, "api": arm, "started_utc": started.UTC(),
+		"event": "read", "phase": phase, "pr": f.PR, "api": api, "operation": method, "started_utc": started.UTC(),
 		"finished_utc": finished.UTC(), "expected_base": base, "expected_head": f.HeadSHA,
-		"class": class, "reading": s,
+		"class": class, "parent_proof": parentProof, "reading": s,
 	}
 	if !baseline {
 		elapsed := finished.Sub(r.advanced).Seconds()
 		entry["elapsed_seconds"] = elapsed
 		entry["start_elapsed_seconds"] = started.Sub(r.advanced).Seconds()
-		if _, ok := f.first[arm+"_"+class]; !ok {
-			f.first[arm+"_"+class] = elapsed
+		if _, ok := f.first[method+"_"+class]; !ok {
+			f.first[method+"_"+class] = elapsed
+		}
+		if key := method + "_parent_proof"; parentProof {
+			if _, seen := f.first[key]; !seen {
+				f.first[key] = elapsed
+			}
 		}
 	}
-	f.counts[phase+"_"+arm] += s.Requests
-	entry["cumulative_requests"] = f.counts[phase+"_"+arm]
+	f.counts[phase+"_"+method] += s.Requests
+	entry["cumulative_requests"] = f.counts[phase+"_"+method]
 	if s.Cost != nil {
 		f.cost += *s.Cost
 		f.remaining = s.Remaining
@@ -329,8 +368,11 @@ func (r *runner) observe(ctx context.Context, f *fixture, arm string, baseline b
 		entry["error"] = redactToken(err.Error())
 	}
 	logErr := r.emit(entry)
-	if baseline && class == "verified_positive" {
-		f.baseline = true
+	if baseline {
+		f.baseline = class == "verified_positive"
+		if f.Case == "conflict-cleared" {
+			f.baseline = class == "reported_negative"
+		}
 	}
 	return errors.Join(err, logErr)
 }
@@ -346,7 +388,36 @@ func waitUntil(ctx context.Context, deadline time.Time) error {
 	}
 }
 
-func (r *runner) run(ctx context.Context, interval, window time.Duration) error {
+func (f *fixture) pollMethod() string {
+	if f.Arm == "graphql" {
+		return "graphql"
+	}
+	return "rest"
+}
+
+func (r *runner) recordTimeline(ctx context.Context, f *fixture) error {
+	opts := github.ListOptions{PerPage: 100}
+	for {
+		items, response, err := r.rest.Issues.ListIssueTimeline(ctx, r.owner, r.repo, f.PR, &opts)
+		if err != nil {
+			return fmt.Errorf("timeline for PR #%d: %w", f.PR, err)
+		}
+		var events []string
+		for _, item := range items {
+			events = append(events, item.GetEvent())
+		}
+		f.counts["timeline"]++
+		if err := r.emit(map[string]any{"event": "timeline", "pr": f.PR, "events": events}); err != nil {
+			return err
+		}
+		if response.NextPage == 0 {
+			return nil
+		}
+		opts.Page = response.NextPage
+	}
+}
+
+func (r *runner) run(ctx context.Context, interval, window, editInterval time.Duration) error {
 	for _, f := range r.fixtures {
 		if err := r.prepare(ctx, f); err != nil {
 			return err
@@ -373,7 +444,7 @@ func (r *runner) run(ctx context.Context, interval, window time.Duration) error 
 			if f.Arm == "control" || f.baseline {
 				continue
 			}
-			if err := r.observe(ctx, f, f.Arm, true); err != nil {
+			if err := r.observe(ctx, f, f.pollMethod(), true); err != nil {
 				return err
 			}
 			pending = pending || !f.baseline
@@ -382,7 +453,7 @@ func (r *runner) run(ctx context.Context, interval, window time.Duration) error 
 			break
 		}
 		if !time.Now().Before(baselineDeadline) {
-			return errors.New("initial positive test merges did not settle for all active arms")
+			return errors.New("initial mergeability did not settle for all active arms")
 		}
 		if err := waitUntil(ctx, time.Now().Add(interval)); err != nil {
 			return err
@@ -398,21 +469,34 @@ func (r *runner) run(ctx context.Context, interval, window time.Duration) error 
 		return err
 	}
 	deadline := r.advanced.Add(window)
-	for next := r.advanced; next.Before(deadline); next = next.Add(interval) {
+	nextPoll, nextEdit := r.advanced, deadline
+	if editInterval > 0 {
+		nextEdit = r.advanced
+	}
+	for minTime(nextPoll, nextEdit).Before(deadline) {
+		next := minTime(nextPoll, nextEdit)
 		if err := waitUntil(ctx, next); err != nil {
 			return err
 		}
-		for _, f := range r.fixtures {
-			if f.Arm == "control" || !time.Now().Before(deadline) {
-				continue
+		if !nextEdit.After(next) {
+			for _, f := range r.fixtures {
+				if f.Arm == "noop_edit" && time.Now().Before(deadline) {
+					if err := r.observe(ctx, f, "patch", false); err != nil {
+						return err
+					}
+				}
 			}
-			if err := r.observe(ctx, f, f.Arm, false); err != nil {
-				return err
-			}
+			nextEdit = nextTick(nextEdit, editInterval)
 		}
-		// Skip missed ticks rather than sending a burst to catch up.
-		for next.Add(interval).Before(time.Now()) {
-			next = next.Add(interval)
+		if !nextPoll.After(next) {
+			for _, f := range r.fixtures {
+				if f.Arm != "control" && time.Now().Before(deadline) {
+					if err := r.observe(ctx, f, f.pollMethod(), false); err != nil {
+						return err
+					}
+				}
+			}
+			nextPoll = nextTick(nextPoll, interval)
 		}
 	}
 	if err := waitUntil(ctx, deadline); err != nil {
@@ -424,7 +508,9 @@ func (r *runner) run(ctx context.Context, interval, window time.Duration) error 
 		}
 		// Alternate ordering; the second control read can be affected by the first.
 		apis := []string{"rest", "graphql"}
-		if (f.Trial%2 == 0) != (f.Case == "conflict") {
+		if editInterval > 0 {
+			apis = []string{"rest"}
+		} else if (f.Trial%2 == 0) != (f.Case == "conflict") {
 			apis = []string{"graphql", "rest"}
 		}
 		for _, api := range apis {
@@ -433,7 +519,28 @@ func (r *runner) run(ctx context.Context, interval, window time.Duration) error 
 			}
 		}
 	}
+	if editInterval > 0 {
+		for _, f := range r.fixtures {
+			if err := r.recordTimeline(ctx, f); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func nextTick(at time.Time, interval time.Duration) time.Time {
+	// Skip missed ticks rather than sending a burst to catch up.
+	for at = at.Add(interval); at.Before(time.Now()); at = at.Add(interval) {
+	}
+	return at
 }
 
 func (r *runner) refs(ctx context.Context) (map[string]string, error) {
@@ -534,9 +641,28 @@ func mainErr() error {
 	interval := flag.Duration("interval", 20*time.Second, "minimum sampling cadence")
 	window := flag.Duration("window", 12*time.Minute, "period after the base push before the control reads")
 	out := flag.String("out", "", "new JSONL path (required)")
+	experiment := flag.String("experiment", "graphql", "graphql or noop_edit")
+	patchInterval := flag.Duration("patch-interval", time.Minute, "interval between no-op title edits")
+	observeWorkflows := flag.Bool("observe-fork-actions", false, "allow Actions on the scratch fork in noop_edit mode to study edit traces")
 	flag.Parse()
 	if *trials < 1 || *interval <= 0 || *window <= 0 || *out == "" {
 		return errors.New("provide -out and positive -trials, -interval and -window")
+	}
+	var editInterval time.Duration
+	cases, arms := []string{"conflict", "mergeable"}, []string{"rest", "graphql", "control"}
+	switch *experiment {
+	case "graphql":
+		if *observeWorkflows {
+			return errors.New("-observe-fork-actions requires -experiment=noop_edit")
+		}
+	case "noop_edit":
+		if *patchInterval <= 0 {
+			return errors.New("-patch-interval must be positive")
+		}
+		editInterval = *patchInterval
+		cases, arms = []string{"conflict-cleared", "mergeable"}, []string{"rest", "noop_edit", "control"}
+	default:
+		return errors.New("-experiment must be graphql or noop_edit")
 	}
 	owner, name, found := strings.Cut(*repo, "/")
 	if !found || owner == "" || name == "" || strings.ContainsAny(*repo, ":@?# \\") || strings.Count(*repo, "/") != 1 {
@@ -569,7 +695,7 @@ func mainErr() error {
 	if _, err := rest.Do(req, &permissions); err != nil {
 		return fmt.Errorf("cannot verify that Actions is disabled in %s: %w", *repo, err)
 	}
-	if permissions.Enabled == nil || *permissions.Enabled {
+	if permissions.Enabled == nil || (*permissions.Enabled && !*observeWorkflows) {
 		return fmt.Errorf("Actions must be disabled on scratch fork %s before creating fixtures", *repo)
 	}
 	random := make([]byte, 5)
@@ -607,25 +733,25 @@ esac
 		return err
 	}
 	for i := 1; i <= *trials; i++ {
-		for _, c := range []string{"conflict", "mergeable"} {
-			for _, arm := range []string{"rest", "graphql", "control"} {
+		for _, c := range cases {
+			for _, arm := range arms {
 				r.fixtures = append(r.fixtures, &fixture{
 					Case: c, Arm: arm, Trial: i, first: make(map[string]float64), counts: make(map[string]int),
 				})
 			}
 		}
 	}
-	if err := r.emit(map[string]any{"event": "run", "repo": *repo, "id": r.id, "trials": *trials, "interval": interval.String(), "window": window.String()}); err != nil {
+	if err := r.emit(map[string]any{"event": "run", "repo": *repo, "id": r.id, "experiment": *experiment, "patch_interval": editInterval.String(), "actions_enabled": *permissions.Enabled, "trials": *trials, "interval": interval.String(), "window": window.String()}); err != nil {
 		return err
 	}
-	runErr := r.run(ctx, *interval, *window)
+	runErr := r.run(ctx, *interval, *window, editInterval)
 	cleanupCtx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	cleanupErr := r.cleanup(cleanupCtx)
 	for _, f := range r.fixtures {
 		summary := map[string]any{
 			"event": "summary", "fixture": f, "request_counts": f.counts,
-			"graphql_cost": f.cost, "graphql_remaining": f.remaining, "first_seconds": f.first, "baseline_verified": f.baseline,
+			"graphql_cost": f.cost, "graphql_remaining": f.remaining, "first_seconds": f.first, "baseline_established": f.baseline,
 		}
 		runErr = errors.Join(runErr, r.emit(summary), json.NewEncoder(os.Stdout).Encode(summary))
 	}

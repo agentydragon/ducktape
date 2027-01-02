@@ -55,3 +55,35 @@ killed before cleanup, use the JSONL's planned and created fixture lists to
 recover: find any PR whose creation receipt was lost by its unique head, close
 each PR unmerged, compare live branch tips against the recorded SHAs, then
 delete only matching refs with `git push --force-with-lease=<ref>:<sha> <remote> :<ref>`. Check the run prefix with `git ls-remote --heads` afterward.
+
+## Compare no-op title edits with GET-only polling
+
+```sh
+GITHUB_TOKEN=agentplane-credential-github-pat \
+  /path/to/demo_mergeability_freshness -experiment noop_edit \
+  -repo agentydragon-agent/ducktape -trials 3 -interval 20s \
+  -patch-interval 60s -window 12m -out /path/to/new/edit-output.jsonl
+```
+
+This mode uses still-mergeable fixtures and fixtures where the initial base and
+head both edit the same line. The latter base-only push restores the common
+ancestor's line on the base and leaves the head's edit in place. Both polling
+arms establish their expected baseline via GET. After the atomic push, the
+edit arm sends the existing title as its entire PATCH body at the start and
+each minute. GET polls run on both active arms every 20 seconds; on a shared
+tick PATCH runs first. Controls receive one GET at the end, followed by the
+timeline probes for all fixtures before cleanup.
+
+The JSONL labels PATCH and GET separately and records the PR's reported refs,
+test-merge SHA, parents when fetched, and update timestamp. Check the two
+parents against the recorded push target and unchanged head separately from
+whether the PR has updated its base SHA. A stale-base PATCH positive is logged
+without a separate parent lookup; the GETs record parents for all positives.
+A sampled result can lag the actual calculation by up to the next poll, plus
+request and dispatch delays.
+
+Use `-observe-fork-actions` only for this experiment on a disposable fork where
+workflow observations are intended. This allows the existing Actions setting
+without changing it. After the comparison, check the fork's Actions run list
+against the exact fixture branches and check any existing webhook's deliveries
+for those PRs; workflow records alone are not a webhook delivery log.
