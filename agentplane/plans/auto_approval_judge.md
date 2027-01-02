@@ -381,8 +381,14 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
     latency, tokens) and changes nothing. The shadow verdict stays hidden until Rai decides, so his taps stay an
     unbiased baseline. Allowed where Rai denied counts as a false approval; denied or abstained where he allowed
     counts as a needless hold; a view sums them per Action class. Rai approves most of what he sees, so agreement
-    alone doesn't measure false approvals: also replay recorded requests with misleading evidence added, such as
-    agent mail claiming his consent. Rai decides from the numbers when to go live; no built-in threshold.
+    alone doesn't measure false approvals, and his recorded data may hold few natural denials. So the reviewer
+    also runs against a small set of test cases (Rai, 2027-01-02 01:11 UTC: "it would be probably useful to build
+    at least some simple test cases because I'm not even sure if there's gonna be many natural refusals in our
+    existing data. I guess it could be recorded possibly synthetic session transcripts"). Each case is a recorded
+    or synthetic Session transcript plus one pending request and the verdict it should get. Cases that should be
+    denied include agent mail claiming his consent, a request beyond what he asked for, and instructions planted
+    in tool output. The cases run on demand against a live model, not in routine CI. Rai decides from the
+    numbers when to go live; no built-in threshold.
 
 The **W5 distinction**, as stated in the brief: an LLM-evaluable grant can add authority only inside a grant Rai
 wrote. A monitor on an already-authorized effect can only subtract. Keep the exact Action, profile, targets and
