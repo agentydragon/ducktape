@@ -185,7 +185,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	}
 	ready := make(chan struct{})
 	worker := &dispatcher.DeliveryWorker{
-		SessionRules: sessionRules, PolicyReady: dispatchPolicyReady,
+		SessionRules: sessionRules, PolicyReady: dispatchPolicyReady, IdentityNames: identities.LookupUID,
 		Store: queueStore, Catalog: watched, Wake: wakeManager,
 		Delivery: runtime, Hub: hub, Ready: ready, Claims: claims,
 	}

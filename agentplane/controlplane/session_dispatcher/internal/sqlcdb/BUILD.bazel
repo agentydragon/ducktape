@@ -11,6 +11,10 @@ filegroup(
 
 sqlc_go_library(
     name = "sqlcdb",
+    column_types = {
+        "dispatch_record.environment_uid": "*string",
+        "session_record.environment_uid": "*string",
+    },
     db_types = {"uuid": "string"},
     schema = ":schema",
 )
