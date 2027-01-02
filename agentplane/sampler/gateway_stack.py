@@ -223,6 +223,11 @@ def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDele
 
 
 @pytest.fixture
+def capture_code_mode_pg_waits() -> bool:
+    return False
+
+
+@pytest.fixture
 async def gateway_stack(
     environment: EnvironmentCluster,
     database_url: str,
@@ -233,6 +238,7 @@ async def gateway_stack(
     tmp_path: Path,
     delegated: bool,
     executor_reconnect_timeout_s: int | None,
+    capture_code_mode_pg_waits: bool,
 ) -> AsyncIterator[GatewayStack]:
     sampler = ServiceAccountRef(namespace="test-central", name="sampler")
     policy_controller = await policy_controllers.serving(environment.namespace)
@@ -329,7 +335,12 @@ async def gateway_stack(
                 if executor_reconnect_timeout_s is not None:
                     sampler_settings.executor_reconnect_timeout.FromSeconds(executor_reconnect_timeout_s)
                 async with (
-                    go_sampler(sampler_settings, undeclared_outputs_dir(), database_url) as stub,
+                    go_sampler(
+                        sampler_settings,
+                        undeclared_outputs_dir(),
+                        database_url,
+                        wait_snapshot_url=postgres_admin_url if capture_code_mode_pg_waits else None,
+                    ) as stub,
                     run_dispatcher(
                         environments,
                         policy_controller,

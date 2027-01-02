@@ -63,8 +63,6 @@ func executorView(group *catalog.Group) (action_servicepb.ExecutorKind, string) 
 	switch executor := group.Executor.(type) {
 	case catalog.MCPBinding:
 		return action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP, executor.Description
-	case catalog.PodBinding:
-		return action_servicepb.ExecutorKind_EXECUTOR_KIND_POD, executor.Description
 	case catalog.ServiceBinding:
 		return executor.Kind, executor.Description
 	}

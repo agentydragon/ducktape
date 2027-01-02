@@ -98,7 +98,7 @@ Run a single target or use `--test_tag_filters=visual` on `//agentplane/frontend
 ## Loading and progress
 
 Everything the user waits on follows one convention. The two sections below give its rules and pieces; `SPEC.md`
-§ Changes in progress and § Waiting and stale content say what the user sees. Keep to it:
+§ Mutation progress and errors and § Waiting and stale content say what the user sees. Keep to it:
 
 - Show work at the element that represents it: the item's own control, row or panel, on every view of the item.
   Shared connection trouble is reported once, by the topbar spinner.

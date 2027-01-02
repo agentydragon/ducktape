@@ -12,8 +12,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -553,6 +555,20 @@ func TestCodeModeNotificationQueueAndReplyCommitOnceAcrossHandoff(t *testing.T) 
 	if count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_notification"); count != 0 {
 		t.Fatal("failed acknowledgement left a queued notification")
 	}
+	okCount := func() int64 {
+		measured := metrics.Collect(t, integrationMetrics)["code_mode_callbacks_total"]
+		if sum, ok := measured.Data.(metricdata.Sum[int64]); ok {
+			for _, point := range sum.DataPoints {
+				operation, _ := point.Attributes.Value("operation")
+				outcome, _ := point.Attributes.Value("outcome")
+				if operation.AsString() == "notify" && outcome.AsString() == "ok" {
+					return point.Value
+				}
+			}
+		}
+		return 0
+	}
+	before := okCount()
 	if err := store.CommitCodeModeNotification(ctx, owner, cellID, 1, 512); err != nil {
 		t.Fatal(err)
 	}
@@ -565,6 +581,9 @@ func TestCodeModeNotificationQueueAndReplyCommitOnceAcrossHandoff(t *testing.T) 
 	}
 	if err := store.CommitCodeModeNotification(ctx, next, cellID, 1, 512); err != nil {
 		t.Fatalf("the new owner did not recognize the committed call: %v", err)
+	}
+	if got := okCount() - before; got != 2 {
+		t.Fatalf("new successful notify observations = %d, want 2 (commit and replay)", got)
 	}
 	var fenced *LostOwnershipError
 	if err := store.CommitCodeModeNotification(ctx, owner, cellID, 1, 512); !errors.As(err, &fenced) {

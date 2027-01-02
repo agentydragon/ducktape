@@ -44,11 +44,6 @@ func serviceGroup(key, profiles, executor string) string {
 
 const grpcExecutor = "executor_kind: EXECUTOR_KIND_GRPC, description: A test executor., endpoint: test-endpoint, service: agentplane.history_service.HistoryService"
 
-func podGroup(key, extra string) string {
-	return "  " + key + ":\n    title: Test group\n    description: A test group.\n" +
-		"    executor: {executor_kind: EXECUTOR_KIND_POD, description: A test executor., namespace: test-boxes" + extra + "}\n"
-}
-
 const (
 	directTool   = "    direct_tools: [get]\n"
 	testServer   = "mcp_servers:\n  test-server: {server_id: test-server, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\""
@@ -98,10 +93,9 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 			serviceGroup("test-waits", callerProfile, "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor., endpoint: test-endpoint") + endpointBlock,
 		"mixed-case Action names": "action_groups:\n" + group("test-direct", "mcp",
 			"    direct_tools: [ReadMailbox]\n    hidden_actions: [ListMailbox]\n"),
-		"mcp, pod and direct tools": "action_groups:\n" +
+		"mcp and direct tools": "action_groups:\n" +
 			"  test-mcp:\n    title: Test group\n    description: A test group.\n" +
 			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., presentation_binding_id: test-binding, presentation_contracts: {get: family.get}}\n" +
-			podGroup("test-pod", ", templates: {test-box: A box.}, max_timeout: 1800s") +
 			group("test-direct", "mcp",
 				"    direct_tools: [get]\n    hidden_actions: [old]\n"),
 		"registered MCP clients": testServer + ", client_id: test-client}\n" +
@@ -157,17 +151,8 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"hidden direct tool", "action_groups:\n" + group("test-group", "mcp", "    direct_tools: [get]\n    hidden_actions: [get]\n"),
 			"action_group.hidden_direct_tool",
 		},
-		{
-			"pod executor with an MCP field", "action_groups:\n" + podGroup("test-group", ", templates: {test-box: A box.}, max_timeout: 1800s, presentation_binding_id: b"),
-			"executor.mcp_fields",
-		},
 		{"presentation binding without contracts", "action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +
 			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., presentation_binding_id: test-binding}\n", "executor.presentation"},
-		{"pod executor without templates", "action_groups:\n" + podGroup("test-group", ""), "executor.pod_fields"},
-		{"mcp executor with a pod limit", "action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +
-			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., max_output_bytes: 10}\n", "executor.pod_fields"},
-		{"mcp executor with a namespace", "action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +
-			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., namespace: test-boxes}\n", "executor.namespace"},
 		{"client_id and shared CIMD", testServer + ", client_id: test-client, use_shared_cimd: true}\n", "mcp_server.client"},
 		{
 			"shared CIMD with a client secret", testServer + ", use_shared_cimd: true, client_secret_file: /test/secret}\n" + testMetadata,

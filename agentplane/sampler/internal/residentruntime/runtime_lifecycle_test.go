@@ -895,6 +895,6 @@ func newFakeCodeModeManager(t *testing.T, acknowledge ...string) (*residentsessi
 
 func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, maxYieldTime time.Duration, acknowledge ...string) (*residentsession.CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
 	t.Helper()
-	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, maxYieldTime, acknowledge...)
+	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, maxYieldTime, integrationDatabase.DumpWaitSnapshot, acknowledge...)
 	return residentsession.NewCodeModeHost(manager, nil, nil, true, storetest.Settings().Tools()), peers, directory
 }

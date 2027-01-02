@@ -44,6 +44,9 @@ func RenderDurableCellOutput(events []*codemodepb.CellEvent, cellHandle string, 
 					status = "Script interrupted: supervisor drain deadline reached"
 				case codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST:
 					status = "Script interrupted: worker lost"
+					if finished.GetError() != "" {
+						status += " (" + finished.GetError() + ")"
+					}
 				default:
 					return nil, fmt.Errorf("unsupported Code Mode interruption reason %s", finished.GetInterruptionReason())
 				}

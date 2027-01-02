@@ -8,7 +8,7 @@ import { protoJson } from "../testing/rpc_fixtures";
 import { visual, mobile, waitForStable } from "../../../../testing/frontend_visual/visual_page";
 
 // Groups the Action Service executes itself, whose results are their own JSON rather than an MCP CallToolResult.
-const NATIVE_GROUPS = new Set(["environments", "history", "history_wait", "policy", "sandbox", "sessions"]);
+const NATIVE_GROUPS = new Set(["environments", "history", "history_wait", "policy", "sessions"]);
 
 export interface Example {
   name: string;

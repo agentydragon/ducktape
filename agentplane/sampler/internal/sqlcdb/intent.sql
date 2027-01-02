@@ -27,6 +27,12 @@ UPDATE sampler_conversation c SET current_adoption_id = a.intent_id FROM adopted
 UPDATE sampler_intent SET result_proto = sqlc.arg(wire)::bytea
 WHERE id = sqlc.arg(intent_id) AND effect_kind = sqlc.arg(kind)::text AND result_proto IS NULL;
 
+-- name: SettleOwnedNestedIntent :execrows
+UPDATE sampler_intent SET result_proto = sqlc.arg(wire)::bytea
+WHERE id = sqlc.arg(intent_id) AND conversation_id = sqlc.arg(conversation_id)
+    AND generation = sqlc.arg(owner_generation)::integer AND effect_kind = sqlc.arg(kind)::text
+    AND result_proto IS NULL;
+
 -- name: GetIntent :one
 SELECT id, conversation_id, generation, effect_kind, request_proto, result_proto FROM sampler_intent
 WHERE id = sqlc.arg(intent_id);

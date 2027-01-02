@@ -86,7 +86,7 @@ def _auto_vpa_patch(name: str, resources: dict[str, dict[str, str]]) -> HelmRele
     )
 
 
-_CHART = ChartPin(repository="https://kedacore.github.io/charts", chart="keda", version="2.21.1")
+_CHART = ChartPin(repository="https://kedacore.github.io/charts", chart="keda", version="2.21.2")
 
 
 def chart(app: App) -> Chart:

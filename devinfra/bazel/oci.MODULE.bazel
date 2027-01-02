@@ -13,17 +13,17 @@ single_version_override(
 # Container images (rules_oci)
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_distroless", version = "0.9.4")
-bazel_dep(name = "rules_pkg", version = "1.3.0")
+bazel_dep(name = "rules_pkg", version = "1.4.0")
 
 oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 
 # Isolated Grafana dashboard visual tests; Grafana matches the deployed version.
 oci.pull(
     name = "grafana_visual",
-    digest = "sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7",
+    digest = "sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
     image = "mirror.gcr.io/grafana/grafana",
     platforms = ["linux/amd64"],
-    tag = "12.4.16",
+    tag = "12.4.18",
 )
 oci.pull(
     name = "prometheus_visual",
@@ -68,7 +68,7 @@ use_repo(oci, "loki_test", "loki_test_linux_amd64")
 # The hermetic Python toolchain is bundled in the interpreter layer.
 oci.pull(
     name = "debian_trixie_slim",
-    digest = "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    digest = "sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979",
     image = "mirror.gcr.io/library/debian",
     platforms = ["linux/amd64"],
     tag = "trixie-slim",
@@ -80,10 +80,10 @@ oci.pull(
 # rebuilding that runtime from the Python wheel alone.
 oci.pull(
     name = "litellm_upstream",
-    digest = "sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3",
+    digest = "sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31",
     image = "mirror.gcr.io/litellm/litellm",
     platforms = ["linux/amd64"],
-    tag = "1.114.2",
+    tag = "1.116.0",
 )
 
 # Base of //cluster/tf_runner:image. Before deploying a new runner, publish this build and pair
@@ -100,10 +100,10 @@ oci.pull(
 # binaries; //agentplane/system_tests/k3s owns standalone initialization and startup.
 oci.pull(
     name = "postgres_18_minimal",
-    digest = "sha256:e5fffed938c8b55b41d9a6a88a47424d46f90aa15d807aa60348b85ea5bd498f",
+    digest = "sha256:f438b123b736732a3632dd6475336f28f5ba6f0ae947f0a857d554b03d4d980d",
     image = "ghcr.io/cloudnative-pg/postgresql",
     platforms = ["linux/amd64"],
-    tag = "18.6-minimal-trixie",
+    tag = "18.7-minimal-trixie",
 )
 
 # Test infrastructure: PostgreSQL with pgvector, for //agentplane/x/indexing and //haku/console
@@ -111,7 +111,7 @@ oci.pull(
 # testable against the real operator.
 oci.pull(
     name = "pgvector_pg18",
-    digest = "sha256:1d50c689b0a6511b9ea0a15615281c81a59fd04a08eb35057ec8646fb3a2118a",
+    digest = "sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d",
     image = "mirror.gcr.io/pgvector/pgvector",
     platforms = ["linux/amd64"],
     tag = "pg18",
@@ -158,7 +158,7 @@ oci.pull(
 # Base image for container E2E tests. rules_distroless layers curl + git on top.
 oci.pull(
     name = "python_3_14_slim",
-    digest = "sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6",
+    digest = "sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0",
     image = "mirror.gcr.io/library/python",
     platforms = ["linux/amd64"],
     tag = "3.14-slim",

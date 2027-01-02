@@ -53,7 +53,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
     visual("test_consecutive_reasoning_group_inside_tool_run" + variant, viewport, async (page, capture) => {
       const { target } = await mount(page, [
-        { tool: "Bash", arguments: { command: "agentplane actions submit sandbox/exec" } },
+        { tool: "Bash", arguments: { command: "agentplane environments list" } },
         "",
         "",
         "",

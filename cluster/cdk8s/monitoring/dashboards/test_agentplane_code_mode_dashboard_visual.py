@@ -61,7 +61,10 @@ def _samples() -> str:
     samples.series("code_mode_worker_exits_total", f'{supervisor},reason="exited"', 6, counter=True)
     for labels, count in (
         (f'{supervisor},operation="store",outcome="ok"', 40),
+        (f'{sampler},operation="notify",outcome="ok"', 28),
+        (f'{supervisor},operation="load",outcome="no_saved_value"', 12),
         (f'{supervisor},operation="load",outcome="failed"', 4),
+        (f'{supervisor},operation="tool_call",outcome="missing"', 2),
         (f'{supervisor},operation="store",outcome="limit",limit_reason="saved_value"', 7),
         (f'{supervisor},operation="tool_call",outcome="limit",limit_reason="call_result_bytes"', 5),
         (f'{sampler},operation="notify",outcome="limit",limit_reason="call_result_bytes"', 3),
@@ -109,6 +112,7 @@ async def test_code_mode_dashboard_visual(tmp_path: Path, test_outputs: BoundTes
             ("Tool calls by scan trigger", "dispatch · notify"),
             ("Tool calls by scan trigger", "result · rescan"),
             ("Callbacks by outcome", "load · failed"),
+            ("Callbacks by outcome", "tool_call · missing"),
             ("Callbacks by outcome", "store · limit · saved_value"),
             ("Callbacks by outcome", "tool_call · limit · call_result_bytes"),
             ("Callbacks by outcome", "notify · limit · call_result_bytes"),
@@ -117,7 +121,8 @@ async def test_code_mode_dashboard_visual(tmp_path: Path, test_outputs: BoundTes
                 page.get_by_role("region", name=title, exact=True).get_by_text(legend, exact=True)
             ).to_be_visible()
         callbacks = page.get_by_role("region", name="Callbacks by outcome", exact=True)
-        await expect(callbacks.get_by_text("store · ok", exact=True)).to_have_count(0)
+        for legend in ("store · ok", "notify · ok", "load · no_saved_value"):
+            await expect(callbacks.get_by_text(legend, exact=True)).to_have_count(0)
 
 
 if __name__ == "__main__":

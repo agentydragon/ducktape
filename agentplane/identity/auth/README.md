@@ -28,7 +28,7 @@ service delegation actor. Stream revalidation repeats the live lookup and leaf v
 
 History ingress, Dispatcher, Actions, LLM ingress and the Rules API terminate their
 workload TLS themselves. The proxy tunnels their encrypted traffic without asserting a caller.
-Action command/build boxes and Haku's standing workloads present their own workload SVIDs.
+Haku's standing workloads present their own workload SVIDs.
 Environment Runtime templates project no Kubernetes ServiceAccount tokens and do not forward a
 caller-supplied Pod token for credential substitution. Kubernetes API credentials follow the
 separately granted egress flow.

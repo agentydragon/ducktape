@@ -276,6 +276,7 @@ ts_library(
         "//:node_modules/react-router",
         "//agentplane/action_service/api:action_service_pb",
         "//agentplane/action_service/api:executor_kind_pb",
+        "//agentplane/frontend/shell:topbar",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/ui:back_button",
@@ -303,6 +304,7 @@ agentplane_vitest_test(
         "//agentplane/action_service/api:operator_action_service_pb",
         "//agentplane/frontend/actions/testing:harness",
         "//agentplane/frontend/actions/testing:registry_harness",
+        "//agentplane/frontend/shell:topbar",
         "//agentplane/frontend/testing:connect_fetch",
         "//agentplane/proto:identity_pb",
         "//util/frontend:deferred_test_utils",
@@ -376,12 +378,6 @@ ts_library(
         "//:node_modules/yaml",
         "//:node_modules/zod",
     ],
-)
-
-ts_library(
-    name = "sandbox_action_schemas",
-    srcs = ["schemas/sandbox/exec.ts"],
-    tsconfig = TSCONFIG,
 )
 
 agentplane_vitest_test(
@@ -513,7 +509,6 @@ ts_library(
         "notifications/kubernetes_admin/resources_get.ts",
         "notifications/kubernetes_admin/resources_list.ts",
         "notifications/policy.ts",
-        "notifications/sandbox/exec.ts",
         "notifications/sessions.ts",
         "notifications/ssh/exec.ts",
         "notifications/types.ts",
@@ -532,7 +527,6 @@ ts_library(
         ":policy_expiry",
         ":presentation",
         ":rpc",
-        ":sandbox_action_schemas",
         ":session_reads",
         ":ssh_action_schemas",
         ":tana_action_titles",

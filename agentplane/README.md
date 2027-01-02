@@ -98,7 +98,8 @@ worker launches and guide use across Sessions.
   grants, OAuth/consent.
 - [Agent CLI](cli/SPEC.md): the `agentplane` command ([`cli/`](cli/)) over the Action,
   Session Dispatcher, EnvironmentService, History and Egress rules APIs; output, errors, exit codes, submitting and waiting.
-- [App README](app/README.md): consent and Action-review presentation.
+- [App README](app/README.md): API and service boundaries, consent and Action integration. The
+  [frontend contract](frontend/SPEC.md) owns browser behavior and presentation.
 - [Run commands from MCP](mcp_edge/README.md#service-tools) in an Environment bound to your Identity.
   See [Kubernetes access](action_service/docs/agents/kubernetes.md) for cluster reads.
 - [Sessions, authored Threads and execution](docs/session_layering.md): command/Event architecture,

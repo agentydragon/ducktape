@@ -40,7 +40,6 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
-from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.app import config_pb2 as app_config
@@ -621,26 +620,6 @@ _ACTION_GROUPS = {
             presentation_binding_id="staging-grocy-sf",
             presentation_contracts=_GROCY_PRESENTATION_CONTRACTS,
         ),
-    ),
-    actions.SANDBOX_GROUP: action_config_pb2.ActionGroup(
-        available=True,
-        title="Sandbox",
-        description=(
-            "Sandboxes that run as the calling ServiceAccount, and bounded commands in them. A "
-            "sandbox reaches what its caller's egress bindings allow and is admitted back to this "
-            "service as that same caller, so it confers no authority the caller did not hold."
-        ),
-        executor=action_config_pb2.Executor(
-            executor_kind=executor_kind_pb2.EXECUTOR_KIND_POD,
-            description="Created and exec'd by this service, as the caller, in its own namespace.",
-            namespace=STAGING_NAMESPACE,
-            templates=command_sandbox.TEMPLATES,
-            max_timeout=duration_pb2.Duration(seconds=1800),
-            max_output_bytes=200_000,
-        ),
-        # claude.ai and Claude Code reach these as MCP tools of their own, where `sandbox-self`
-        # auto-approves them for the Connection's claude-ai account.
-        direct_tools=sorted(action.value for action in Action),
     ),
     "ssh": _static_bearer_group(
         _SSH_MCP_MOUNT,

@@ -30,12 +30,11 @@ tool-call probes on both `/v1/responses` (`function_call`) and `/v1/messages`
 (`tool_use`): its remote model catalog made Astra usable although that binary
 predated the model's release.
 
-The main model catalog is generated from the pinned `upstream-models.json` snapshot
-(router-for-me/models commit `3f245b8d47`) plus `astra-6.3.json` from
-[upstream PR #113](https://github.com/router-for-me/models/pull/113). It is mounted
-as a ConfigMap and read locally by CLIProxyAPI. This pins all model definitions, so
-update the snapshot to pick up upstream changes and remove the overlay once upstream
-includes it. The separate Codex client catalog still refreshes from upstream.
+The main model catalog is upstream's `models.json`, pinned by commit as `cli_proxy_api_models`
+in <../../../devinfra/bazel/artifacts.MODULE.bazel>. It is mounted as a ConfigMap and read
+locally by CLIProxyAPI. This pins all model definitions, so move the pin to
+pick up upstream changes. The separate Codex client catalog still refreshes from
+upstream.
 
 ## Remote recovery (SSO-gated web UI)
 

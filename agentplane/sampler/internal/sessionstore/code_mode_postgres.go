@@ -395,26 +395,21 @@ func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled
 			return err
 		}
 		q := sqlcdb.New(tx)
-		call, err := q.LockCodeModeToolCall(ctx, session.ID, settled.CellID, settled.Seq)
+		call, err := q.LockCodeModeToolSettlement(ctx, sqlcdb.LockCodeModeToolSettlementParams{
+			SessionID: session.ID, CellID: settled.CellID, Seq: settled.Seq, ConversationID: conversation.ID,
+		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
 		if err != nil {
 			return err
 		}
-		if call.IntentID != settled.IntentID {
+		if call.LinkedIntentID != settled.IntentID || !call.ValidIntent {
 			return protocol.ErrPrecondition
 		}
-		intent, err := intentFor(ctx, tx, settled.IntentID)
-		if err != nil {
-			return err
-		}
-		if intent.Kind != IntentTool || intent.ConversationID != conversation.ID {
-			return protocol.ErrPrecondition
-		}
-		if intent.resultProto != nil {
+		if call.PreviousEvidence != nil {
 			var previous intentrecord.ToolResult
-			if err := proto.Unmarshal(intent.resultProto, &previous); err != nil {
+			if err := proto.Unmarshal(call.PreviousEvidence, &previous); err != nil {
 				return fmt.Errorf("decode Code Mode tool evidence: %w", err)
 			}
 			if !proto.Equal(settled.Evidence, &previous) {
@@ -449,7 +444,7 @@ func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled
 				return err
 			}
 		}
-		if intent.resultProto != nil {
+		if call.PreviousEvidence != nil {
 			return nil
 		}
 		if err := settleProtoIntent(ctx, tx, settled.IntentID, IntentTool, settled.Evidence); err != nil {
@@ -469,7 +464,7 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 	}
 	started := time.Now()
 	bytes := 0
-	disposition := codemetrics.CallbackDuplicate
+	disposition := codemetrics.CallbackOK
 	err := s.transaction(ctx, "sampler.code_mode_notify", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
@@ -505,7 +500,6 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 			disposition = codemetrics.CallbackNotLive
 			reply.Result = &codemodepb.CallResult_Error{Error: "The Code Mode cell is no longer live."}
 		case strings.TrimSpace(text) == "":
-			disposition = codemetrics.CallbackEmpty
 			// Empty notifications are acknowledged without adding context.
 		case session.ActiveTurn == nil:
 			disposition = codemetrics.CallbackNoTurn
@@ -524,7 +518,7 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 			if err := queueNotification(ctx, tx, conversation.ID, origin.CallID, cellID, text); err != nil {
 				return err
 			}
-			disposition, bytes = codemetrics.CallbackQueued, len(text)
+			bytes = len(text)
 		}
 		wire, err := codeModeAnswerWire(cellID, seq, reply, maxResultBytes)
 		if err != nil {

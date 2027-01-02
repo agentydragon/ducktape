@@ -5,6 +5,7 @@ package codesupervisor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -20,6 +22,46 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
+
+type fixtureSQLFailure struct{}
+
+func (fixtureSQLFailure) SQLState() string { return "57014" }
+func (fixtureSQLFailure) Error() string    { return "fixture confidential statement" }
+
+func TestWorkerRPCKeepsFirstFatalCallbackCause(t *testing.T) {
+	ctx, rpc, client, _ := setupWorkerRPC(t, rpcStore{appendEvents: func(context.Context, []*codemodepb.CellEvent) ([]int64, error) {
+		return nil, &postgres.NamedTransactionError{
+			Operation: "fixture.append", BackendPID: 1234, Err: errors.Join(context.DeadlineExceeded, fixtureSQLFailure{}),
+		}
+	}})
+	commands, err := client.Commands(ctx, &codemodepb.CommandsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := commands.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	_, callbackErr := client.YieldOutput(ctx, &codemodepb.YieldOutputRequest{})
+	_, commandsErr := commands.Recv()
+	for _, err := range []error{callbackErr, commandsErr, rpc.callbackError("fixture later error", context.Canceled)} {
+		if status.Code(err) != codes.Unavailable {
+			t.Fatalf("callback status = %v", err)
+		}
+		for _, want := range []string{"publish_control_event", "deadline exceeded", "fixture.append", "database operation budget", "SQLSTATE 57014", "PID 1234"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("callback status %v lacks %q", err, want)
+			}
+		}
+		if strings.Contains(err.Error(), "fixture confidential") || strings.Contains(err.Error(), "fixture later error") {
+			t.Errorf("callback status includes sensitive text or a later failure: %v", err)
+		}
+	}
+	result := rpc.callbackInterruption()
+	if result.GetInterruptionReason() != codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST ||
+		result.GetError() != callbackErr.Error() {
+		t.Fatalf("cell result = %v; want worker lost with %v", result, callbackErr)
+	}
+}
 
 type rpcStore struct {
 	cells

@@ -26,7 +26,6 @@ import { resourcesCreateOrUpdateNotification } from "./kubernetes_admin/resource
 import { resourcesDeleteNotification } from "./kubernetes_admin/resources_delete";
 import { resourcesGetNotification } from "./kubernetes_admin/resources_get";
 import { resourcesListNotification } from "./kubernetes_admin/resources_list";
-import { sandboxExecNotification } from "./sandbox/exec";
 import { sshExecNotification } from "./ssh/exec";
 import { gmailThreadLabelsNotification, tanaMoveNodeNotification } from "./integration_previews";
 import type {
@@ -117,17 +116,6 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
       ["list_event_instances", fixedActionNotification("List Google Calendar event occurrences")],
       ["list_events", fixedActionNotification("Read Google Calendar agenda")],
       ["update_event", fixedActionNotification("Update Google Calendar event")],
-    ]),
-  ],
-  [
-    "sandbox",
-    new Map([
-      ["exec", sandboxExecNotification],
-      ["create", fixedActionNotification("Create Sandbox")],
-      ["dispose", fixedActionNotification("Dispose Sandbox")],
-      ["get", fixedActionNotification("Inspect Sandbox")],
-      ["get_template", fixedActionNotification("Inspect Sandbox template")],
-      ["list", fixedActionNotification("List Sandboxes")],
     ]),
   ],
   [

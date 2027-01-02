@@ -760,10 +760,6 @@ flowchart LR
     actions[Action Service]
     edge["MCP edge<br/>mTLS gRPC 8443 + HTTP 8081"]
     k8s[Kubernetes API]
-    subgraph box[Action box Pod]
-        workload[Box workload]
-        box_sidecar[Egress sidecar]
-    end
     subgraph Environment[Environment Pod]
         runner[Runner]
         sidecar[Egress sidecar]
@@ -786,16 +782,12 @@ flowchart LR
     app -->|ConnectionService RPCs and health: mTLS gRPC :8443| edge
     edge -->|mTLS: edge SVID + typed Connection delegation| actions
     edge -->|public MCP client metadata: gRPC| actions
-    actions -->|manage box Pods| k8s
-    actions -->|exec via Kubernetes API| workload
-    workload --> box_sidecar
     runner --> sidecar -->|mTLS Runtime SVID :8888| egress
     guest --> relay -->|mTLS Runtime SVID :8888| egress
     runner -.->|optional PostgreSQL TLS :15432| sidecar
     guest -.->|optional PostgreSQL TLS :15432| relay
     egress -.->|verified TLS and substituted database login| externalPostgres
     egress -.->|staging reader grant, verified TLS and substituted login| apReplica[(Agentplane PostgreSQL replica)]
-    actionBoxes[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdminService mTLS gRPC :8081; App SVID| egress
     actions -->|Rules and EgressAdminService Actions mTLS gRPC :8081; Actions SVID; typed envelope for delegation| egress
@@ -836,12 +828,9 @@ Identity's decisions and the proxy's health. The App presents
 `spiffe://agentplane/actions` for the egress Actions: as itself under its own profile, or with a typed delegation
 envelope on the Action methods.
 
-Action command/build boxes present their own registration's SVID, subject their caller's
-Identity; Haku UI/Anki present their standing records' SVIDs, subject `haku-ui`. Their
-sidecars alone hold credentials. The later shared
-identity and SVID lifecycle is independent of Environments; no Identity/account cutover is included
-here. Existing Environment processes need recreation to read the new mode/route configuration; image
-updates alone do not replace running Pods.
+Haku UI and Anki present their standing registrations’ SVIDs for the `haku-ui` Identity.
+Only their sidecars hold the credentials. Existing Environment processes need recreation to read
+the new mode/route configuration; image updates alone do not replace running Pods.
 The app has independent `action_federation.service_url` and `connection_service_url` settings.
 Both tiers send operator Connection calls and gRPC health probes to the [MCP edge](../mcp_edge/README.md).
 Staging's external MCP/OAuth routes terminate there too, preserving the public issuer/resource URLs.
@@ -878,8 +867,7 @@ flowchart LR
 
 The Actions receiver accepts exact App service SVID grants and live workload
 Identity SVIDs. In staging, Actions presents its service SVID to PolicyService to resolve live
-workload credentials in `agentplane-staging` and `haku-sandbox`. Actions retains Kubernetes access
-for box Pods, and ensures and revokes their registrations through PolicyService.
+workload credentials in `agentplane-staging` and `haku-sandbox`.
 Kubernetes TokenReview bearers grant no admission. App operator calls also require
 independently verified operator OIDC. MCP edge
 presents its exact service SVID with typed Connection delegation, and Session delegation likewise

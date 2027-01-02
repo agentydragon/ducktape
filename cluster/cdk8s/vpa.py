@@ -27,7 +27,7 @@ NAMESPACE = "kube-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/vpa"
 _REPOSITORY_NAME = "fairwinds-stable"
 _REPOSITORY_NAMESPACE = "flux-system"
-_CHART = ChartPin(repository="https://charts.fairwinds.com/stable", chart="vpa", version="5.2.1")
+_CHART = ChartPin(repository="https://charts.fairwinds.com/stable", chart="vpa", version="5.2.3")
 _ADMISSION_DEPLOYMENT = f"{NAME}-admission-controller"
 
 

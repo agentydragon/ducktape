@@ -1579,19 +1579,6 @@ const cardDecisionButtonCases: Array<{
     args: { namespace: "prod", fieldSelector: "type=Warning" },
     visible: ["Show events matching", "type=Warning"],
   },
-  {
-    group: "sandbox",
-    name: "get",
-    args: { name: "inspected-sandbox" },
-    visible: ["Inspect sandbox inspected-sandbox"],
-  },
-  {
-    group: "sandbox",
-    name: "dispose",
-    args: { name: "disposed-sandbox" },
-    visible: ["Dispose sandbox disposed-sandbox"],
-  },
-  { group: "sandbox", name: "list", args: {}, visible: ["List sandboxes"] },
   { group: "grocy_sf", name: "products_list", args: { detail: "full" }, visible: ["List Grocy products"] },
   { group: "grocy_sf", name: "quantity_units_list", args: {}, visible: ["List quantity units"] },
   { group: "tana", name: "list_workspaces", args: {}, visible: ["List loaded Tana workspaces"] },
@@ -1723,7 +1710,6 @@ describe("compact card renderers", () => {
   it.each([
     ["kubernetes_admin", "pods_get", { name: "web-0", namespace: "apps" }, false],
     ["kubernetes_admin", "events_list", { namespace: "apps" }, false],
-    ["sandbox", "list", {}, false],
     ["tana", "read_node", { nodeId: "node-1", maxDepth: 0 }, false],
     ["tana", "read_node", { nodeId: "node-1", maxDepth: 1 }, false],
     // The opened card adds the API version.
@@ -1970,105 +1956,7 @@ describe("card decision buttons capability", () => {
   });
 });
 
-describe("sandbox rendering", () => {
-  const action = (name: string) => identity("sandbox", name);
-  const info = {
-    name: "waiting-sandbox",
-    template: "python",
-    phase: "Pending",
-    conditions: [{ type: "Ready", status: "False", reason: "ContainersNotReady", message: "Image pulling" }],
-  };
-  const result = (value: unknown): unknown => value;
-
-  it("renders create and authorizes compact decisions only for schema-valid arguments", async () => {
-    const args = { name: "new-sandbox", template: "python" };
-    expect((await mount(appActionRendering.renderActionLabel(action("create"), args))).textContent).toContain(
-      "Create sandbox"
-    );
-    expect((await mount(appActionRendering.renderPaneOpened(action("create"), args))).textContent).toContain(
-      "Template: python"
-    );
-    expect((await mount(appActionRendering.renderPaneCollapsed(action("create"), args))).textContent).toContain(
-      "Template: python"
-    );
-    expect(appActionRendering.actionOffersCardDecisionButtons(action("create"), args)).toBe(true);
-    expect(appActionRendering.actionOffersCardDecisionButtons(action("create"), { ...args, hidden: true })).toBe(false);
-    const recorded = await mount(
-      appActionRendering.renderDetailsArguments(action("create"), { ...args, hidden: true })
-    );
-    expect(recorded.textContent).toContain("Details shown as recorded data");
-  });
-
-  it("renders exec without authorizing compact decisions", async () => {
-    const args = {
-      name: "script-sandbox",
-      script: 'echo "$HOME"',
-      timeout_seconds: 60,
-      max_output_bytes: 0,
-      cwd: "/workspace",
-    };
-    expect((await mount(appActionRendering.renderActionLabel(action("exec"), args))).textContent).toContain(
-      "Run command in sandbox script-sandbox"
-    );
-    expect((await mount(appActionRendering.renderPaneOpened(action("exec"), args))).textContent).toContain(
-      "Working directory /workspace · Timeout 60 s · Output limit 0 bytes per stream"
-    );
-    expect(appActionRendering.actionOffersCardDecisionButtons(action("exec"), args)).toBe(false);
-    const recorded = await mount(appActionRendering.renderDetailsArguments(action("exec"), { ...args, hidden: true }));
-    expect(recorded.textContent).toContain("Details shown as recorded data");
-  });
-
-  it("summarizes a sandbox script on the collapsed row", async () => {
-    const args = { name: "script-sandbox", script: 'echo "$HOME"', timeout_seconds: 60, max_output_bytes: 0 };
-    expect((await mount(appActionRendering.renderPaneCollapsed(action("exec"), args))).textContent).toContain(
-      'echo "$HOME"'
-    );
-  });
-
-  it("shows readiness conditions and empty lists", async () => {
-    const node = await mount(appActionRendering.renderNativeDetailsResult(action("get"), result(info)));
-    expect(node.textContent).toContain("ContainersNotReady");
-    expect(node.textContent).toContain("Image pulling");
-    expect(
-      (await mount(appActionRendering.renderNativeDetailsResult(action("create"), result(info)))).textContent
-    ).toContain("Pending");
-    expect(
-      (await mount(appActionRendering.renderNativeDetailsResult(action("list"), result({ sandboxes: [] })))).textContent
-    ).toContain("No sandboxes.");
-    expect(
-      (await mount(appActionRendering.renderNativeDetailsResult(action("list"), result({ sandboxes: [info] }))))
-        .textContent
-    ).toContain("waiting-sandbox");
-  });
-
-  it.each([true, false])("distinguishes disposal existed=%s", async (existed) => {
-    expect(
-      (await mount(appActionRendering.renderNativeDetailsResult(action("dispose"), result({ name: "box", existed }))))
-        .textContent
-    ).toContain(existed ? "disposed" : "already absent");
-  });
-
-  it.each([
-    [{ kind: "exited", exit_code: 2 }, "Exit 2"],
-    [{ kind: "killed", signal: 9 }, "Killed by signal 9"],
-    [{ kind: "timed_out" }, "Timed out"],
-  ])("preserves execution outcomes and truncation", async (exit, label) => {
-    const node = await mount(
-      appActionRendering.renderNativeDetailsResult(
-        action("exec"),
-        result({
-          exit,
-          stdout: { truncated_text: "", total_bytes: 123 },
-          stderr: "error",
-          duration_seconds: 1.5,
-        })
-      )
-    );
-    expect(node.textContent).toContain(label);
-    expect(node.textContent).toContain("truncated by the server; 123 total bytes");
-    expect(node.textContent).toContain("error");
-  });
-
+describe("Kubernetes commands", () => {
   it("renders pod argv with safe argument quoting, highlighted as the shell words it is displayed as", async () => {
     const node = await mount(
       appActionRendering.renderPaneCollapsed(identity("kubernetes_admin", "pods_exec"), {

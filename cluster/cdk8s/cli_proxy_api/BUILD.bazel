@@ -4,11 +4,10 @@ py_library(
     name = "cli_proxy_api",
     srcs = ["cli_proxy_api.py"],
     data = [
-        "astra-6.3.json",
         "client-key.sops.yaml",
         "config.yaml",
         "management-key.sops.yaml",
-        "upstream-models.json",
+        "@cli_proxy_api_models//file",
     ],
     visibility = [
         "//cluster/cdk8s:__pkg__",

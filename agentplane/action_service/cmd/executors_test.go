@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -19,24 +18,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
-	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-var kube *kubeapiserver.Server
-
-// TestMain runs one API server for the sandbox groups' tests; each works in a namespace of its own.
 // testEndpoint is the grpc_endpoints entry the tests' groups name. Each test supplies its connections.
 const testEndpoint = `grpc_endpoints:
   test-endpoint:
@@ -49,13 +42,6 @@ func testProfiles() map[string]*actionconfig.ExecutionProfile {
 	return map[string]*actionconfig.ExecutionProfile{
 		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller"), AllowNamedIdentity: new(true)},
 	}
-}
-
-func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
-		kube = started
-		return nil
-	}))
 }
 
 type unusedExecutor struct{}
@@ -92,62 +78,6 @@ func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) 
 			t.Errorf("Route(%s/%s) = %v, %v; want it run = %v, ready = %v", route.group, route.action, got, ready,
 				route.runs, route.ready)
 		}
-	}
-}
-
-func TestKubernetesBackedExecutorsRequireKubernetes(t *testing.T) {
-	if _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `[]`), nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
-		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
-	}
-}
-
-func TestASandboxGroupOffersTheSandboxActionsAndRunsThem(t *testing.T) {
-	groups := sandboxGroups(t, sandboxNamespace(t, kube, true), `["create"]`)
-	byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, bound := byGroup["test-mcp"]; bound || len(byGroup) != 1 {
-		t.Errorf("executors are bound to %v, want the sandbox group alone", byGroup)
-	}
-	router := executors{catalog: groups, byGroup: byGroup}
-	if executor, ready := router.Route(store.ActionIdentity{Group: "test-sandbox", Name: "create"}); executor == nil || !ready {
-		t.Errorf("create routes to %v, %t; want the sandbox group's executor, ready", executor, ready)
-	}
-}
-
-func TestAStartupCheckRefusesASandboxGroup(t *testing.T) {
-	unsafe := func(err error) bool {
-		var refusal *sandbox.TemplateError
-		return errors.As(err, &refusal)
-	}
-	for _, test := range []struct {
-		name           string
-		automountToken bool
-		directTools    string
-		refused        func(error) bool
-	}{
-		{"whose template exposes a ServiceAccount token", true, "[]", unsafe},
-		{"whose direct tools name an Action it does not offer", false, `["create", "test-unoffered"]`, func(err error) bool { return err != nil }},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			namespace := sandboxNamespace(t, kube, false)
-			if test.automountToken {
-				templates := kube.Clientset.CoreV1().PodTemplates(namespace)
-				template, err := templates.Get(t.Context(), "test-template", metav1.GetOptions{})
-				if err != nil {
-					t.Fatal(err)
-				}
-				template.Template.Spec.AutomountServiceAccountToken = &test.automountToken
-				if _, err := templates.Update(t.Context(), template, metav1.UpdateOptions{}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			groups := sandboxGroups(t, namespace, test.directTools)
-			if byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil); !test.refused(err) {
-				t.Errorf("sandboxExecutors() = %v, %v; want it refused", byGroup, err)
-			}
-		})
 	}
 }
 

@@ -324,18 +324,18 @@ it("leaves the disclosure off a card whose opened version would add nothing", as
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const read = actionRequest(ActionState.DECISION_PENDING, 8, "sandbox", "get", {
-    arguments: { name: "test-sandbox" },
-    title: "inspect the test sandbox",
+  const read = actionRequest(ActionState.DECISION_PENDING, 8, "kubernetes_admin", "pods_get", {
+    arguments: { name: "test-pod", namespace: "test-apps" },
+    title: "inspect the test Pod",
   });
-  const unparsed = actionRequest(ActionState.DECISION_PENDING, 9, "sandbox", "get", {
-    arguments: { name: "test-sandbox", test_extra: "shown on opening" },
-    title: "inspect the test sandbox with an unknown argument",
+  const unparsed = actionRequest(ActionState.DECISION_PENDING, 9, "kubernetes_admin", "pods_get", {
+    arguments: { name: "test-pod", namespace: "test-apps", test_extra: "shown on opening" },
+    title: "inspect the test Pod with an unknown argument",
   });
   await sendActionRequests([read, unparsed]);
 
   expect(container.querySelector(`button[aria-label="Expand ${read.title}"]`)).toBeNull();
-  expect(container.textContent).toContain("Inspect sandbox test-sandbox");
+  expect(container.textContent).toContain("Get Pod test-apps/test-pod");
   expect(container.textContent).toContain(read.title);
   expect(container.querySelector(`button[aria-label="Approve ${read.title}"]`)).not.toBeNull();
   expect(container.querySelector(`button[aria-label="Deny ${read.title}"]`)).not.toBeNull();

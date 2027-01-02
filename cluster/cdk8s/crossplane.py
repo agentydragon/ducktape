@@ -52,7 +52,7 @@ LITELLM_PROVIDER_OUTPUT_DIR = f"{GENERATED_ROOT}/{LITELLM_PROVIDER_KUSTOMIZATION
 LITELLM_PROVIDER_PACKAGE = litellm_release.PACKAGE_REFERENCE
 OPENTOFU_PROVIDER_KUSTOMIZATION_NAME = "crossplane-provider-opentofu"
 OPENTOFU_PROVIDER_OUTPUT_DIR = f"{GENERATED_ROOT}/{OPENTOFU_PROVIDER_KUSTOMIZATION_NAME}"
-OPENTOFU_PROVIDER_PACKAGE = "xpkg.upbound.io/upbound/provider-opentofu:v1.2.0"
+OPENTOFU_PROVIDER_PACKAGE = "xpkg.upbound.io/upbound/provider-opentofu:v1.2.1"
 # `tf/gitops/gitlab` reflects this Secret into NAMESPACE.
 GITLAB_PULL_SECRETS = (ProviderSpecPackagePullSecrets(name=image_automation.GITLAB_PULL_SECRET),)
 _PROVIDER_HEALTH = KustomizationSpecHealthCheckExprs(

@@ -410,9 +410,8 @@ the Codex app-server, but Claude would still share the fate of its children. Whe
 the Codex executor container remains open.
 
 An execution-only target could be a managed Pod or VM, or eventually an enrolled laptop.
-The [Action box proposal](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)
-explores sharing provisioning and execution while preserving the
-[Action box authority contract](../action_service/sandbox/README.md#the-contract).
+[Command authorization](service_and_storage_boundaries.md#who-can-run-commands-in-an-environment)
+follows the target's current Identity binding.
 
 <a id="storage"></a>
 

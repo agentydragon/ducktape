@@ -208,6 +208,13 @@ visual("test_profiled_action_requires_full_review", "both", async (page, capture
   await expect(page.getByTestId("action-execution-profile")).toContainText("Execution profile · action_service");
   for (const name of ["Approve", "Deny"]) await expect(page.getByRole("button", { name, exact: true })).toBeEnabled();
   await capture({ checkpoint: "profiled-action-details", target: page.locator("#app") });
+  const topbar = page.locator(".agentplane-topbar");
+  await expect(topbar.getByRole("heading", { name: "Action details", exact: true })).toBeVisible();
+  await expect(topbar.getByRole("button", { name: "Back to the previous page" })).toBeVisible();
+  await expect(
+    page.locator(".agentplane-shell-main-content").getByRole("heading", { name: "Action details", exact: true })
+  ).toHaveCount(0);
+  await capture({ checkpoint: "action-details-header", target: topbar, clearHover: true });
 });
 
 visual("test_named_operator_action_shows_the_selected_identity", "both", async (page, capture) => {

@@ -63,7 +63,7 @@ type ToolAnnotations struct {
 	OpenWorldHint   *bool
 }
 
-// Binding is where a group's Actions run: an MCPBinding, a PodBinding or a ServiceBinding.
+// Binding is where a group's Actions run: an MCPBinding or a ServiceBinding.
 type Binding interface{ isBinding() }
 
 // MCPBinding reaches a reviewed upstream MCP server.
@@ -84,19 +84,6 @@ func (b MCPBinding) WithPresentation(name string, definition ActionDefinition) A
 	return definition
 }
 
-// PodBinding runs the sandbox Actions in this service, as their caller, in boxes stamped from PodTemplates.
-type PodBinding struct {
-	// Description is the executor as a caller sees it.
-	Description string
-	// Namespace is where boxes run and are exec'd.
-	Namespace string
-	// Templates are the boxes a caller may create: each names a PodTemplate in Namespace and says what a box made
-	// from it holds, for the caller choosing one.
-	Templates         map[string]string
-	MaxTimeoutSeconds int
-	MaxOutputBytes    int
-}
-
 // ServiceBinding is a GRPC or HISTORY_WAIT group's executor.
 type ServiceBinding struct {
 	Kind        action_servicepb.ExecutorKind
@@ -108,7 +95,6 @@ type ServiceBinding struct {
 }
 
 func (MCPBinding) isBinding()     {}
-func (PodBinding) isBinding()     {}
 func (ServiceBinding) isBinding() {}
 
 // Group is the unit of discovery and ownership: one executor binding, many Actions.
@@ -381,11 +367,6 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 		return MCPBinding{
 			Description: s.GetDescription(), Config: proto.CloneOf(config),
 			PresentationBindingID: s.GetPresentationBindingId(), PresentationContracts: maps.Clone(s.GetPresentationContracts()),
-		}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:
-		return PodBinding{
-			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
-			MaxTimeoutSeconds: int(s.GetMaxTimeout().GetSeconds()), MaxOutputBytes: int(s.GetMaxOutputBytes()),
 		}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT, action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC:
 		return ServiceBinding{
