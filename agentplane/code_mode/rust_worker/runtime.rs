@@ -154,15 +154,13 @@ mod tests {
     }
 
     #[test]
-    fn abandoned_timer_frees_a_slot_and_cleared_queued_timer_is_not_sent() {
+    fn pending_timer_does_not_take_a_callback_slot() {
         let mut cell = Cell::start(
             r#"
-                const sent = setTimeout(() => text("sent timer"));
-                const queued = setTimeout(() => text("queued timer"));
+                const timer = setTimeout(() => text("timer output"));
                 text("first output");
-                clearTimeout(queued);
-                clearTimeout(sent);
                 text("second output");
+                clearTimeout(timer);
                 exit();
             "#,
             b"[]",
@@ -173,12 +171,14 @@ mod tests {
             request: Request::Timer(_),
         }) = cell.requests.blocking_recv()
         else {
-            panic!("missing first timer");
+            panic!("missing timer");
         };
+        // Leave the timer unsettled. The first output still reaches the reactor
+        // while the timer is live and the second waits for its own slot.
+        cell.expect_text("first output");
         assert!(
             matches!(cell.requests.blocking_recv(), Some(FromIsolate::Abandon(abandoned)) if abandoned == id)
         );
-        cell.expect_text("first output");
         cell.expect_text("second output");
         cell.finish();
     }

@@ -132,6 +132,8 @@ struct Pending {
 struct State {
     outbound: mpsc::UnboundedSender<FromIsolate>,
     pending: HashMap<u64, Pending>,
+    // The worker reactor owns timers; they don't use supervisor callback slots.
+    timers: HashMap<u64, v8::Global<v8::PromiseResolver>>,
     // IDs grow in dispatch order. Keep queued payloads on the V8 heap.
     queued: BTreeMap<u64, v8::Global<v8::String>>,
     required_failure: Option<String>,
@@ -157,8 +159,8 @@ fn send_request(state: &State, id: u64, op: Operation) -> anyhow::Result<()> {
         .map_err(|_| anyhow::anyhow!(REQUEST_CHANNEL_CLOSED))
 }
 
-// Called after a sent request settles or is abandoned, before JS can dispatch
-// another request ahead of the queue.
+// Called after a supervisor callback settles, before JS can dispatch another
+// callback ahead of the queue.
 fn refill(scope: &mut v8::PinScope<'_, '_>) -> anyhow::Result<()> {
     let (id, encoded) = {
         let mut state = scope
@@ -230,23 +232,24 @@ fn dispatch(
             .get_slot::<RefCell<State>>()
             .expect("Code Mode isolate state")
             .borrow_mut();
-        let queued = state.pending.len() - state.queued.len() >= state.max_pending;
         state.next += 1;
         let id = state.next;
-        state.pending.insert(
-            id,
-            Pending {
-                resolver: v8::Global::new(scope, resolver),
-                required,
-            },
-        );
-        let result = if queued {
-            state.queued.insert(id, v8::Global::new(scope, encoded));
-            Ok(())
-        } else {
+        let resolver = v8::Global::new(scope, resolver);
+        let result = if matches!(op, Operation::Timer { .. }) {
             let result = send_request(&state, id, op);
-            if result.is_err() {
-                state.pending.remove(&id);
+            if result.is_ok() {
+                state.timers.insert(id, resolver);
+            }
+            result
+        } else {
+            let result = if state.pending.len() - state.queued.len() >= state.max_pending {
+                state.queued.insert(id, v8::Global::new(scope, encoded));
+                Ok(())
+            } else {
+                send_request(&state, id, op)
+            };
+            if result.is_ok() {
+                state.pending.insert(id, Pending { resolver, required });
             }
             result
         };
@@ -271,18 +274,12 @@ fn abandon(
         return;
     };
     let (id, _) = id.u64_value();
-    {
-        let mut state = scope
-            .get_slot::<RefCell<State>>()
-            .expect("Code Mode isolate state")
-            .borrow_mut();
-        if state.pending.remove(&id).is_none() || state.queued.remove(&id).is_some() {
-            return;
-        }
+    let mut state = scope
+        .get_slot::<RefCell<State>>()
+        .expect("Code Mode isolate state")
+        .borrow_mut();
+    if state.timers.remove(&id).is_some() {
         let _ = state.outbound.send(FromIsolate::Abandon(id));
-    }
-    if let Err(err) = refill(scope) {
-        throw(scope, &err.to_string());
     }
 }
 
@@ -304,27 +301,28 @@ fn settle(
     id: u64,
     result: Result<Option<Vec<u8>>, String>,
 ) -> anyhow::Result<()> {
-    let pending = scope
-        .get_slot::<RefCell<State>>()
-        .expect("Code Mode isolate state")
-        .borrow_mut()
-        .pending
-        .remove(&id);
-    let Some(Pending { resolver, required }) = pending else {
-        return Ok(());
-    };
-    if let Err(error) = &result
-        && required
-    {
-        scope
+    let (resolver, frees_callback_slot) = {
+        let mut state = scope
             .get_slot::<RefCell<State>>()
             .expect("Code Mode isolate state")
-            .borrow_mut()
-            .required_failure
-            .get_or_insert_with(|| error.clone());
+            .borrow_mut();
+        if let Some(Pending { resolver, required }) = state.pending.remove(&id) {
+            if let Err(error) = &result
+                && required
+            {
+                state.required_failure.get_or_insert_with(|| error.clone());
+            }
+            (resolver, true)
+        } else if let Some(resolver) = state.timers.remove(&id) {
+            (resolver, false)
+        } else {
+            return Ok(());
+        }
+    };
+    if frees_callback_slot {
+        // exit() terminates JS but still waits for required callbacks.
+        refill(scope)?;
     }
-    // exit() terminates JS but still waits for required callbacks.
-    refill(scope)?;
     if scope.is_execution_terminating() {
         return Ok(());
     }
@@ -418,6 +416,7 @@ pub fn run(
     isolate.set_slot(RefCell::new(State {
         outbound,
         pending: HashMap::new(),
+        timers: HashMap::new(),
         queued: BTreeMap::new(),
         required_failure: None,
         max_pending: input.max_pending,
