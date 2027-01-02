@@ -2,8 +2,8 @@
 
 **Proposal for review.** Use UIDs for exact references and explicit alternatives for
 dynamic selectors. Evaluators already [match UIDs alone](../policy/SPEC.md#where-names-still-matter),
-but the [current policy types](../policy/api/policy_types.proto) keep name fields and conjunctive
-Environment selectors. The YAML below illustrates the
+but an `EnvironmentSelector` in the [current policy types](../policy/api/policy_types.proto) still
+ANDs its `environment` and `bound_identity` implicitly. The YAML below illustrates the
 proposed contract, not the current typed grants.
 
 ## Who can do what
@@ -17,7 +17,7 @@ Other active grants still apply.
 Resolve names in the authoring UI, CLI or declaration controller. Show the resolved
 UID before approval and commit that same UID. A rename leaves access intact. A
 same-name replacement gets a different UID. A reconciler configured to follow
-replacements must [write a new pin](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
+replacements must write a new pin.
 A policy reader never resolves a missing pin by name. Audit records can retain names
 for display.
 
