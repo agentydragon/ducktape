@@ -216,6 +216,29 @@ def test_raw_batch_retains_successes_and_retries_only_rate_limited_ids() -> None
     assert transport.batch_calls == [["a", "b", "c"], ["b", "c"]]
 
 
+def test_batch_waits_for_longest_server_delay_and_logs_first_response(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("time.sleep", sleeps.append)
+    message = "Retry after 2020-01-01T00:00:00Z"
+    transport = _MockTransport(
+        [
+            {"a": _Outcome(429, {"error": {"message": message}}), "b": _http_error(503, retry_after="7")},
+            {"a": _http_error(429, retry_after="invalid"), "b": _ok("b")},
+            {"a": _ok("a")},
+        ]
+    )
+
+    _, errors = _client(transport).get_messages_raw_batch(["a", "b"], 2)
+
+    assert not errors
+    assert sleeps == [7, 4]  # Server delay, then exponential backoff for the malformed hint.
+    stderr = capsys.readouterr().err
+    assert "Retry timestamp: 2020-01-01T00:00:00Z" in stderr
+    assert message in stderr
+
+
 def test_raw_batch_reports_rate_limit_exhaustion_and_unattempted_ids() -> None:
     rate_limit = _http_error(429, retry_after="0")
     transport = _MockTransport([{"a": _ok("a"), "b": rate_limit}, *[{"b": rate_limit} for _ in range(9)]])

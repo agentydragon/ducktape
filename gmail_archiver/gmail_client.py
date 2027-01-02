@@ -29,53 +29,39 @@ def _is_rate_limit_error(exception: Exception | None) -> TypeGuard[HttpError]:
     return isinstance(exception, HttpError) and exception.resp.status in (429, 503)
 
 
-def _get_retry_after(exception: HttpError) -> tuple[int | None, dict]:
-    """Extract Retry-After timing from rate limit error.
+@dataclass(frozen=True)
+class _RateLimit:
+    status: int
+    body: object
+    seconds: int | None = None
+    timestamp: str | None = None
 
-    Gmail API may provide retry timing in Retry-After header or error message body.
-    Returns (seconds_to_wait, debug_info) where seconds_to_wait is None if not found.
-    """
-    debug_info: dict = {}
 
-    debug_info["status"] = exception.resp.status
-    debug_info["headers"] = dict(exception.resp)  # Convert to dict for easier viewing
-
+def _rate_limit(error: HttpError) -> _RateLimit:
+    """Prefer Retry-After seconds to Gmail's timestamp in the error message."""
+    status = error.resp.status
     try:
-        debug_info["body"] = json.loads(exception.content.decode("utf-8"))
-    except json.JSONDecodeError, UnicodeDecodeError, AttributeError:
-        # Fall back to raw string if JSON parsing fails
-        try:
-            debug_info["body"] = exception.content.decode("utf-8", errors="replace")[:500]
-        except AttributeError:
-            debug_info["body"] = None
+        body = json.loads(error.content.decode("utf-8"))
+    except json.JSONDecodeError, UnicodeDecodeError:
+        body = error.content.decode("utf-8", errors="replace")[:500]
 
-    # Check for Retry-After header (can be seconds or HTTP date)
-    retry_after = exception.resp.get("retry-after") or exception.resp.get("Retry-After")
-    if retry_after:
+    header = error.resp.get("retry-after") or error.resp.get("Retry-After")
+    if header:
         try:
-            return int(retry_after), debug_info
+            return _RateLimit(status, body, int(header))
         except ValueError, TypeError:
             pass
 
-    # Check for "Retry after" timestamp in error body
-    # Gmail may include: "Retry after 2024-02-26T12:16:36.009Z" in error message
-    if isinstance(debug_info.get("body"), dict):
-        try:
-            error_message = debug_info["body"].get("error", {}).get("message", "")
-            if (
-                isinstance(error_message, str)
-                and "Retry after" in error_message
-                and (match := re.search(r"Retry after (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)", error_message))
-            ):
-                retry_timestamp = datetime.fromisoformat(match.group(1))
-                now = datetime.now(UTC)
-                seconds_to_wait = max(0, int((retry_timestamp - now).total_seconds()))
-                debug_info["retry_timestamp"] = match.group(1)
-                return seconds_to_wait, debug_info
-        except Exception as e:
-            debug_info["parse_error"] = str(e)
-
-    return None, debug_info
+    match body:
+        case {"error": {"message": str(message)}}:
+            if match := re.search(r"Retry after (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)", message):
+                try:
+                    delay = datetime.fromisoformat(match[1]) - datetime.now(UTC)
+                except ValueError:
+                    pass
+                else:
+                    return _RateLimit(status, body, max(0, int(delay.total_seconds())), match[1])
+    return _RateLimit(status, body)
 
 
 @dataclass
@@ -84,63 +70,36 @@ class _MessageBatchAttempt[T]:
     errors: dict[str, tuple[Exception | None, str]]
     individual_retry_ids: set[str]
 
-    @property
-    def rate_limit_errors(self) -> list[HttpError]:
-        return [exc for exc, _ in self.errors.values() if _is_rate_limit_error(exc)]
+
+def _batch_limits(retry_state: RetryCallState) -> list[_RateLimit]:
+    assert retry_state.outcome is not None
+    return cast(list[_RateLimit], retry_state.outcome.result())
 
 
 def _wait_for_message_batch(retry_state: RetryCallState) -> float:
-    assert retry_state.outcome is not None
-    retry_after_values = [
-        seconds
-        for error in retry_state.outcome.result().rate_limit_errors
-        if (seconds := _get_retry_after(error)[0]) is not None
-    ]
-    if retry_after_values:
-        return max(retry_after_values)
-    return wait_exponential(multiplier=2, max=60)(retry_state)
+    delays = [limit.seconds for limit in _batch_limits(retry_state) if limit.seconds is not None]
+    return max(delays) if delays else wait_exponential(multiplier=2, max=60)(retry_state)
 
 
 def _log_message_batch_retry(retry_state: RetryCallState) -> None:
-    assert retry_state.outcome is not None
     assert retry_state.next_action is not None
-    retry_results = [_get_retry_after(error) for error in retry_state.outcome.result().rate_limit_errors]
-
+    limits = _batch_limits(retry_state)
     if retry_state.attempt_number == 1:
-        _, first_debug = retry_results[0]
-        if first_debug:
-            print("\n[i] Rate limit response details:", file=sys.stderr)
-            if "status" in first_debug:
-                print(f"    Status: {first_debug['status']}", file=sys.stderr)
-            if "retry_timestamp" in first_debug:
-                print(f"    Retry timestamp: {first_debug['retry_timestamp']}", file=sys.stderr)
-            if "body" in first_debug:
-                body_str = (
-                    json.dumps(first_debug["body"], indent=2)
-                    if isinstance(first_debug["body"], dict)
-                    else str(first_debug["body"])
-                )
-                print(f"    Response body: {body_str}", file=sys.stderr)
-            print(file=sys.stderr, flush=True)
+        first = limits[0]
+        print("\n[i] Rate limit response details:", file=sys.stderr)
+        print(f"    Status: {first.status}", file=sys.stderr)
+        if first.timestamp:
+            print(f"    Retry timestamp: {first.timestamp}", file=sys.stderr)
+        body = json.dumps(first.body, indent=2) if isinstance(first.body, dict) else str(first.body)
+        print(f"    Response body: {body}\n", file=sys.stderr)
 
-    wait_time = retry_state.next_action.sleep
-    if any(seconds is not None for seconds, _ in retry_results):
-        print(
-            f"⚠️  Rate limited (attempt {retry_state.attempt_number}), server says retry after {wait_time}s...",
-            file=sys.stderr,
-            flush=True,
-        )
-    else:
-        print(
-            f"⚠️  Rate limited (attempt {retry_state.attempt_number}), retrying batch in {wait_time:.1f}s...",
-            file=sys.stderr,
-            flush=True,
-        )
-
-
-def _return_last_message_batch[T](retry_state: RetryCallState) -> _MessageBatchAttempt[T]:
-    assert retry_state.outcome is not None
-    return cast(_MessageBatchAttempt[T], retry_state.outcome.result())
+    wait = retry_state.next_action.sleep
+    detail = (
+        f"server says retry after {wait}s"
+        if any(limit.seconds is not None for limit in limits)
+        else f"retrying batch in {wait:.1f}s"
+    )
+    print(f"⚠️  Rate limited (attempt {retry_state.attempt_number}), {detail}...", file=sys.stderr, flush=True)
 
 
 class GmailClient:
@@ -254,7 +213,7 @@ class GmailClient:
         for batch in batches:
             pending_ids = list(batch)
 
-            def fetch_pending_batch() -> _MessageBatchAttempt[T]:
+            def fetch_pending_batch() -> list[_RateLimit]:
                 nonlocal pending_ids
                 current_attempt = self._get_message_batch(pending_ids, message_format, parse_response)
 
@@ -266,22 +225,23 @@ class GmailClient:
                     errors[msg_id] = error
                     if msg_id in current_attempt.individual_retry_ids:
                         individual_retry_ids.add(msg_id)
-                pending_ids = [
-                    msg_id
+                limited = {
+                    msg_id: _rate_limit(exception)
                     for msg_id, (exception, _) in current_attempt.errors.items()
                     if _is_rate_limit_error(exception)
-                ]
-                return current_attempt
+                }
+                pending_ids = list(limited)
+                return list(limited.values())
 
-            batch_attempt = Retrying(
-                retry=retry_if_result(lambda attempt: bool(attempt.rate_limit_errors)),
+            exhausted = Retrying(
+                retry=retry_if_result(bool),
                 stop=stop_after_attempt(10),
                 wait=_wait_for_message_batch,
                 before_sleep=_log_message_batch_retry,
-                retry_error_callback=_return_last_message_batch,
+                retry_error_callback=_batch_limits,
             )(fetch_pending_batch)
 
-            if batch_attempt.rate_limit_errors:
+            if exhausted:
                 for remaining_batch in batches:
                     for msg_id in remaining_batch:
                         errors[msg_id] = (None, "Not fetched because an earlier batch exhausted rate-limit retries")
