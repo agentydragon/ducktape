@@ -227,8 +227,21 @@ and CI or focused evidence (including source probes where used). For a
 migration, describe the local change, affected consumers and remaining rollout
 work. Link related PRs and shared blockers.
 
-Account for every candidate: current, intentionally pinned (with its owner or
-reason), merged, ready to merge, awaiting a named check, or held for a specific
-evidenced reason. While babysitting PRs, follow pending checks through to a
+### Account for every candidate
+
+Keep the inventory as a list with one row per pin: the version we have, the newest
+eligible one and its outcome. The audit is complete when every row is one of these:
+
+- current, or intentionally pinned (with its owner or reason);
+- merged, or in an open PR that is ready or a draft awaiting a named check;
+- held for a specific reason you have evidence for: a failing target, an upstream
+  incompatibility, or a release that is too new.
+
+"Not looked at yet", "large" and "needs testing" are not outcomes. Read the upgrade
+notes, make the change and run what you can. If only a real system can show the rest,
+open a draft that says what to test. If you can't reach something you need, name the
+exact access that is missing.
+
+While babysitting PRs, follow pending checks through to a
 readiness decision. Tell the maintainer when work becomes mergeable, a conflict
 is repaired, a material failure is found, or a decision needs their input.
