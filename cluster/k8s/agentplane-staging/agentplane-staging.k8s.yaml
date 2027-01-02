@@ -8506,9 +8506,11 @@ data:
 
     Check `.subscription.cancelled` and verify acceptance with the second call. Then read the current checks
     and existing PR feedback on GitHub. Earlier comments are not replayed. Read conversation comments with
-    `GET /repos/OWNER/REPO/issues/NUMBER/comments`, inline review comments with
-    `GET /repos/OWNER/REPO/pulls/NUMBER/comments`, and submitted reviews with
-    `GET /repos/OWNER/REPO/pulls/NUMBER/reviews`, using the base repository and PR number.
+    `GET /repos/OWNER/REPO/issues/NUMBER/comments?per_page=100`, inline review comments with
+    `GET /repos/OWNER/REPO/pulls/NUMBER/comments?per_page=100`, and submitted reviews with
+    `GET /repos/OWNER/REPO/pulls/NUMBER/reviews?per_page=100`, using the base repository and PR number.
+    For each endpoint, read every page by following `rel="next"` in the `Link` response header until
+    there is no next link.
 
     For a narrower watch, use just the matching `source.github.events` entries:
 
