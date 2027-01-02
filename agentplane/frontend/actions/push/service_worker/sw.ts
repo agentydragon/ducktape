@@ -1,7 +1,13 @@
 import { fromBinary } from "@bufbuild/protobuf";
 import { ActionState, Verdict, type ActionRequest } from "../../../../action_service/api/action_service_pb";
 import { ApprovalPushSchema } from "../../../../action_service/api/web_push_service_pb";
-import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequests } from "../../client";
+import {
+  decideActionById,
+  getAction,
+  getIntegrationPreviewNames,
+  hasActionRequests,
+  summarizeActionRequests,
+} from "../../client";
 import { notificationDecision } from "../../notifications/decision";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
 import { executionPrincipal } from "../../presentation";
@@ -41,11 +47,20 @@ function detailsUrl(requestId: string): string {
   return `/#/actions/${encodeURIComponent(requestId)}`;
 }
 
-async function fetchPending(): Promise<ActionRequest[] | null> {
+async function fetchPendingSummary(): Promise<{ requests: ActionRequest[]; count: number } | null> {
   try {
-    return await listActionRequests(ActionState.DECISION_PENDING, fetch);
+    return await summarizeActionRequests(ActionState.DECISION_PENDING, LISTED_TITLES, fetch);
   } catch {
     /* Offline delivery still opens the app without offering stale decisions. */
+  }
+  return null;
+}
+
+async function hasPendingRequests(): Promise<boolean | null> {
+  try {
+    return await hasActionRequests(ActionState.DECISION_PENDING, fetch);
+  } catch {
+    /* A failed existence check must not dismiss a possibly current notification. */
   }
   return null;
 }
@@ -59,8 +74,8 @@ async function closePending(revision: number): Promise<void> {
 async function dismissFromWatch(): Promise<void> {
   // A slow tab may report an older snapshot. Recheck before invalidating an in-flight preview.
   const revision = pendingRevision;
-  const pending = await fetchPending();
-  if (revision === pendingRevision && pending?.length === 0) await closePending(++pendingRevision);
+  const pending = await hasPendingRequests();
+  if (revision === pendingRevision && pending === false) await closePending(++pendingRevision);
 }
 
 self.addEventListener("message", (event) => {
@@ -72,7 +87,7 @@ async function showPending(change: "show" | "retract"): Promise<void> {
   // that something changed. Current authority decides what is shown; an expired session gets a
   // generic notification that deep-links to reauthentication, never decision buttons.
   const revision = ++pendingRevision;
-  const pending = await fetchPending();
+  const pending = await fetchPendingSummary();
   if (revision !== pendingRevision) return;
   const options: NotificationOptions = {
     tag: PENDING_TAG,
@@ -88,14 +103,15 @@ async function showPending(change: "show" | "retract"): Promise<void> {
     });
     return;
   }
-  if (pending.length === 0) {
+  if (pending.count === 0) {
     // An already queued push can arrive after the last decision.
     await closePending(revision);
     return;
   }
 
-  if (pending.length === 1) {
-    const [request] = pending;
+  if (pending.count === 1) {
+    const request = pending.requests[0];
+    if (!request) throw new Error("The pending Action summary omitted its only request.");
     const kind = notificationPreviewKind(request);
     const previews = kind ? await integrationPreviewNames(kind, request) : undefined;
     const content = await formatActionNotification(
@@ -134,10 +150,10 @@ async function showPending(change: "show" | "retract"): Promise<void> {
   } else {
     const records = recordNames(AbortSignal.timeout(RECORD_LOOKUP_TIMEOUT_MS));
     const listed = await Promise.all(
-      pending.slice(0, LISTED_TITLES).map((request) => formatActionNotification(request, undefined, records))
+      pending.requests.map((request) => formatActionNotification(request, undefined, records))
     );
     if (revision !== pendingRevision) return;
-    await self.registration.showNotification(`${pending.length} Actions waiting`, {
+    await self.registration.showNotification(`${pending.count} Actions waiting`, {
       ...options,
       body: listed.map(({ title }) => title).join("\n"),
       data: { kind: "summary" } satisfies NoticeData,

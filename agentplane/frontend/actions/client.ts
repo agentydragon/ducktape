@@ -81,24 +81,43 @@ function validateActionRequest(value: ActionRequest): ActionRequest {
 // The service's largest page of QueryActionRequests.
 const QUERY_PAGE_SIZE = 128;
 
-/** Every request in `state` (or in any state), following the service's pages to the last. */
-export async function listActionRequests(
-  state?: ActionState,
+/** Whether at least one request in `state` exists, without fetching any additional rows or pages. */
+export async function hasActionRequests(state: ActionState, fetcher: Fetcher = fetchWithLogin): Promise<boolean> {
+  const response = await actionClient(fetcher).queryActionRequests({
+    limit: 1,
+    states: [state],
+    page: { case: undefined },
+  });
+  return response.actionRequests.length > 0;
+}
+
+/** Counts every request in `state`, retaining only the first `retainedLimit` requests. */
+export async function summarizeActionRequests(
+  state: ActionState,
+  retainedLimit: number,
   fetcher: Fetcher = fetchWithLogin
-): Promise<ActionRequest[]> {
+): Promise<{ requests: ActionRequest[]; count: number }> {
+  if (!Number.isSafeInteger(retainedLimit) || retainedLimit < 0) {
+    throw new RangeError("The retained Action request count must be a non-negative safe integer.");
+  }
   const client = actionClient(fetcher);
   const requests: ActionRequest[] = [];
+  let count = 0;
   let cursor: string | undefined;
   do {
     const response = await client.queryActionRequests({
       limit: QUERY_PAGE_SIZE,
-      states: state === undefined ? [] : [state],
+      states: [state],
       page: cursor === undefined ? { case: undefined } : { case: "cursor", value: cursor },
     });
-    requests.push(...response.actionRequests.map(validateActionRequest));
+    count += response.actionRequests.length;
+    for (const request of response.actionRequests) {
+      if (requests.length >= retainedLimit) break;
+      requests.push(validateActionRequest(request));
+    }
     cursor = response.nextCursor;
   } while (cursor !== undefined);
-  return requests;
+  return { requests, count };
 }
 
 export async function listActionGroups(): Promise<ActionGroup[]> {
