@@ -1,11 +1,12 @@
 # Sampler
 
 An independent, opt-in runner type backed by its own PostgreSQL database. The sampler owns the
-Responses, Chat Completions, and native Anthropic Messages loops and lazily starts one shared pinned **Codex 0.171.0** JavaScript host for many
-logical Sessions. `store()` / `load()` values persist across cells and idle turns in that host's
-memory. Each code-mode cell runs in a fresh V8 isolate with no JavaScript globals shared between
-cells, and provider continuation remains in the sampler. `notify()` outputs are queued durably and
-enter the conversation where Codex would place them ([SPEC.md](SPEC.md)). Shell, stdin, patch, `view_image` and
+Responses, Chat Completions, and native Anthropic Messages loops. It schedules JavaScript cells
+through the PostgreSQL Code Mode pool. A separate supervisor starts a fresh
+[worker](../code_mode/rust_worker/README.md) for each cell. JavaScript globals are private to
+the cell; use `await store()` and `await load()` for Session-scoped values in PostgreSQL.
+The sampler queues `notify()` outputs durably for the active turn ([SPEC.md](SPEC.md)).
+Shell, stdin, patch, `view_image` and
 filesystem operations use the typed `Executor` API. The service terminates at the Environment's Runner;
 Environments proxies that same contract when production routing and caller authorization are needed.
 The Runner's Environment-local adapter connects it to the loopback exec-server. Existing wrapped Codex and Claude
@@ -26,8 +27,8 @@ Its `internal/executor/transport` package owns the Runner connection, session ha
 typed process and file RPCs; narrow bindings keep durable session transitions in the Store.
 
 The service, sampling loop and persistence are implemented in Go. History export lives in the
-`historyexport` package and reaches sampler state through its durable outbox interface. The
-JavaScript host is the pinned upstream Codex binary. Python is used only by the acceptance fixtures.
+`historyexport` package and reaches sampler state through its durable outbox interface.
+Python is used only by the acceptance fixtures.
 
 `internal/sessionstore` owns durable Session state, transactions, request preparation and recovery.
 The runtime supplies a concrete provider-request recipe; the Store prepares and commits it under
@@ -38,8 +39,8 @@ internals.
 `internal/residentruntime` owns replica scheduling, capacity, recovery scans and coordinated drain.
 Its `session` package owns each resident driver, provider I/O, the Code Mode binding and lease
 claim, heartbeat and release. A scheduler-owned slot coordinates each driver with the replica;
-the scheduler joins all drivers before closing the shared host. `internal/rpc` owns authentication/admission, status mapping and request/event
-streaming. `cmd` composes these concrete owners and the History exporter. Public RPC, provider
+the scheduler joins all drivers before shutdown. `internal/rpc` owns authentication, admission,
+status mapping and request/event streaming. `cmd` composes these concrete owners and the History exporter. Public RPC, provider
 protocol and export contracts remain in `api`, `protocol`, `providers` and `historyexport`; there
 is no Go implementation package at the service root.
 
@@ -79,16 +80,15 @@ see the [upgrade instructions](../postgres/background/README.md#squashes).
 
 See [effect recovery](docs/effect_json_rollout.md) for settlement nullness and retry suppression.
 
-`//agentplane/sampler/cmd:service_image` packages the service and pinned code-mode host.
+`//agentplane/sampler/cmd:service_image` packages the Sampler, not the supervisor or worker.
 The [k3s acceptance scenarios](../system_tests/README.md#central-sampler) run that image in its
 own Pod, migrate before serving, and use service SVIDs over mTLS for
-Environments and History. The service and its shared JavaScript host use the Pod container's aggregate
-CPU and memory limits.
+Environments and History. To execute cells, run the Code Mode supervisor against the same database.
 
 Server-owned configuration names the service, provider connections and credential sources,
 model contracts and per-model reasoning-effort allowlists, the rendered Agentplane
 optional `platform_instructions` and per-RPC service grants in `service_caller_methods`,
-code-mode host binary, executor-side Codex path, logs, concurrency/deadlines and limits. Each named
+Code Mode pool and cell limits, executor-side Codex path, logs, concurrency/deadlines and limits. Each named
 connection sets one `auth` method: `bearer`, `agentplane_ingress` or `anthropic_api_key`. Bearer and
 Anthropic methods require exactly one of `credential` or `credential_file`;
 `agentplane_ingress` also accepts a central sampler service SVID in `tls`, with neither credential
@@ -141,11 +141,8 @@ Optional `history_target` enables retained History export with the sampler servi
 
 `max_live_sessions` caps concurrent active-execution slots, not resident Session drivers. A replica
 retains the authoritative ownership lease, a lightweight driver and its heartbeat across idle turns
-for each Session whose JavaScript state lives in its shared host. The driver waits without consuming
-an active-execution slot. Protocol Session IDs and host generation remain stable across ordinary
-idle turns. The host starts lazily when code-mode work first needs it and multiplexes Sessions,
-while executor delegates and process-handle namespaces remain per Session. Interrupting a Session
-does not stop the shared host.
+for each Session it owns. An idle driver waits without consuming an execution slot. A Session
+lease fences the provider loop and nested tool callbacks; a separate lease fences each cell worker.
 
 Any replica may authenticate and durably admit a command. The transaction emits a payloadless
 PostgreSQL notification on `central_sampler_work`; the shared wakeups Hub also listens on
@@ -158,22 +155,17 @@ its initial scan, then scans after listener reconnects and periodically, so miss
 notifications do not strand work.
 
 During shutdown the service stops starting Session work and claiming unowned or expired Sessions,
-wakes idle residents to release their leases, then joins drivers and completes ownership release
-before stopping the shared host. The gRPC server can durably admit commands until graceful stop;
+wakes idle residents to release their leases, then joins drivers and completes ownership release.
+The gRPC server can durably admit commands until graceful stop;
 other replicas continue admitting throughout. Active effects retain the existing bounded drain and
 uncertain outcome handling. The Executor adapter separately limits each Runner to a configured number of
 open or opening streams (default 32); that is a connection limit, not a limit on resident sampler Sessions or active execution.
 See the [Executor API resource and lifecycle contract](../env/runtime/execution/SPEC.md).
 
-Host failure interrupts pending work for every attached Session; later code-mode work may start a
-fresh host, but in-flight provider or executor effects are never replayed automatically. Configure CPU
-and memory limits on the sampler container. Those limits cover the Go service and shared host, so
-container exhaustion can interrupt every active Session. PostgreSQL retains durable conversation
-and effect records, but host-memory `store()` / `load()` values and live JavaScript cells are lost
-when the shared host exits.
-
-TODO: Evaluate a stronger kernel-enforced isolation boundary for cells or Sessions if aggregate
-container limits stop meeting the production resource contract.
+A replacement Session owner can observe an existing cell without starting it again. Worker loss
+interrupts the affected cell, not every Session on a Sampler replica. The pool retains committed
+output and Session values; it cannot reconstruct a lost V8 isolate or undo external effects.
+Configure CPU and memory limits separately for the Sampler and the supervisor with its workers.
 
 ## Provider HTTP diagnostics
 
@@ -400,12 +392,12 @@ session/resume, typed RPC and transport-level no-replay behavior;
 `//agentplane/sampler/internal/sessionstore:sessionstore_test` covers Store, recovery,
 outbox and migration adoption. RPC auth/status and request-streaming tests live in
 `//agentplane/sampler/internal/rpc:unit_test` and `:integration_test`.
-`//agentplane/sampler/internal/acceptance:acceptance_test` runs the Sampler's production parts in one
-process with the pinned code-mode host, the native executor and PostgreSQL; only the provider is scripted.
+`//agentplane/sampler/internal/acceptance:acceptance_test` exercises the Sampler with the Code Mode
+supervisor and worker, the native executor, PostgreSQL and a scripted provider.
 Leaf packages have colocated test targets; `bbr test //agentplane/sampler/...` includes them
 in the Go and automated acceptance sweep. `//agentplane/history_service/internal/ingress:integration_test`
 additionally checks real sampler export and History projection across recovery. Integration targets use real PostgreSQL,
-pinned upstream host/executor processes, authenticated Environments/History and scripted provider wire
+worker and executor processes, authenticated Environments/History and scripted provider wire
 fixtures. Scripted acceptance does not establish live provider or subscription compatibility.
 Responses Lite compaction uses Codex's remote-v2 beta protocol. Anthropic uses native server-side
 on-demand compaction; choose a supporting model. The manual
@@ -425,7 +417,7 @@ and early Go tests, including the Pod and VM fixture failures.
 The `models` map binds public route IDs to a named `connection`, explicit `provider_model`,
 API contract and reasoning-effort allowlist. Connections belong to server settings; Session callers
 cannot choose endpoints or authentication. The organization Anthropic connection goes directly to
-`api.anthropic.com`, independently of the Responses proxy. Both providers use the same V8 host,
+`api.anthropic.com`, independently of the Responses proxy. Both providers use the same Code Mode pool,
 nested tools, executor, effect journal and History export.
 
 ```json
@@ -527,7 +519,7 @@ summarizes all context; positive values preserve that many completed turns and a
 Boundaries move backward over an effort control to keep signed thinking valid. The signed summary
 goes first, followed directly by the unchanged suffix. Summarized effort is restored after the next
 new user message. Compaction waits for model tool calls to be answered. Yielded cells keep running
-on their existing host. The replacement context includes a snapshot of the handles at compaction
+in their existing workers. The replacement context includes a snapshot of the handles at compaction
 commit and any queued cell notifications. Failed compaction preserves old context. Background compaction and dynamic
 definitions remain in the [task DAG](../plans/task_dag.md).
 Langfuse export is an independent deferred follow-up; native exchanges are already retained in
@@ -542,7 +534,7 @@ and encrypted-reasoning includes entirely.
 `freeform` exposes the native JavaScript `exec` custom tool and separate function `wait`.
 `json` exposes only a function `exec`: pass `{code, yield_time_ms?, max_output_tokens?}` to execute
 JavaScript, or `{cell_id, yield_time_ms?, max_output_tokens?, terminate?}` to resume or terminate a
-yielded cell. Both use the same JavaScript host, nested tools, output limits and effect journal.
+yielded cell. Both use the same worker protocol, nested tools, output limits and effect journal.
 The paired tool result reports a cell's ID on yield and its outcome on settlement without adding
 a separate inventory. From JavaScript, use the process `session_id` returned by `exec_command` to
 continue with `write_stdin`.

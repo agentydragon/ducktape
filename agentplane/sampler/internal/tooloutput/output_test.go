@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
@@ -49,32 +48,6 @@ func TestTruncateCodeModeResultKeepsImagesAndBudgetsText(t *testing.T) {
 	}
 	if !strings.Contains(items[0].Text, "tokens truncated") {
 		t.Fatalf("first text item was not middle-truncated: %q", items[0].Text)
-	}
-}
-
-func TestCellOutputPutsStatusHeaderFirst(t *testing.T) {
-	failure := "boom"
-	for _, tc := range []struct {
-		kind   ObservationKind
-		error  *string
-		status string
-		last   string
-	}{
-		{ObservationYielded, nil, "Script running with cell ID session:7", "partial"},
-		{ObservationTerminated, nil, "Script terminated", "partial"},
-		{ObservationResult, nil, "Script completed", "partial"},
-		{ObservationResult, &failure, "Script failed", "Script error:\nboom"},
-	} {
-		observation := Observation{Kind: tc.kind, Cell: CellResult{
-			CellID: "7", ContentItems: []json.RawMessage{json.RawMessage(`{"type":"input_text","text":"partial"}`)}, ErrorText: tc.error,
-		}}
-		items, err := RenderCellOutput(observation, "session:7", 10_000, 1250*time.Millisecond)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if items[0].Text != tc.status+"\nWall time 1.3 seconds\nOutput:\n" || items[len(items)-1].Text != tc.last {
-			t.Fatalf("%s output = %+v", tc.kind, items)
-		}
 	}
 }
 
