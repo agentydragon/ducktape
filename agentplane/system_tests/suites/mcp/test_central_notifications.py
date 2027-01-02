@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from uuid import uuid4
 
@@ -82,34 +81,6 @@ def _cell_output(raw: str) -> dict:
     return _json_object(result)
 
 
-async def _wait_for_direct_mailbox(
-    model: CodexModel, request: ModelRequest[ResponsesRequest], session_id: str
-) -> ModelRequest[ResponsesRequest]:
-    # Pod readiness does not wait for the Sampler's asynchronous RPC reflection.
-    # Observe a real direct read before issuing any mutations; only retry readiness.
-    script = f"""
-let ready = false;
-if (typeof tools.sessions__ReadMailbox === "function") {{
-  try {{
-    const reply = await rpc("ReadMailbox", {{session_id: {json.dumps(session_id)}}});
-    ready = reply.mailbox.session_id === {json.dumps(session_id)};
-  }} catch (error) {{
-    if (!String(error).includes("Direct RPC is unavailable")) throw error;
-  }}
-}}
-text(JSON.stringify({{ready}}));
-"""
-    try:
-        async with asyncio.timeout(60):
-            while True:
-                request, raw = await _cell(model, request, str(uuid4()), script)
-                if _cell_output(raw)["ready"]:
-                    return request
-                await asyncio.sleep(0.5)
-    except TimeoutError as exc:
-        raise AssertionError("Sampler did not discover the direct Dispatcher RPCs") from exc
-
-
 def _latest_notice(request: ModelRequest[ResponsesRequest]) -> dict:
     notices = [text for text in request.user_texts if text.startswith(_NOTICE)]
     assert notices, request.user_texts
@@ -151,10 +122,9 @@ async def test_central_notification_tools_survive_service_restarts(
         model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(model, CodexModel)
         await submit_exact_input(deployed, session_id, command_id=start_id, text="Watch the test Session close.")
-        ready = await _wait_for_direct_mailbox(model, await model.request(), session_id)
         initial = await _exec(
             model,
-            ready,
+            await model.request(),
             "test-create-watch",
             f"""
 const message = await rpc("AppendMailboxMessage", {message});
@@ -199,19 +169,19 @@ text(JSON.stringify({{message, watch}}));
         closed_cursor = closed_notice["through_at_preparation"]
         assert closed_cursor > decision_cursor
 
-        ready = await _wait_for_direct_mailbox(model, closed_request, session_id)
+        # The notice wakes the Session; its first direct call must read the inbox.
         recovered = await _exec(
             model,
-            ready,
+            closed_request,
             "test-read-and-ack-watch",
             f"""
 const create = {subscription};
 const session_id = create.session_id;
 const ref = {{session_id, subscription_id: {json.dumps(sub_id)}}};
+const read = await rpc("ReadMailbox", {{session_id}});
 const replay = await rpc("CreateSubscription", create);
 const listed = await rpc("ListSubscriptions", {{session_id}});
 const renewed = await rpc("RenewSubscription", {{subscription: ref, version: replay.subscription.version, lifetime_days: 1}});
-const read = await rpc("ReadMailbox", {{session_id}});
 const ack = await rpc("AcknowledgeMailbox", {{session_id, through_cursor: "{closed_cursor}"}});
 const cancelled = await rpc("CancelSubscription", ref);
 const message_replay = await rpc("AppendMailboxMessage", {message});
