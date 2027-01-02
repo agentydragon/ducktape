@@ -10,6 +10,7 @@ from google.protobuf import json_format
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    DOCS_URI,
     EGRESS_PROXY_URI,
     ENVIRONMENT_CONTROLLER_URI,
     HISTORY_SERVICE_URI,
@@ -134,6 +135,14 @@ def test_actions_cannot_call_reflected_policy_methods_as_a_service(
     } <= direct
 
 
+def test_docs_can_read_identities_without_policy_record_access(settings: config_pb2.Settings) -> None:
+    policy = policy_service_pb2.DESCRIPTOR.services_by_name["PolicyService"]
+    assert set(settings.service_caller_methods.callers[DOCS_URI].methods) == {
+        f"/{policy.full_name}/GetIdentity",
+        f"/{policy.full_name}/WatchIdentities",
+    }
+
+
 def test_workload_resolution_grants_and_remaining_registration_reads(
     settings: config_pb2.Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
@@ -147,6 +156,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert inference_settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     assert _reader_scopes(settings) == {
         ACTIONS_URI: {STAGING_NAMESPACE, "haku-sandbox"},
+        DOCS_URI: {STAGING_NAMESPACE},
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-gitlab-ci"},
         SESSIONS_URI: {STAGING_NAMESPACE},
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},

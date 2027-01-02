@@ -43,6 +43,7 @@ def service_caller_methods(
     readers: Iterable[str],
     writers: Iterable[str],
     managers: Iterable[str],
+    identity_readers: Iterable[str] = (),
     identity_reference_readers: Iterable[str] = (),
     watch_only_readers: Iterable[str] = (),
 ) -> config_pb2.ServiceCallerMethods:
@@ -57,6 +58,8 @@ def service_caller_methods(
             methods.append(f"{_SERVICE}/ReportPolicyBindingCondition")
     for caller in sorted(watch_only_readers):
         grants.callers[caller].methods.extend(f"{_SERVICE}/{method}" for method in _WATCH_METHODS)
+    for caller in sorted(identity_readers):
+        grants.callers[caller].methods.extend(f"{_SERVICE}/{method}" for method in ("GetIdentity", "WatchIdentities"))
     for caller in sorted(identity_reference_readers):
         grants.callers[caller].methods.append(f"{_SERVICE}/ResolveIdentityReference")
     for caller in sorted(writers):

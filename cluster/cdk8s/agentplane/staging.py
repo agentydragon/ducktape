@@ -62,6 +62,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    DOCS_URI,
     EGRESS_PROXY_URI,
     ENVIRONMENT_CONTROLLER_URI,
     HISTORY_SERVICE_URI,
@@ -1359,6 +1360,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         workload_writer_namespaces=workload_writers,
         workload_reader_namespaces={
             ACTIONS_URI: env.actions.caller_service_account_namespaces,
+            DOCS_URI: {env.namespace},
             EGRESS_PROXY_URI: workload_namespaces,
             SESSIONS_URI: {env.namespace},
             HISTORY_SERVICE_URI: {env.namespace},
