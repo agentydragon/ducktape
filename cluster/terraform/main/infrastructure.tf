@@ -216,6 +216,13 @@ locals {
     }
   }
 
+  # Kubelet image cleanup for Talos workers. The defaults are 85, 80 and no age limit.
+  worker_image_gc_config = {
+    imageGCHighThresholdPercent = 70
+    imageGCLowThresholdPercent  = 55
+    imageMaximumGCAge           = "168h"
+  }
+
   # Worker machine base — no kubernetesTalosAPIAccess (Talos rejects it on
   # workers: "feature Kubernetes Talos API Access can only be enabled on
   # control plane machines").

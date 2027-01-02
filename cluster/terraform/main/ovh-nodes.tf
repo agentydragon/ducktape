@@ -390,6 +390,11 @@ locals {
           "storage.allegedly.works/tier"          = v.storage_tier
           "storage.allegedly.works/piraeus-ready" = "true"
         }
+        # These workers keep containerd on a hard disk. Its metadata work grows with the
+        # number of stored images and delays Pod starts.
+        kubelet = merge(local.worker_machine_base.kubelet, {
+          extraConfig = local.worker_image_gc_config
+        })
       })
       cluster = local.worker_cluster_config
     })

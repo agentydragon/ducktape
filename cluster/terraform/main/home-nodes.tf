@@ -94,11 +94,7 @@ locals {
             modules = local.drbd_kernel_modules
           }
           kubelet = merge(local.worker_machine_base.kubelet, {
-            extraConfig = {
-              imageGCHighThresholdPercent = 70
-              imageGCLowThresholdPercent  = 55
-              imageMaximumGCAge           = "168h"
-            }
+            extraConfig = local.worker_image_gc_config
           })
         },
       )
