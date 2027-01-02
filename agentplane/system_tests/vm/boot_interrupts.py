@@ -259,12 +259,6 @@ def _fetch_arguments(arguments: str) -> str:
     return " ".join(fields)
 
 
-def _write_trace(path: Path, value: str) -> None:
-    # tracefs rejects O_APPEND; O_TRUNC on uprobe_events deletes *all* probes.
-    with os.fdopen(os.open(path, os.O_WRONLY), "w") as stream:
-        stream.write(value + "\n")
-
-
 def _drain_trace(
     instance: Path, destination: Path, stop: threading.Event, record: dict[str, Any], process: Path
 ) -> None:
@@ -390,14 +384,16 @@ def _capture_apic(
             instance = trace_root / "instances" / group
             instance.mkdir()
             resources.callback(cleanup, "remove trace instance", instance.rmdir)
-            _write_trace(instance / "tracing_on", "0")
-            _write_trace(instance / "buffer_size_kb", str(TRACE_BUFFER_KIB))
-            _write_trace(instance / "trace_clock", "mono")
-            _write_trace(instance / "set_event_pid", process.name)
-            _write_trace(instance / "options" / "event-fork", "1")
+            tracefs.write_control(instance / "tracing_on", "0")
+            tracefs.write_control(instance / "buffer_size_kb", str(TRACE_BUFFER_KIB))
+            tracefs.write_control(instance / "trace_clock", "mono")
+            tracefs.write_control(instance / "set_event_pid", process.name)
+            tracefs.write_control(instance / "options" / "event-fork", "1")
             # Track new threads before enumerating existing ones, so a vCPU
             # cloned by the main thread during setup is not lost to the filter.
-            _write_trace(instance / "set_event_pid", " ".join(task.name for task in (process / "task").iterdir()))
+            tracefs.write_control(
+                instance / "set_event_pid", " ".join(task.name for task in (process / "task").iterdir())
+            )
             record["trace_pid"] = int(process.name)
             record["trace_buffer_kib_per_cpu"] = TRACE_BUFFER_KIB
             for index, probe in enumerate(probes):
@@ -407,26 +403,26 @@ def _capture_apic(
                     "vector=$retval:s32" if probe.kind == "r" else _fetch_arguments(probe.arguments)
                 )
                 definition = f"{probe.kind}:{group}/{name} {process}/exe:{probe.offset:#x}{reference} {arguments}"
-                _write_trace(trace_root / "uprobe_events", definition)
+                tracefs.write_control(trace_root / "uprobe_events", definition)
                 resources.callback(
-                    cleanup, f"remove {name}", _write_trace, trace_root / "uprobe_events", f"-:{group}/{name}"
+                    cleanup, f"remove {name}", tracefs.write_control, trace_root / "uprobe_events", f"-:{group}/{name}"
                 )
             # Add this last so it is disabled before removing any registered events.
             resources.callback(
-                cleanup, "disable APIC events", _write_trace, instance / "events" / group / "enable", "0"
+                cleanup, "disable APIC events", tracefs.write_control, instance / "events" / group / "enable", "0"
             )
-            _write_trace(instance / "events" / group / "enable", "1")
+            tracefs.write_control(instance / "events" / group / "enable", "1")
             record["accepted_events"] = sorted({probe.name for probe in probes})
             record["missing_transition_probes"] = sorted(REQUIRED_TRANSITIONS - set(record["accepted_events"]))
             stop = threading.Event()
             executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
-            _write_trace(instance / "tracing_on", "1")
+            tracefs.write_control(instance / "tracing_on", "1")
             record["logging_started_at"] = _now()
             draining = executor.submit(_drain_trace, instance, output / "interrupts.log", stop, record, process)
 
             def finish() -> None:
                 try:
-                    _write_trace(instance / "tracing_on", "0")
+                    tracefs.write_control(instance / "tracing_on", "0")
                 finally:
                     stop.set()
                 draining.result()

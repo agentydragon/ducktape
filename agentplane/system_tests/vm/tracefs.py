@@ -1,5 +1,6 @@
-"""Shared tracefs mount ownership for concurrent VM diagnostic collectors."""
+"""Shared tracefs controls for concurrent VM diagnostic collectors."""
 
+import os
 import subprocess
 import threading
 from pathlib import Path
@@ -13,3 +14,9 @@ def ensure_mounted(root: Path) -> None:
     with _mount_lock:
         if not (root / "uprobe_events").exists():
             subprocess.run(["mount", "-t", "tracefs", "tracefs", str(root)], check=True, capture_output=True, timeout=2)
+
+
+def write_control(path: Path, value: str) -> None:
+    # O_TRUNC on uprobe_events removes every dynamic probe; tracefs rejects O_APPEND.
+    with os.fdopen(os.open(path, os.O_WRONLY), "w") as stream:
+        stream.write(value + "\n")

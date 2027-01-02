@@ -647,6 +647,7 @@ py_test(
     srcs = ["test_boot_interrupts.py"],
     deps = [
         ":boot_interrupts",
+        ":tracefs",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "@pypi//pytest",

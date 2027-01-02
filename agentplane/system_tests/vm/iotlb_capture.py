@@ -87,12 +87,6 @@ def find_process(launcher: Path, namespace: str, proc: Path) -> Target | None:
     return matches[0] if matches else None
 
 
-def write_trace(path: Path, value: str) -> None:
-    # O_TRUNC on uprobe_events removes every dynamic probe; tracefs rejects O_APPEND.
-    with os.fdopen(os.open(path, os.O_WRONLY), "w") as stream:
-        stream.write(value + "\n")
-
-
 def pid_filter(tids: set[int]) -> str:
     if not tids or len(tids) > MAX_THREADS:
         raise ValueError("QEMU thread filter outside capture budget")
@@ -259,10 +253,10 @@ class ActiveTrace:
 
     def update_threads(self, tids: set[int], profile: Profile) -> None:
         expression = pid_filter(tids)
-        write_trace(self.failure_event / "filter", expression)
+        tracefs.write_control(self.failure_event / "filter", expression)
         for probe in profile.probes:
             if probe.name != "failure":
-                write_trace(self.event_root / probe.name / "filter", expression)
+                tracefs.write_control(self.event_root / probe.name / "filter", expression)
 
 
 @contextmanager
@@ -285,52 +279,54 @@ def probes(target: Target, profile: Profile, record: Record, *, trace_root: Path
         instance = trace_root / "instances" / group
         instance.mkdir()
         resources.callback(cleanup, instance.rmdir)
-        write_trace(instance / "tracing_on", "0")
+        tracefs.write_control(instance / "tracing_on", "0")
         failure_instance = trace_root / "instances" / (group + "_failure")
         failure_instance.mkdir()
         resources.callback(cleanup, failure_instance.rmdir)
-        write_trace(failure_instance / "tracing_on", "0")
+        tracefs.write_control(failure_instance / "tracing_on", "0")
         cpus = len(list((instance / "per_cpu").glob("cpu*")))
-        write_trace(instance / "buffer_size_kb", str(min(128, max(1, KERNEL_BUFFER_KIB // max(1, cpus) - 4))))
-        write_trace(failure_instance / "buffer_size_kb", "4")
+        tracefs.write_control(instance / "buffer_size_kb", str(min(128, max(1, KERNEL_BUFFER_KIB // max(1, cpus) - 4))))
+        tracefs.write_control(failure_instance / "buffer_size_kb", "4")
         record.kernel_buffer_kib = sum(
             int((path / "buffer_total_size_kb").read_text().split()[0]) for path in (instance, failure_instance)
         )
         if record.kernel_buffer_kib > KERNEL_BUFFER_KIB:
             raise RuntimeError("Tracefs rounded kernel buffers beyond observer budget")
-        write_trace(instance / "trace_clock", "mono")
-        write_trace(failure_instance / "trace_clock", "mono")
+        tracefs.write_control(instance / "trace_clock", "mono")
+        tracefs.write_control(failure_instance / "trace_clock", "mono")
         for probe in profile.probes:
             definition = f"p:{group}/{probe.name} {target.process}/exe:{probe.offset:#x} "
             definition += " ".join(f"{key}={value}" for key, value in probe.arguments.items())
-            write_trace(trace_root / "uprobe_events", definition)
-            resources.callback(cleanup, partial(write_trace, trace_root / "uprobe_events", f"-:{group}/{probe.name}"))
+            tracefs.write_control(trace_root / "uprobe_events", definition)
+            resources.callback(
+                cleanup, partial(tracefs.write_control, trace_root / "uprobe_events", f"-:{group}/{probe.name}")
+            )
         event_root = instance / "events" / group
-        resources.callback(cleanup, lambda: write_trace(event_root / "enable", "0"))
+        resources.callback(cleanup, lambda: tracefs.write_control(event_root / "enable", "0"))
         tids = {int(path.name) for path in (target.process / "task").iterdir()}
         record.threads = sorted(tids)
         failure_event = failure_instance / "events" / group / "failure"
-        resources.callback(cleanup, lambda: write_trace(failure_event / "enable", "0"))
+        resources.callback(cleanup, lambda: tracefs.write_control(failure_event / "enable", "0"))
         active = ActiveTrace(instance, event_root, failure_instance, failure_event)
         active.update_threads(tids, profile)
         # 5.15's uprobe traceoff acts on the top-level trace array; snapshot
         # triggers reject private instances. Reserve a separate failure-only ring.
         for probe in profile.probes:
             if probe.name != "failure":
-                write_trace(event_root / probe.name / "enable", "1")
-        write_trace(failure_event / "enable", "1")
-        resources.callback(cleanup, lambda: write_trace(instance / "tracing_on", "0"))
-        resources.callback(cleanup, lambda: write_trace(failure_instance / "tracing_on", "0"))
+                tracefs.write_control(event_root / probe.name / "enable", "1")
+        tracefs.write_control(failure_event / "enable", "1")
+        resources.callback(cleanup, lambda: tracefs.write_control(instance / "tracing_on", "0"))
+        resources.callback(cleanup, lambda: tracefs.write_control(failure_instance / "tracing_on", "0"))
         if process_start(target.process) != target.start_time:
             raise RuntimeError("QEMU identity changed during probe attachment")
         record.attached = time.monotonic()
-        write_trace(failure_instance / "tracing_on", "1")
-        write_trace(instance / "tracing_on", "1")
+        tracefs.write_control(failure_instance / "tracing_on", "1")
+        tracefs.write_control(instance / "tracing_on", "1")
         try:
             yield active
         finally:
-            write_trace(instance / "tracing_on", "0")
-            write_trace(failure_instance / "tracing_on", "0")
+            tracefs.write_control(instance / "tracing_on", "0")
+            tracefs.write_control(failure_instance / "tracing_on", "0")
             record.trace_stats = {
                 **{"history/" + key: value for key, value in trace_stats(instance).items()},
                 **{"failure/" + key: value for key, value in trace_stats(failure_instance).items()},
@@ -390,8 +386,8 @@ def capture_one(
                         tids |= current
                         record.threads = sorted(current)
                     select.select([pipe, failure_pipe], [], [], 0.1)
-                write_trace(instance / "tracing_on", "0")
-                write_trace(active.failure_instance / "tracing_on", "0")
+                tracefs.write_control(instance / "tracing_on", "0")
+                tracefs.write_control(active.failure_instance / "tracing_on", "0")
                 failure_pending, _ = drain(failure_pipe.fileno(), history, tids, failure_pending)
                 record.failure_observed = bool(history.failure)
                 # Producers are frozen; fully consume the finite private ring, not one chunk.

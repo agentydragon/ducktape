@@ -11,6 +11,14 @@ import pytest_bazel
 from agentplane.system_tests.vm import tracefs
 
 
+def test_tracefs_control_write_neither_appends_nor_truncates(tmp_path: Path) -> None:
+    # O_TRUNC removes unrelated kernel probes; O_APPEND is rejected by tracefs.
+    control = tmp_path / "test-uprobe-events"
+    control.write_text("123456")
+    tracefs.write_control(control, "0")
+    assert control.read_text() == "0\n3456"
+
+
 def test_concurrent_collectors_mount_once(tmp_path: Path) -> None:
     def mount(*args: object, **kwargs: object) -> None:
         (tmp_path / "uprobe_events").touch()
