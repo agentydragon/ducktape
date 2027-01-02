@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -275,7 +276,6 @@ func TestToolCallsMatchTheGoMCPContract(t *testing.T) {
 func TestToolsAreListedAccordingToTheGoMCPContract(t *testing.T) {
 	vectors := jsonassert.Decode[goldenVectors](t, goldenJSON)
 	catalog := vectors.catalog(t)
-	generic := jsonassert.Decode[[]map[string]any](t, toolsJSON)
 	for _, listing := range vectors.DirectListings {
 		t.Run(fmt.Sprintf("direct wait %vs", listing.DirectWaitSeconds), func(t *testing.T) {
 			core, arrived := scriptedCore(t, catalog, listing.Core)
@@ -295,7 +295,8 @@ func TestToolsAreListedAccordingToTheGoMCPContract(t *testing.T) {
 			}
 			// The SDK sorts generic tools by name and the Go server appends direct tools in group/name order.
 			want := map[string]any{}
-			for _, definition := range generic {
+			encoded := bytes.ReplaceAll(toolsJSON, []byte("{{MAX_WAIT_SECONDS}}"), fmt.Appendf(nil, "%g", listing.MaxWaitSeconds))
+			for _, definition := range jsonassert.Decode[[]map[string]any](t, encoded) {
 				want[definition["name"].(string)] = toolValue(t, definition)
 			}
 			got, gotDirect := map[string]any{}, []*mcp.Tool{}
