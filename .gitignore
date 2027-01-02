@@ -9,6 +9,7 @@
 /MODULE.bazel.lock
 /.docker-certs/
 /bb-out
+# Symlinks to Nix-pinned protos, made by devinfra/precommit/buf_breaking.sh
 **/node_modules/
 **/.aspect/
 # Cargo/rust-analyzer target dirs (Bazel is the build system, not cargo)
