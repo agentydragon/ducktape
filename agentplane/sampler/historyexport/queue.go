@@ -26,7 +26,7 @@ type exportQueue struct {
 	mu      sync.Mutex
 	pending map[string]*scheduledExport
 	// A scan already in progress when a snapshot completes may still see
-	// its old checkpoint. Ignore those rows and scan against the new prefix.
+	// its old checkpoint. Recheck those Sessions against their new prefixes.
 	completedDuringScan map[string]struct{}
 }
 
@@ -49,8 +49,9 @@ func newExportQueue(config workqueue.TypedRateLimitingQueueConfig[string], expor
 	}
 }
 
-// hint runs on the listener. Empty legacy hints and a full queue fall back
-// to a database scan, so a burst cannot block the listener or lose work.
+// hint schedules a keyed read from the listener or an export recheck.
+// Empty legacy hints and a full queue fall back to a database scan,
+// so a burst cannot block the listener or lose work.
 func (q *exportQueue) hint(id string) {
 	// CLEANUP(added 2027-01-02): Remove the empty-hint fallback after the
 	// keyed writer from #30497 is live everywhere and rollback to images
@@ -157,7 +158,7 @@ func (q *exportQueue) schedule(session PendingSession, delay time.Duration) {
 	defer q.mu.Unlock()
 	id := session.ID
 	if _, stale := q.completedDuringScan[id]; stale {
-		q.requestScan()
+		q.hint(id)
 		return
 	}
 	if pending := q.pending[id]; pending != nil {
@@ -236,7 +237,7 @@ func (q *exportQueue) processNext(ctx context.Context) bool {
 			q.completedDuringScan[id] = struct{}{}
 		}
 		if !result.caughtUp || pending.dirty {
-			q.requestScan()
+			q.hint(id)
 		}
 	default:
 		q.queue.Forget(id)

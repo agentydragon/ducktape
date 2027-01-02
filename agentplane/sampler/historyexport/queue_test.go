@@ -141,6 +141,17 @@ func TestExportCollectionKeepsWakeDuringExportAndYieldsQuantum(t *testing.T) {
 	}
 }
 
+type snapshotOutbox struct {
+	pendingPageOutbox
+	fresh PendingSession
+	reads [][]string
+}
+
+func (o *snapshotOutbox) PendingSessionsByID(_ context.Context, _ string, ids []string) ([]PendingSession, error) {
+	o.reads = append(o.reads, slices.Clone(ids))
+	return []PendingSession{o.fresh}, nil
+}
+
 func TestExportCollectionRechecksFreshCommitsAfterEachSnapshot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		paging := Paging{PageEntries: 32, CoalesceEntries: 16, CoalesceWindow: 100 * time.Millisecond}
@@ -158,21 +169,31 @@ func TestExportCollectionRechecksFreshCommitsAfterEachSnapshot(t *testing.T) {
 		enqueueTestPage(t, queue, true, paging, work)
 		stale := work
 		stale.Entries = paging.CoalesceEntries
-		outbox := &pendingPageOutbox{sessions: []PendingSession{stale}, onScan: func() {
-			expectReadyExports(t, queue, 1)
-		}}
-		if err := queue.enqueue(t.Context(), outbox, "test-history", false, paging, nil); err != nil {
-			t.Fatal(err)
-		}
-		for range 2 {
-			select {
-			case <-queue.scanAgain:
-			default:
-				t.Fatal("completed export did not request a fresh scan")
+		outbox := &snapshotOutbox{fresh: work}
+		outbox.sessions = []PendingSession{stale}
+		scans := 0
+		outbox.onScan = func() {
+			scans++
+			if scans == 1 {
+				queue.processNext(t.Context())
 			}
-			// Each worker sees another small commit before it exits. Scanning
-			// the advanced checkpoint gives those commits their own window.
-			enqueueTestPage(t, queue, false, paging, work)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- queue.scanPending(ctx, outbox, "test-history", nil, nil, paging) }()
+		defer func() {
+			cancel()
+			if err := <-done; err != context.Canceled {
+				t.Errorf("scanPending: %v", err)
+			}
+		}()
+		for i := 1; i <= 2; i++ {
+			// The stale row and then the unfinished snapshot each need a new
+			// collection window, but neither should scan unrelated Sessions.
+			synctest.Wait()
+			if scans != 1 || len(outbox.reads) != i || !slices.Equal(outbox.reads[i-1], []string{work.ID}) {
+				t.Fatalf("full scans=%d keyed reads=%v, want one scan and %d active-only reads", scans, outbox.reads, i)
+			}
 			expectReadyExports(t, queue, 0)
 			time.Sleep(paging.CoalesceWindow)
 			synctest.Wait()
