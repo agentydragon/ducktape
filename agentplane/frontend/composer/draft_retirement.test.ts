@@ -137,9 +137,9 @@ it("rechecks receipts for outbox IDs observed after startup without looping on f
   const store = new ComposerDrafts({
     kind: "session",
     id: sessionId,
-    receipts: async function* (_sessionId, candidates) {
-      checks++;
-      for (const candidate of candidates) if (receipts.has(candidate.revisionId)) yield candidate.revisionId;
+    receipts: async function* (sessionId, candidates) {
+      if (candidates.length) checks++;
+      yield* readDraftReceipts(sessionId, candidates);
     },
   });
   store.refresh();
@@ -149,7 +149,6 @@ it("rechecks receipts for outbox IDs observed after startup without looping on f
 
   receipts.set(prior, "already queued");
   store.observeOutbox([prior]);
-  store.observeOutbox([...new Set([prior])]);
   store.observeOutbox([prior]);
   await vi.runAllTimersAsync();
 
@@ -157,13 +156,13 @@ it("rechecks receipts for outbox IDs observed after startup without looping on f
   expect(drafts.size).toBe(0);
 
   store.observeOutbox([prior]);
-  store.observeOutbox([...new Set([prior])]);
   await vi.runAllTimersAsync();
   expect(checks).toBe(2);
 });
 
 it("rechecks an outbox ID that arrives while receipt reconciliation is in flight", async () => {
   const late = crypto.randomUUID();
+  drafts.set(crypto.randomUUID(), "unsent");
   let releaseFirstCheck!: () => void;
   let markFirstCheckStarted!: () => void;
   const firstCheckGate = new Promise<void>((resolve) => {
@@ -176,13 +175,14 @@ it("rechecks an outbox ID that arrives while receipt reconciliation is in flight
   const store = new ComposerDrafts({
     kind: "session",
     id: sessionId,
-    receipts: async function* (_sessionId, candidates) {
+    receipts: async function* (sessionId, candidates) {
+      if (!candidates.length) return;
       checks++;
       if (checks === 1) {
         markFirstCheckStarted();
         await firstCheckGate;
       }
-      for (const candidate of candidates) if (receipts.has(candidate.revisionId)) yield candidate.revisionId;
+      yield* readDraftReceipts(sessionId, candidates);
     },
   });
 
@@ -192,11 +192,12 @@ it("rechecks an outbox ID that arrives while receipt reconciliation is in flight
   drafts.set(late, "late outbox draft");
   receipts.set(late, "late outbox draft");
   store.observeOutbox([late]);
+  await vi.runOnlyPendingTimersAsync();
   releaseFirstCheck();
   await vi.runAllTimersAsync();
 
   expect(checks).toBe(2);
-  expect(drafts.size).toBe(0);
+  expect([...drafts.values()]).toEqual(["unsent"]);
 });
 
 it("replays a refused edit after a reload and starts a fresh writer for new edits", async () => {

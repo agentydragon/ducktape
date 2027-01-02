@@ -79,8 +79,8 @@ type DraftTarget =
 export class ComposerDrafts extends Listeners {
   private writer = writerPrefix();
   private ordinal = 0;
-  // submitted contains IDs still needing reconciliation; observedOutbox also
-  // remembers confirmed IDs so fresh arrays do not requeue them on every render.
+  // Keep pending receipts separate from the latest outbox snapshot: a confirmed
+  // revision can still be in that snapshot when React renders again.
   private submitted = new Set<string>();
   private observedOutbox = new Set<string>();
   private recoverReceipts = true;
@@ -279,7 +279,6 @@ export class ComposerDrafts extends Listeners {
     } else {
       // Session Send persisted only the local outbox. Wait for a receipt.
       this.submitted.add(revisionId);
-      this.observedOutbox.add(revisionId);
     }
     if (this.snapshot.editor?.revisionId === revisionId) this.setEditor(null, { notice: null });
     this.schedule();
@@ -490,11 +489,11 @@ export class ComposerDrafts extends Listeners {
     if (this.target.kind !== "session") return;
     let added = false;
     for (const id of submitted) {
-      if (this.observedOutbox.has(id)) continue;
-      this.observedOutbox.add(id);
+      if (this.observedOutbox.has(id) || this.submitted.has(id)) continue;
       this.submitted.add(id);
       added = true;
     }
+    this.observedOutbox = new Set(submitted);
     if (!added) return;
     if (this.checkingReceipts) this.receiptCheckAgain = true;
     else this.schedule();
@@ -512,7 +511,6 @@ export class ComposerDrafts extends Listeners {
         if (this.account !== account) return;
         this.record(id, "");
         this.submitted.delete(id);
-        this.observedOutbox.add(id);
       }
       if (this.account !== account) return;
       this.recoverReceipts = false;
