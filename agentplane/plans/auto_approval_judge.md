@@ -358,7 +358,8 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    Until environment-free central Sessions exist, the reviewer gets an Environment bound to its own Identity and
    no tools that run there. No writes and no execution: Agentplane has no read-only
    Executor mode for Guardian-style local checks. It re-reads rules and consent from the platform record for each
-   request rather than trusting its own memory of them.
+   request rather than trusting its own memory of them: the Action Service records which reviewer rule matched at
+   admission and names it in the inbox entry, and the reviewer reads that PolicySet from the Policy Service.
 5. **What it sees.** The request as recorded: Action, typed arguments, the method's `action` description and field
    `agent_field_description` annotations, the caller's `title` and `description`, the execution profile snapshot,
    the caller Identity. The hand-written Action cards are TypeScript in the browser, so the reviewer doesn't see
@@ -448,7 +449,8 @@ Changes, as separate PRs:
 - **Policy.** A reviewer Identity and a `session_access` read binding on the reviewed Identity, an existing kind.
   It widens access, so it waits for Rai's review. The new reviewer grant kind waits for going live.
 - **App config.** A reviewer SessionPreset: model route (required), instructions with the rule text, and the
-  read and decide tools.
+  read and decide tools. The rule text lives here only for the pilot, since the reviewer kind is held; a rule
+  change means a new reviewer Session.
 - **Evaluation.** The step 10 cases as a manual target, and a dashboard of shadow verdicts against Rai's
   Decisions.
 
