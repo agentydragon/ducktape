@@ -57,6 +57,8 @@ presentations("grocy_sf", [
   },
   {
     name: "stock_get",
+    approval: "compact",
+    compact: ["Kefir", "Fridge"],
     arguments: { products: ["Kefir"], locations: ["Fridge"] },
     result: [
       {

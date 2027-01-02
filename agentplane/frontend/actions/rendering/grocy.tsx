@@ -518,6 +518,7 @@ const grocyRenderers: readonly GrocyRenderer[] = [
       pane: { collapsed: scopedStock },
       details: { arguments: scopedStock, pendingPreviewOnly: true, result: stockGetResult },
       compactCardExpands: expandsForRejectedArguments(stockGetArguments),
+      offersCardDecisionButtons: (args) => stockGetArguments.safeParse(args).success,
     },
   ],
 ];
