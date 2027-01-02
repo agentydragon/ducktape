@@ -1565,6 +1565,16 @@ If models keep calling `load()` or `store()` without `await` despite the exec de
 helpers to make their async behavior explicit (for example, `loadAsync` and `storeAsync`). Update the
 tool description and callers together, and check whether models then await both calls.
 
+**Kept as instructions only; Rai, 2027-01-02 09:00 UTC:** "For now keep load and instructions only, we
+leave a to-do to consider changing that if it keeps happening". Record each further miss here.
+
+Misses so far, both with the exec description already telling models to await `load()`:
+
+- 2027-01-01 13:17 UTC: a staging smoke cell called bare `store()` and `load()`. The unawaited
+  Promise looked like a lost saved value.
+- 2027-01-02: in the process tool comparison, the Research worker (Sol) passed an unawaited
+  `load()` result as a tool argument, causing 4 validation failures across two cells.
+
 ### `AGENT_GENERIC_RPC_TOOLS` — consider generic gRPC tools instead of one tool per RPC
 
 **Unscheduled to-do; operator, 2026-12-31 06:19 UTC:** "I wonder if we could avoid building all those
