@@ -229,13 +229,14 @@ func TestALateCompletionReconcilesTheUnknownExecution(t *testing.T) {
 		t.Fatal("a refused completion changed the state")
 	}
 	result := json.RawMessage(`{"echo": {}}`)
-	if err := f.FinishExecution(t.Context(), allowed.ID, claim.Lease, ExecutionOutcome{State: ExecutionSucceeded, Result: result}); err != nil {
+	if err := f.FinishExecution(t.Context(), allowed.ID, claim.Lease, ExecutionOutcome{State: ExecutionSucceeded, Result: result, ResultFormat: action_servicepb.ResultFormat_RESULT_FORMAT_STRUCTURED_OBJECT}); err != nil {
 		t.Fatal(err)
 	}
 
 	got := f.get(t, allowed.ID)
 	execution := got.Execution
 	if got.State != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED || execution.State != ExecutionSucceeded || execution.Error != nil ||
+		execution.ResultFormat != action_servicepb.ResultFormat_RESULT_FORMAT_STRUCTURED_OBJECT ||
 		execution.ReconciledAt == nil || !execution.ReconciledAt.Equal(got.UpdatedAt) ||
 		!execution.CompletedAt.Equal(*unknown.Execution.CompletedAt) {
 		t.Errorf("request %+v, execution %+v", got, execution)

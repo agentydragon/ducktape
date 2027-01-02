@@ -19,6 +19,7 @@ UPDATE action_execution SET state = $2, started_at = $3 WHERE request_id = $1;
 -- name: FinishExecution :exec
 UPDATE action_execution
 SET state = sqlc.arg(state)::text,
+    result_format = sqlc.arg(result_format),
     result = sqlc.narg(result_json)::text::json,
     error = sqlc.narg(failure)::bytea,
     completed_at = COALESCE(sqlc.narg(completed_at)::timestamptz, completed_at),

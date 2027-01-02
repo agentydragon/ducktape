@@ -184,6 +184,7 @@ func executionView(execution *store.Execution) (*action_servicepb.Execution, err
 		ReconciledAt: timestamp(execution.ReconciledAt), Error: execution.Error,
 	}
 	if execution.Result != nil {
+		view.ResultFormat = execution.ResultFormat
 		view.Result = &structpb.Value{}
 		if err := jsonView("result", execution.Result, view.Result); err != nil {
 			return nil, err

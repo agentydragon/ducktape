@@ -10,7 +10,7 @@ SELECT request_id, id, verdict, provider, operator_issuer, operator_subject, dec
 FROM action_decision WHERE request_id = ANY($1::uuid[]);
 
 -- name: Executions :many
-SELECT request_id, id, state, result, error, created_at, started_at, completed_at, reconciled_at
+SELECT request_id, id, state, result, result_format, error, created_at, started_at, completed_at, reconciled_at
 FROM action_execution WHERE request_id = ANY($1::uuid[]);
 
 -- name: AdvanceRequest :exec
