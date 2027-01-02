@@ -1,20 +1,23 @@
 -- name: InsertProcess :exec
-INSERT INTO sampler_process (id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id)
+INSERT INTO sampler_process (id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, environment_uid)
 VALUES (sqlc.arg(process_id), sqlc.arg(conversation_id), sqlc.arg(generation), NULL, 'starting', sqlc.arg(tty), NULL, ''::bytea,
-    sqlc.narg(model_session_id));
+    sqlc.narg(model_session_id), sqlc.narg(environment_uid)::text);
 
 -- name: GetProcess :one
 SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid
-FROM sampler_process WHERE id = sqlc.arg(process_id) AND conversation_id = sqlc.arg(conversation_id);
+FROM sampler_process WHERE id = sqlc.arg(process_id) AND conversation_id = sqlc.arg(conversation_id)
+    AND environment_uid IS NOT DISTINCT FROM sqlc.narg(environment_uid)::text;
 
 -- name: ProcessByModelSession :one
 SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid
 FROM sampler_process
-WHERE conversation_id = sqlc.arg(conversation_id) AND model_session_id = sqlc.arg(model_session_id)::integer AND status <> 'exited';
+WHERE conversation_id = sqlc.arg(conversation_id) AND model_session_id = sqlc.arg(model_session_id)::integer AND status <> 'exited'
+    AND environment_uid IS NOT DISTINCT FROM sqlc.narg(environment_uid)::text;
 
 -- name: LockProcess :one
 SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid
-FROM sampler_process WHERE id = sqlc.arg(process_id) AND conversation_id = sqlc.arg(conversation_id) FOR UPDATE;
+FROM sampler_process WHERE id = sqlc.arg(process_id) AND conversation_id = sqlc.arg(conversation_id)
+    AND environment_uid IS NOT DISTINCT FROM sqlc.narg(environment_uid)::text FOR UPDATE;
 
 -- name: UpdateProcess :exec
 UPDATE sampler_process SET after_seq = sqlc.narg(after_seq), status = sqlc.arg(status), exit_code = sqlc.narg(exit_code),
@@ -25,7 +28,7 @@ WHERE id = sqlc.arg(process_id) AND conversation_id = sqlc.arg(conversation_id);
 -- path, including for exited handles whose output remains unread. sampler_process_snapshot_idx has this
 -- filter as its predicate; change both.
 -- name: SnapshotProcesses :many
-SELECT id, status, tty, exit_code, model_session_id
+SELECT id, status, tty, exit_code, model_session_id, environment_uid
 FROM sampler_process WHERE conversation_id = sqlc.arg(conversation_id) AND status NOT IN ('exited', 'abandoned');
 
 -- name: UpsertCell :exec
@@ -49,6 +52,20 @@ SELECT EXISTS (SELECT 1 FROM sampler_cell WHERE conversation_id = sqlc.arg(conve
 -- name: HasLiveProcess :one
 SELECT EXISTS (
     SELECT 1 FROM sampler_process WHERE conversation_id = sqlc.arg(conversation_id) AND status NOT IN ('exited', 'exited_unread', 'abandoned')
+);
+
+-- name: AdoptExecutorProcesses :exec
+UPDATE sampler_process SET generation = sqlc.arg(generation)
+WHERE conversation_id = sqlc.arg(conversation_id)
+    AND environment_uid IS NOT DISTINCT FROM sqlc.arg(environment_uid)::text
+    AND generation < sqlc.arg(generation)
+    AND status NOT IN ('exited', 'exited_unread', 'abandoned');
+
+-- name: ExecutorHasLiveProcess :one
+SELECT EXISTS (
+    SELECT 1 FROM sampler_process WHERE conversation_id = sqlc.arg(conversation_id)
+        AND environment_uid IS NOT DISTINCT FROM sqlc.narg(environment_uid)::text
+        AND status NOT IN ('exited', 'exited_unread', 'abandoned')
 );
 
 -- name: ConversationOwnerActive :one

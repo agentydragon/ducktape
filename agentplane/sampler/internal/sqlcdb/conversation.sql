@@ -58,3 +58,16 @@ WHERE id = sqlc.arg(conversation_id);
 SELECT (transcript_sequence = 0 OR (transcript_sequence = sqlc.arg(count)::bigint
         AND transcript_context_id = sqlc.arg(head)::text AND turn_complete = sqlc.arg(turn_complete)::bool))::bool
 FROM sampler_compaction_adoption WHERE conversation_id = sqlc.arg(conversation_id) AND intent_id = sqlc.arg(intent_id);
+
+-- The conversation owner lock serializes reads and writes for all its bindings.
+-- name: ExecutorBinding :one
+SELECT conversation_id, environment_uid, incarnation_uid, executor_session, executor_shell
+FROM sampler_executor_binding
+WHERE conversation_id = sqlc.arg(conversation_id) AND environment_uid = sqlc.arg(environment_uid);
+
+-- name: SaveExecutorBinding :exec
+INSERT INTO sampler_executor_binding (conversation_id, environment_uid, incarnation_uid, executor_session, executor_shell)
+VALUES (sqlc.arg(conversation_id), sqlc.arg(environment_uid), sqlc.arg(incarnation_uid),
+    sqlc.narg(executor_session)::text, sqlc.narg(executor_shell)::text)
+ON CONFLICT (conversation_id, environment_uid) DO UPDATE SET
+    incarnation_uid = EXCLUDED.incarnation_uid, executor_session = EXCLUDED.executor_session, executor_shell = EXCLUDED.executor_shell;
