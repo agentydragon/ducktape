@@ -117,7 +117,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 	}
 	if opened == nil {
 		cancel()
-		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: errors.New("executor OpenSession returned an empty response")}
+		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.RetainedSessionID(ctx), Cause: errors.New("executor OpenSession returned an empty response")}
 		if err := e.finishNested(ctx, intent, transport.result()); err != nil {
 			return fmt.Errorf("record empty OpenSession response: %w", err)
 		}
@@ -134,7 +134,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 		if cause == nil {
 			cause = errors.New("executor OpenSession handshake cancellation raced its first response")
 		}
-		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "receive", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: cause}
+		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "receive", IntentID: intent, ExecutionSessionID: e.RetainedSessionID(ctx), Cause: cause}
 		finishErr := e.finishNested(ctx, intent, transport.result())
 		if finishErr != nil {
 			return fmt.Errorf("record OpenSession canceled first response after %v: %w", transport, finishErr)
@@ -152,7 +152,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 		initialBinding && (opened.GetIncarnationUid() == "" || resume != nil) ||
 		!initialBinding && opened.GetIncarnationUid() != scope.GetExpectedIncarnationUid() {
 		cancel()
-		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: errors.New("executor returned a missing or mismatched execution session or incarnation")}
+		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.RetainedSessionID(ctx), Cause: errors.New("executor returned a missing or mismatched execution session or incarnation")}
 		finishErr := e.finishNested(ctx, intent, transport.result())
 		if frameErr != nil || finishErr != nil {
 			return fmt.Errorf("record mismatched OpenSession response: %w", errors.Join(frameErr, finishErr))
@@ -240,7 +240,7 @@ func (e *Transport) finishOpenSessionFailure(ctx, handshakeCtx context.Context, 
 		fence.Recorded = true
 		return fence
 	}
-	transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: phase, IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: err}
+	transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: phase, IntentID: intent, ExecutionSessionID: e.RetainedSessionID(ctx), Cause: err}
 	finishErr := e.finishNested(ctx, intent, transport.result())
 	if finishErr != nil {
 		outcome := "transport"
@@ -276,7 +276,7 @@ func (e *Transport) finishOpenFailure(ctx context.Context, intent string, respon
 	if response.Status != nil && response.Status.Message != "" {
 		message = response.Status.Message
 	}
-	transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: errors.New(message)}
+	transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.RetainedSessionID(ctx), Cause: errors.New(message)}
 	if err := e.finishNested(ctx, intent, transport.result()); err != nil {
 		return errors.Join(nativeEvidenceErr, errors.New(message), fmt.Errorf("record unknown OpenSession outcome: %w", err))
 	}
@@ -341,7 +341,7 @@ func (e *Transport) watchSession(streamCtx context.Context, stream grpc.ServerSt
 func (e *Transport) recordNativeFrames(ctx context.Context, operationID, sessionID string, method Method, frames []*executorpb.ExecutionNativeFrame) error {
 	// The RPC deadline bounds receiving the response, not committing its evidence.
 	// Store writes still verify the Session lease after caller or stream cancellation.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.effectJournalTimeout)
+	ctx, cancel := e.JournalContext(ctx)
 	defer cancel()
 	for _, frame := range frames {
 		if frame == nil {
@@ -407,7 +407,7 @@ func (e *Transport) ensureSessionLocked(ctx context.Context, method Method, proc
 	}
 	return &Failure{
 		Kind: FailureNotDispatched, Method: method, ProcessID: processID,
-		ExecutionSessionID: e.retainedSessionID(ctx), Cause: err,
+		ExecutionSessionID: e.RetainedSessionID(ctx), Cause: err,
 		RemoteOutcome: executorintent.Outcome_OUTCOME_NOT_DISPATCHED, RequestOutcome: new(executorintent.Outcome_OUTCOME_NOT_DISPATCHED),
 	}
 }
@@ -572,10 +572,11 @@ func (e *Transport) setSessionError(err error) {
 	e.sessionStateMu.Unlock()
 }
 
-func (e *Transport) retainedSessionID(ctx context.Context) string {
+// RetainedSessionID looks up the current binding for failure evidence, even after cancellation.
+func (e *Transport) RetainedSessionID(ctx context.Context) string {
 	if ctx.Err() != nil {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel = e.JournalContext(ctx)
 		defer cancel()
 	}
 	sessionID, found, err := e.bindings.CurrentSession(ctx)

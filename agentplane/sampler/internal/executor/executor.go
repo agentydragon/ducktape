@@ -9,7 +9,6 @@ import (
 	"maps"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -162,7 +161,7 @@ func (e *Executor) Invoke(ctx context.Context, name string, arguments json.RawMe
 func (e *Executor) outcomeToolError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel = e.transport.JournalContext(ctx)
 		defer cancel()
 	}
 	// Resume failure wraps a transport error, but settlement belongs to this operation and its process.

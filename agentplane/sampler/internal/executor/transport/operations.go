@@ -112,7 +112,7 @@ func callTyped[T executionResponse](e *Transport, ctx context.Context, method Me
 		}
 		if transport = failureFromError(err); transport != nil && transport.Kind == FailureTransport {
 			transport.IntentID, transport.ProcessID = intent, processID
-			transport.ExecutionSessionID = e.retainedSessionID(ctx)
+			transport.ExecutionSessionID = e.RetainedSessionID(ctx)
 			e.setReconnectRequired(true)
 			if finishErr := e.finishNested(ctx, intent, transport.result()); finishErr != nil {
 				return operation, fmt.Errorf("record unknown typed execution %s outcome after %v: %w", method, transport, finishErr)
@@ -267,7 +267,7 @@ func executorProcessID(request proto.Message) string {
 func (e *Transport) finishNested(ctx context.Context, intent string, result *executorintent.Result) error {
 	// Once an outcome is known, give its journal write a bounded window independent
 	// of the RPC deadline. FinishExecutorIntent still verifies the Session lease.
-	journalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.effectJournalTimeout)
+	journalCtx, cancel := e.JournalContext(ctx)
 	defer cancel()
 	return e.journal.FinishExecutorIntent(journalCtx, intent, result)
 }

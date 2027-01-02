@@ -62,7 +62,7 @@ func (e *Executor) uncertainProcessRead(ctx context.Context, processID string, r
 	}
 	return &transport.Failure{
 		Kind: transport.FailureTransport, Method: transport.MethodProcessRead, Phase: "observation", ProcessID: processID,
-		ExecutionSessionID: e.retainedExecutorSession(ctx), AfterSequence: after, Output: output,
+		ExecutionSessionID: e.transport.RetainedSessionID(ctx), AfterSequence: after, Output: output,
 		RemoteOutcome: executorintent.Outcome_OUTCOME_UNKNOWN,
 		Cause:         errors.New("process observation ended without a confirmed outcome: " + reason),
 	}
