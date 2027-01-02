@@ -28,7 +28,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge
     newTag: devel-20270102022944-94b30ba # {"$imagepolicy": "flux-system:agentplane-mcp-edge:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller
-    newTag: devel-20270101214509-4eb1d6e # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
+    newTag: devel-20270102023235-94b30ba # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk
     newTag: devel-20270102015632-1e2fd37 # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway
