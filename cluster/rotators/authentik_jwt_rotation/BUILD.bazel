@@ -18,6 +18,7 @@ py_library(
     deps = [
         ":config",
         "//cluster/rotators:git_publish",
+        "//cluster/rotators:jwt_metadata",
         "//cluster/rotators:sops",
         "//cluster/rotators:sops_stamps",
         "@pypi//httpx",
@@ -33,6 +34,7 @@ py_test(
         ":config",
         ":rotate",
         "//:conftest",
+        "//testing:jwt_fixture",
         "@pypi//httpx",
         "@pypi//pydantic",
         "@pypi//pytest",

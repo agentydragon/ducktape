@@ -2,6 +2,12 @@ load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
+    name = "jwt_metadata",
+    srcs = ["jwt_metadata.py"],
+    visibility = ["//cluster/rotators:__subpackages__"],
+)
+
+py_library(
     name = "sops_stamps",
     srcs = ["sops_stamps.py"],
     visibility = ["//cluster/rotators:__subpackages__"],

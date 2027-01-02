@@ -8,7 +8,6 @@ See `README.md` for the full rotation and deployment contract.
 """
 
 import base64
-import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,6 +19,7 @@ import yaml
 
 from cluster.rotators.authentik_jwt_rotation.config import AUTH_BASE, Config, K8sSecretOutput, Probe, Rotation
 from cluster.rotators.git_publish import enter_sparse_checkout, github_remote, push_outputs
+from cluster.rotators.jwt_metadata import unverified_claims
 from cluster.rotators.sops import write_sops_yaml
 from cluster.rotators.sops_stamps import remaining_hours, unencrypted_stamps
 
@@ -29,15 +29,6 @@ TOKEN_URL = f"{AUTH_BASE}/application/o/token/"
 
 K8S_API = "https://kubernetes.default.svc"
 SA_DIR = Path("/var/run/secrets/kubernetes.io/serviceaccount")
-
-
-# JWT claims are an untyped external payload; we read a handful of well-known keys.
-def jwt_payload(token: str) -> dict[str, Any]:
-    """Decode a JWT's base64url payload (no signature verification)."""
-    segment = token.split(".")[1]
-    padded = segment + "=" * (-len(segment) % 4)
-    payload: dict[str, Any] = json.loads(base64.urlsafe_b64decode(padded))
-    return payload
 
 
 def token_audiences(payload: dict[str, Any]) -> list[str]:
@@ -192,7 +183,7 @@ def rotate_one(client: httpx.Client, rotation: Rotation, config: Config) -> bool
     logger.info("%s: rotating (remaining=%s)", rotation.name, "none" if remaining is None else f"{remaining:.0f}h")
 
     source_jwt = mint_jwt(client, rotation)
-    source_payload = jwt_payload(source_jwt)
+    source_payload = unverified_claims(source_jwt, name=rotation.name)
     if source_payload.get("iss") != rotation.expected_issuer:
         raise RuntimeError(
             f"{rotation.name}: source JWT issuer {source_payload.get('iss')!r} != {rotation.expected_issuer!r}"
@@ -206,10 +197,10 @@ def rotate_one(client: httpx.Client, rotation: Rotation, config: Config) -> bool
     if rotation.exchange_scopes:
         exchange_client_id = (rotation.credentials_dir / "proxy_client_id").read_text().strip()
         final_jwt = exchange_jwt(client, rotation, source_jwt, exchange_client_id)
+        final_payload = unverified_claims(final_jwt, name=rotation.name)
     else:
-        final_jwt = source_jwt
+        final_jwt, final_payload = source_jwt, source_payload
 
-    final_payload = jwt_payload(final_jwt)
     final_audiences = token_audiences(final_payload)
     if rotation.expected_audiences:
         missing = set(rotation.expected_audiences) - set(final_audiences)

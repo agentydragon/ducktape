@@ -343,19 +343,8 @@ def _access_token_expired(access_token: str) -> bool:
 def _parse_last_refresh(value: object) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
-    normalized = value
-    if normalized.endswith("Z"):
-        normalized = f"{normalized[:-1]}+00:00"
-    if "." in normalized:
-        head, tail = normalized.split(".", 1)
-        offset_start = max(tail.find("+"), tail.find("-"))
-        if offset_start == -1:
-            fraction, offset = tail, ""
-        else:
-            fraction, offset = tail[:offset_start], tail[offset_start:]
-        normalized = f"{head}.{fraction[:6]}{offset}"
     try:
-        parsed = datetime.fromisoformat(normalized)
+        parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
     if parsed.tzinfo is None:

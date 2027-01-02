@@ -1,5 +1,4 @@
 import base64
-import json
 import urllib.parse
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -14,11 +13,7 @@ from pydantic import ValidationError
 from cluster.rotators.authentik_jwt_rotation import rotate
 from cluster.rotators.authentik_jwt_rotation.config import Config, K8sSecretOutput, Probe, Rotation
 from cluster.rotators.authentik_jwt_rotation.rotate import mint_jwt, token_audiences
-
-
-def _make_jwt(claims: dict) -> str:
-    body = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
-    return f"header.{body}.sig"
+from testing.jwt_fixture import stub_jwt
 
 
 def _mock_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
@@ -149,8 +144,18 @@ def probed_rotation(tmp_path: Path) -> Rotation:
     )
 
 
+@pytest.mark.parametrize("token", ["opaque", "header.!!!!.sig", "header.W10.sig"])
+def test_malformed_replacement_preserves_published_token(monkeypatch, probed_rotation: Rotation, token: str) -> None:
+    original = probed_rotation.sops_file.read_bytes()
+    monkeypatch.setattr(rotate, "mint_jwt", lambda _client, _rotation: token)
+    monkeypatch.setattr(rotate, "published_secret_data", lambda _out: {})
+    with _status_client(200) as client, pytest.raises(RuntimeError, match=r"^alloy-otlp: invalid JWT payload$"):
+        rotate.rotate_one(client, probed_rotation, Config(rotations=[]))
+    assert probed_rotation.sops_file.read_bytes() == original
+
+
 def _stub_mint(monkeypatch):
-    token = _make_jwt(
+    token = stub_jwt(
         {"iss": "https://auth.allegedly.works/application/o/alloy-otlp-client-credentials/", "exp": 1_800_000_000}
     )
     monkeypatch.setattr(rotate, "mint_jwt", lambda _client, _rotation: token)
@@ -213,7 +218,7 @@ def test_rotated_outputs_satisfy_the_next_freshness_check(monkeypatch, probed_ro
     else:
         probed_rotation.expected_claims = {"email": "test-user@example.test"}
 
-    token = _make_jwt(claims)
+    token = stub_jwt(claims)
     monkeypatch.setattr(rotate, "mint_jwt", lambda _client, _rotation: token)
 
     def write_yaml(*, path: Path, document: dict) -> None:

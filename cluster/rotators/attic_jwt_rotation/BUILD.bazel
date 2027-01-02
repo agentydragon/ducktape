@@ -18,6 +18,7 @@ py_library(
     srcs = ["rotate.py"],
     deps = [
         ":config",
+        "//cluster/rotators:jwt_metadata",
         "//cluster/rotators:sops",
         "//cluster/rotators:sops_stamps",
         "@pypi//httpx",
@@ -36,6 +37,7 @@ py_test(
         ":rotate",
         "//:conftest",
         "//cluster/rotators:sops",
+        "//testing:jwt_fixture",
         "@pypi//certifi",
         "@pypi//httpx",
         "@pypi//pydantic",
