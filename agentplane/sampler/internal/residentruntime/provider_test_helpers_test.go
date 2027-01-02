@@ -3,7 +3,6 @@ package residentruntime
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,16 +10,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
-	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/google/uuid"
 )
 
 type recordedProviderRequest struct {
@@ -77,13 +77,12 @@ func decodeProviderRequest[T any](t testing.TB, request recordedProviderRequest)
 	return decoded
 }
 
-// turnFixture runs one Session against a scripted provider and the fake Code Mode host.
+// turnFixture runs one Session against a scripted provider with the Code Mode pool.
 type turnFixture struct {
 	store    *sessionstore.Store
 	session  *sessionstore.Session
 	provider *mockProviderServer
 	runtime  *Runtime
-	peers    func() []*runtimetesting.CodeModePeer
 }
 
 // startTurnFixture answers provider request number n with respond, which returns early once ctx ends.
@@ -98,10 +97,9 @@ func startTurnFixture(t *testing.T, store *sessionstore.Store, session *sessions
 		}
 	})
 	settings := providerSamplingSettings(f.provider.URL, 1)
+	testsupport.WithCodeModePoolLimits(settings.Settings)
 	configure(&settings)
-	manager, peers := newFakeCodeModeManager(t)
-	f.peers = peers
-	f.runtime = New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil, true, settings.Tools()))
+	f.runtime = NewPool(store, settings, nil)
 	cancel, done := startRuntimeForTest(t, f.runtime)
 	t.Cleanup(func() { cancel(); waitRuntimeDone(t, done) })
 	return f
@@ -121,23 +119,36 @@ func (f *turnFixture) next(t *testing.T) recordedProviderRequest {
 	return receiveRecordedProviderRequestWithin(t, f.provider, 10*time.Second)
 }
 
-// finishCell answers the cell the provider's exec call started with text as its whole output.
+// finishCell supplies a worker result without starting JavaScript. These tests
+// exercise how provider requests consume tool results, not JavaScript execution.
 func (f *turnFixture) finishCell(t *testing.T, text string) {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	defer func() {
+		if t.Failed() {
+			integrationDatabase.DumpWaitSnapshot(t, "pool-cell-fixture")
+		}
+	}()
+	worker := codestore.New(f.store.DB())
+	incarnation := uuid.New()
+	var cell *codestore.Cell
 	eventually.Within(t, 3*time.Second, func() (bool, string) {
-		return len(f.peers()) == 1, "expected the Code Mode host to open"
+		var err error
+		cell, err = worker.Claim(ctx, incarnation, 1, 1, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cell != nil, "runtime did not schedule a Code Mode cell"
 	})
-	peer := f.peers()[0]
-	execute := runtimetesting.ReceiveCodeOperationRequest(t, peer, "", "session/execute")
-	started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "cell-1"})
-	if err != nil {
+	output := &codemodepb.Output{Content: &codemodepb.Output_Text{Text: text}}
+	limit := f.runtime.settings.GetCodeModeCellLimits().GetUnreadOutputBytes()
+	if _, err := worker.Append(ctx, cell, []*codemodepb.CellEvent{
+		{Payload: &codemodepb.CellEvent_Output{Output: output}},
+	}, limit); err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(execute.ID), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
-		t.Fatal(err)
-	}
-	observation := json.RawMessage(fmt.Sprintf(`{"Result":{"cell_id":"cell-1","content_items":[{"type":"input_text","text":%q}]}}`, text))
-	if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(execute.ID), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
+	if err := worker.Finish(ctx, cell, &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, limit); err != nil {
 		t.Fatal(err)
 	}
 }
