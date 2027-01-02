@@ -53,7 +53,6 @@ _SESSION_PRESET_FINANCE_AGENT_CODEX = "finance-agent-codex"
 _SESSION_PRESET_HAKU_CODEX = "haku-codex"
 # The Environment preset whose new Volumes go on SSD.
 SSD_PRESET = "public-coder-ducktape-ssd"
-_HAKU_SESSION_SETUP = Path(__file__).with_name("haku_session_setup.sh").read_text(encoding="utf-8")
 _DUCKTAPE_SESSION_SETUP = Path(__file__).with_name("ducktape_session_setup.sh").read_text(encoding="utf-8")
 _FINANCE_AGENT_INSTRUCTIONS = "\n\n".join(
     [
@@ -208,36 +207,30 @@ def config(
     # Antigravity routes and their quotas in Agentplane. Existing Haku Sessions retain
     # their existing harness; this preset affects new Sessions only.
     cfg.session_presets[_SESSION_PRESET_HAKU_CODEX].CopyFrom(
-        session_preset(
+        public_config_pb2.SessionPreset(
             title="Haku",
             harness=session_pb2.HARNESS_CENTRAL_SAMPLER,
             model=BASALT_MUSE.id,
-            cwd="/state/workspaces/{session_id}/haku-state",
             reasoning_effort="high",
-            # Keep Haku's identity and run-procedure pointer aligned with its other runtimes.
-            # Add the hosted Session's repository layout and durability rule.
+            existing_identity=_HAKU_IDENTITY,
             instructions=(
-                "You are Haku, the operator's tireless background executive "
-                "assistant. Your current directory is your haku-state checkout: "
-                "your durable home for memory, notes, and other agent state. The "
-                "ducktape checkout is at ../ducktape. Make changes in the checkout "
-                "of the repository that owns them; never copy another repository "
-                "into haku-state. Commit and push every persistent change to the "
-                "owning repository's upstream or authorized fork as you go. A new "
-                "Session starts from fresh checkouts. Git auth is already in place. "
-                "For finance-agent, use GitLab even if older notes point to Forgejo. Clone "
+                "You are Haku, the operator's background executive assistant. Use `processes__*` tools with the "
+                "Environment UID available to your haku Identity. Work under `workspace/<Session ID>` in that "
+                "Environment, using your own Session ID. No automatic checkout runs for this Session. "
+                "In that Environment, set Git's global user.name to haku and user.email to haku@allegedly.works. "
+                "Configure glab for gitlab.allegedly.works over HTTPS as haku-agent, and write "
+                "~/.config/haku/gitlab.env exporting HAKU_GITLAB_USERNAME=haku-agent and "
+                "HAKU_GITLAB_TOKEN=agentplane-credential-haku-gitlab. Use that same placeholder in glab and as "
+                "the Git HTTPS password; the egress policy substitutes it. Source the env file before scripts "
+                "that use those variables. Keep both config files private to your Environment account. "
+                "Clone haku/haku-state from gitlab.allegedly.works (main) and agentydragon/ducktape from "
+                "GitHub (devel) into sibling directories in the Session workspace. For finance-agent, use "
                 "https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git "
                 "beside haku-state when needed. "
-                "For your GitLab account, glab is configured; before scripts that need "
-                "HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. "
-                "haku-state also holds who "
-                "you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then "
-                "your run procedure at memory/procedures/run.md. Read those, then "
-                "execute the run procedure end to end."
+                "Work in the repository that owns each change. Commit and push persistent changes to its upstream "
+                "or authorized fork. In haku-state, read AGENTS.md, SOUL.md and MEMORY.md, then follow "
+                "memory/procedures/run.md end to end."
             ),
-            # The haku-gitlab egress policy substitutes the inert password placeholder in the
-            # setup script with haku-agent's GitLab token.
-            setup_script=_HAKU_SESSION_SETUP,
         )
     )
     cfg.environment_preset_list.append(
@@ -246,7 +239,6 @@ def config(
             kubernetes_pod=PRESET_POD,
             existing_identity=_HAKU_IDENTITY,
             session_preset=_SESSION_PRESET_HAKU_CODEX,
-            # Each new Session gets its own haku-state and ducktape checkout.
         )
     )
     cfg.session_presets[_SESSION_PRESET_FINANCE_AGENT_CODEX].CopyFrom(
