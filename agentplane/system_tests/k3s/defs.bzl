@@ -117,8 +117,8 @@ def k3s_fixture(*, manifests, images, kubevirt = False):
 # such images that its manifest does not declare.
 GITHUB_OBSERVER_IMAGE = "//agentplane/github_observer:service_image"
 BACKEND_SERVICE_IMAGES = {
-    "@nginx_unprivileged_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-docs-base:unset",
     "//agentplane/action_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service:unset",
+    "//agentplane/docs:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-docs:unset",
     "//agentplane/egress/cmd:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy:unset",
     "//agentplane/egress:sidecar_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset",
     "//agentplane/history_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service:unset",

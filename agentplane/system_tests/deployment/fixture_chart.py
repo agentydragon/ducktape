@@ -735,13 +735,7 @@ def add_backend_services(
         if include_history
         else [llm_ingress.service(env.namespace)]
     )
-    docs.Docs(
-        chart,
-        "docs",
-        env,
-        image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-docs-base:unset",
-        placement=None,
-    )
+    docs.Docs(chart, "docs", env, placement=None, registry_secret_name=None)
     egress.Egress(
         chart,
         "egress",
@@ -760,6 +754,7 @@ def add_backend_services(
             session_dispatcher.sessions_service(env.namespace),
             actions.service(NAMESPACE),
             docs.tls_service(env.namespace),
+            docs.grpc_service(env.namespace),
             policy_controller.tls_service(env.namespace),
         ],
     )
@@ -1023,6 +1018,7 @@ def add_policy_controller(chart: Chart, env: Environment, *, include_observer: b
     )
     workload_reader_namespaces = {
         ACTIONS_URI: {NAMESPACE},
+        docs.URI: {NAMESPACE},
         EGRESS_PROXY_URI: {NAMESPACE},
         SESSIONS_URI: {NAMESPACE},
         HISTORY_SERVICE_URI: {NAMESPACE},

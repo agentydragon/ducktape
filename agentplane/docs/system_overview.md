@@ -58,7 +58,7 @@ flowchart LR
         threads --> threaddb[(Threads PostgreSQL)]
         notif[GitHub Observer TLS RPC :8080; signed webhook HTTP :8081]
         actions[Action TLS RPC :8080]
-        docsserver[Static docs server: HTTP 8080 and TLS 8443]
+        docsserver[DocsService: TLS RPC 8083; legacy HTTP 8080 and TLS 8443]
         edge["MCP edge<br/>mTLS gRPC 8443 + HTTP 8081"]
         egress[Egress proxy]
         egressRules[Rules and EgressAdminService TLS gRPC :8081]
@@ -130,6 +130,7 @@ flowchart LR
     app -->|mTLS peer plus operator OIDC: ConnectionService and health| edge
     app -->|PolicyService gRPC :8083: service SVID only| policy
     edge -->|static guide HTTP| docsserver
+    docsserver -->|Identity and workload checks| policy
     edge -->|ActionService gRPC: edge SVID + typed Connection delegation| actions
     edge -->|agent tools, reflection and annotated unary RPCs: edge SVID + typed Connection delegation| threads & policy & egressRules & hs
     edge -->|agent tools via controlplane:8080: edge SVID + typed Connection delegation| gw & environmentService
@@ -206,7 +207,7 @@ flowchart LR
     relay -.->|service SVID TLS through CONNECT| egress
     agent -.->|guide HTTP via sidecar| sidecar
     guest_agent -.->|guide HTTP via relay| relay
-    egress -.->|opaque guide TLS| docsserver
+    egress -.->|opaque guide gRPC and legacy HTTP over TLS| docsserver
     egress -.->|opaque Action gRPC TLS, verified by the service| actions
     egress -.->|opaque Environment SVID TLS: EnvironmentService and Executor via controlplane:8080| environmentService
     runner -.->|OTLP/gRPC telemetry route| sidecar

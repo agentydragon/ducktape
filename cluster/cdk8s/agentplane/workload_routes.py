@@ -9,6 +9,7 @@ def sidecar_routes(namespace: str) -> dict[str, WorkloadRoute]:
     routes: dict[str, WorkloadRoute] = {}
     for service, server_uri in (
         (actions.service(namespace), ACTIONS_URI),
+        (docs.grpc_service(namespace), docs.URI),
         (llm_ingress.service(namespace), LLM_INGRESS_URI),
         (session_dispatcher.sessions_service(namespace), SESSION_DISPATCHER_URI),
     ):

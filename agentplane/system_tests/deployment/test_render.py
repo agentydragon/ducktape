@@ -19,6 +19,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    DOCS_URI,
     EGRESS_PROXY_URI,
     ENVIRONMENT_CONTROLLER_URI,
     GITHUB_OBSERVER_URI,
@@ -586,6 +587,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     assert controller["database_max_connections"] == 8
     assert controller["workload_reader_scopes"] == {
         ACTIONS_URI: {"namespaces": [NAMESPACE]},
+        DOCS_URI: {"namespaces": [NAMESPACE]},
         EGRESS_PROXY_URI: {"namespaces": [NAMESPACE]},
         SESSIONS_URI: {"namespaces": [NAMESPACE]},
         HISTORY_SERVICE_URI: {"namespaces": [NAMESPACE]},

@@ -1,46 +1,44 @@
-"""Static, public Agentplane workflow guides."""
+"""Serve the rendered Agentplane workflow guides."""
 
 from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ConfigMap, ContainerResources, Cpu, CpuResources, MemoryResources, PathMapping, Volume
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 from python.runfiles import Runfiles
 
-from agentplane.net.peertls.config import DOCS_URI
-from cluster.cdk8s import node_scheduling
-from cluster.cdk8s.agentplane import egress, workload_tls
+from agentplane.docs import config_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config
+from agentplane.net.peertls.config import DOCS_URI, POLICY_CONTROLLER_URI
+from cluster.cdk8s import cilium, node_scheduling
+from cluster.cdk8s.agentplane import egress, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
-from cluster.cdk8s.probes import http_probe
-from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, deny_all_egress
+from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.gitlab import image_automation
+from cluster.cdk8s.probes import TlsGrpcHealth
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Port, ServiceRef
+from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "docs"
 URI = DOCS_URI
-_IMAGE = "mirror.gcr.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:c3bcf3d1a53a027bfa515b9fe4fbbe7bf6b791476a5af853de439ad494b145bd"
+IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-docs:unset"
+_GUIDE_DIRECTORY = "/var/lib/agentplane-docs"
+_CONFIG_FILE_ENV = "AGENTPLANE_DOCS_CONFIG_FILE"
 
 
+def grpc_service(namespace: str) -> ServiceRef:
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc", number=8083))
+
+
+# CLEANUP(added 2027-01-02): remove the legacy listeners and routes once no running
+# Environment has a CLI that reads AGENTPLANE_DOCS_URL and every MCP Edge uses GetGuide.
 def http_service(namespace: str) -> ServiceRef:
     return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8080))
 
 
 def tls_service(namespace: str) -> ServiceRef:
     return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="https", number=8443))
-
-
-# The public files are a ConfigMap, so a guide update rolls out with the manifests and doesn't
-# require a custom image. nginx accepts TLS on the first-party route and plaintext from MCP Edge.
-_NGINX = """server {
-    listen 8080;
-    listen 8443 ssl;
-    ssl_certificate /run/agentplane/workload-tls/tls.crt;
-    ssl_certificate_key /run/agentplane/workload-tls/tls.key;
-    root /usr/share/nginx/html;
-    default_type text/plain;
-    add_header Cache-Control "no-store" always;
-    location = /healthz { return 200 "ok\\n"; }
-    location / { try_files $uri =404; }
-}
-"""
 
 
 class Docs(Construct):
@@ -50,30 +48,56 @@ class Docs(Construct):
         id: str,
         env: Environment,
         *,
-        image: str = _IMAGE,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
     ) -> None:
         super().__init__(scope, id)
         http = http_service(env.namespace)
         tls = tls_service(env.namespace)
+        rpc = grpc_service(env.namespace)
+        policy = policy_controller.tls_service(env.namespace)
+        health = TlsGrpcHealth(port=rpc.pod_port, ca_file=workload_tls.TRUST_BUNDLE_FILE, server_uri=URI)
         workload = add_service_workload(
             self,
             env,
-            serves=[http, tls],
+            serves=[http, tls, rpc],
             container=NAME,
-            image=image,
-            readiness=http_probe("/healthz", port=http.pod_port, initial_delay_seconds=1),
-            liveness=http_probe("/healthz", port=http.pod_port, initial_delay_seconds=5),
+            image=IMAGE,
+            readiness=health.readiness(),
+            liveness=health.liveness(),
+            startup=health.startup(),
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(10)),
                 memory=MemoryResources(request=Size.mebibytes(32), limit=Size.mebibytes(128)),
             ),
             placement=placement,
+            registry_secret_name=registry_secret_name,
             automount_service_account_token=False,
             read_only_root_filesystem=True,
+            go_memory_limit=True,
         )
-        workload.container.mount("/tmp", Volume.from_empty_dir(self, "tmp", "tmp"))
-        workload_tls.service_certificate(self, env, container=workload.container, name=NAME, uri=URI)
+        svid = workload_tls.service_certificate(self, env, container=workload.container, name=NAME, uri=URI)
+        settings = config_pb2.Settings(
+            rpc=svid.spiffe_listener(rpc.pod_port),
+            policy_service=peertls_config.PolicyServicePeer(
+                target=policy.authority, tls=svid.client_tls(POLICY_CONTROLLER_URI, client_uri=URI)
+            ),
+            namespaces=[env.namespace],
+            guide_directory=_GUIDE_DIRECTORY,
+            max_guide_bytes=1 << 20,
+            request_timeout=Duration(seconds=15),
+            legacy_http=config_pb2.LegacyHTTP(
+                listen_address=f":{http.pod_port}", tls_listen_address=f":{tls.pod_port}"
+            ),
+        )
+        SettingsFile(
+            self,
+            "config",
+            metadata=ApiObjectMetadata(name="docs-config", namespace=env.namespace),
+            content=yaml_config(settings),
+            path="/etc/agentplane-docs/config.yaml",
+        ).mount_into(workload.container, env=_CONFIG_FILE_ENV)
+        # The files are published independently of the binary.
         root = Runfiles.CreateOrRaise().root() / "ducktape/agentplane"
         pages = {name: (root / "guides" / name).read_text(encoding="utf-8") for name in ("index.md", "platform.md")}
         paths = {name: PathMapping(path=name) for name in pages}
@@ -91,29 +115,20 @@ class Docs(Construct):
             self, "pages", metadata=ApiObjectMetadata(name="docs-pages", namespace=env.namespace), data=pages
         )
         workload.container.mount(
-            "/usr/share/nginx/html", Volume.from_config_map(self, "pages-volume", index, items=paths), read_only=True
-        )
-        config = ConfigMap(
-            self,
-            "nginx",
-            metadata=ApiObjectMetadata(name="docs-nginx", namespace=env.namespace),
-            data={"default.conf": _NGINX},
-        )
-        workload.container.mount(
-            "/etc/nginx/conf.d", Volume.from_config_map(self, "nginx-volume", config), read_only=True
+            _GUIDE_DIRECTORY, Volume.from_config_map(self, "pages-volume", index, items=paths), read_only=True
         )
         NetworkPolicy(
             self,
             "networkpolicy",
             metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
             endpoint_selector=http.pods.selector,
-            ingress=[egress.proxy(env.namespace).pods.admit(tls.pod_port)],
-            egress_deny=deny_all_egress(),
+            ingress=[egress.proxy(env.namespace).pods.admit(tls.pod_port, rpc.pod_port)],
+            egress=[cilium.dns_egress(), policy.egress()],
         )
         NetworkPolicy(
             self,
             "proxy-egress",
             metadata=ApiObjectMetadata(name="docs-from-egress", namespace=env.namespace),
             endpoint_selector=egress.proxy(env.namespace).pods.selector,
-            egress=[tls.egress()],
+            egress=[tls.egress(), rpc.egress()],
         )

@@ -17,7 +17,7 @@ from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.env import config_pb2
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
-from agentplane.net.peertls.config import LLM_INGRESS_URI
+from agentplane.net.peertls.config import DOCS_URI, LLM_INGRESS_URI
 from cluster.cdk8s import piraeus_storage
 from cluster.cdk8s.agentplane import environment_vm, exposed_services, llm_ingress, staging, workload_pod
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
@@ -305,8 +305,12 @@ def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connec
     launcher_settings = config_map_yaml(staging_manifests, f"{launcher_name}-postgres", "settings.yaml")
     for current in (runner_settings, launcher_settings):
         routes = current["workload_routes"]
-        docs = next(host for host, route in routes.items() if route["server_uri"] == "spiffe://agentplane/docs")
-        assert routes[docs]["server_only"] is True
+        assert sorted(
+            route.get("server_only", False) for route in routes.values() if route["server_uri"] == DOCS_URI
+        ) == [
+            False,  # gRPC presents the Environment's SVID.
+            True,  # Legacy HTTP only verifies the server.
+        ]
     assert runner_settings["listen_address"] == "127.0.0.1:3128"
     assert launcher_settings["listen_address"] == "0.0.0.0:3128"
     assert runner_settings["postgres_listen_address"] == f"127.0.0.1:{POSTGRES_LISTEN_PORT}"
