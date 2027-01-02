@@ -1,28 +1,8 @@
-"""Props configuration loaded from TOML file.
+"""Props configs loaded from `PROPS_CONFIG_FILE` and passed explicitly by entrypoints.
 
-The config file path is specified by the PROPS_CONFIG_FILE environment variable.
-Loaded at boundaries (CLI entry points, backend lifespan, test fixtures) and
-passed explicitly — no singletons.
-
-## Configuration Sources
-
-Model routing uses data from two sources:
-
-1. **Database (model_metadata table)**:
-   - All model pricing/limits (input_usd_per_1m_tokens, context_window_tokens, etc.)
-   - Upstream routing pointers (upstream_name, upstream_model)
-   - Synced via `props db recreate` from `PropsConfig.models`; each model has
-     an explicit upstream_name/upstream_model from config.
-
-2. **Config file (PROPS_CONFIG_FILE)**:
-   - Upstream definitions (upstreams.*): URL and API key env var names
-   - Custom model definitions (models): synced to DB during recreate
-
-The database stores *which* upstream a model uses. The config file stores *how*
-to connect to that upstream (URL, API key). This separation allows:
-- Database queries for cost calculation (pricing data in DB)
-- Runtime flexibility for upstream credentials (env vars in config)
-- Custom models defined in config but synced to DB for FK consistency
+The backend and `props db recreate` sync model pricing, limits and routing into
+`model_metadata`. The LLM proxy reads those fields from PostgreSQL and gets
+upstream URLs and API-key environment variable names from this file.
 """
 
 from __future__ import annotations
@@ -78,8 +58,6 @@ class CustomModelConfig(BaseModelMetadata):
 
 
 class DockerExecutorConfig(BaseModel):
-    """Configuration for the Docker container executor."""
-
     model_config = ConfigDict(frozen=True)
 
     type: Literal["docker"] = "docker"
@@ -87,8 +65,6 @@ class DockerExecutorConfig(BaseModel):
 
 
 class KubernetesExecutorConfig(BaseModel):
-    """Configuration for the Kubernetes container executor."""
-
     model_config = ConfigDict(frozen=True)
 
     type: Literal["kubernetes"] = "kubernetes"
@@ -101,14 +77,7 @@ ExecutorConfig = Annotated[DockerExecutorConfig | KubernetesExecutorConfig, Disc
 
 
 class LLMProxyConfig(BaseModel):
-    """Config the standalone LLM proxy reads from the config file: just the
-    upstream provider definitions (per-upstream URL + API-key env var).
-
-    The proxy's DB comes from `PG*` env vars and its model routing from the DB
-    `model_metadata` table (synced by the API server), so `upstreams` is the only
-    config-file field it needs. `PropsConfig` (the API server's config) extends
-    this with the API-only fields, which the proxy never reads.
-    """
+    """Config-file slice for the proxy; model metadata comes from PostgreSQL."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -116,8 +85,6 @@ class LLMProxyConfig(BaseModel):
 
 
 class PropsConfig(LLMProxyConfig):
-    """Full config for the API server: the shared `upstreams` plus API-only fields."""
-
     backend_url: str
     # Base URL agents use for the LLM proxy (split out of the backend); agents get
     # OPENAI_BASE_URL = <llm_proxy_url>/v1. Required for agent runs: the backend
