@@ -223,6 +223,9 @@ presentations("gmail", [
   },
   {
     name: "labels_get",
+    compact: ["Label_19"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { id: "Label_19" },
     result: {
       id: "Label_19",
@@ -294,6 +297,9 @@ presentations("gmail", [
   },
   {
     name: "filters_get",
+    compact: ["demo-filter"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { id: "demo-filter" },
     result: {
       id: "demo-filter",

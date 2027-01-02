@@ -7,7 +7,7 @@ import type { GetGmailResourceSummariesResponse } from "../../../../action_servi
 import { GmailIcon } from "../../../ui/brand_icons";
 import { getGmailResourceSummaries } from "../../client";
 import type { gmailTitles } from "../../schemas/gmail_titles";
-import { useCompactPane } from "../entry";
+import { type ArgumentsPreview, type CallPreview, useCompactPane } from "../entry";
 import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
 import type { ResultPreview } from "../result_entry";
 
@@ -83,11 +83,16 @@ export function EmailField({ name, value }: { name: string; value?: string | nul
 const emptyArguments = z.strictObject({});
 
 export function settingsList(result: ResultPreview): ActionPresentation {
+  return settingsRead({ schema: emptyArguments, render: () => null }, result);
+}
+
+export function settingsRead(args: ArgumentsPreview, result: ResultPreview, call?: CallPreview): ActionPresentation {
   return {
-    pane: { collapsed: null },
-    details: { arguments: { schema: emptyArguments, render: () => null }, result },
-    compactCardExpands: expandsForRejectedArguments(emptyArguments),
-    offersCardDecisionButtons: (args) => emptyArguments.safeParse(args).success,
+    pane: { collapsed: args },
+    details: { arguments: args, result },
+    call,
+    compactCardExpands: expandsForRejectedArguments(args.schema),
+    offersCardDecisionButtons: (input) => args.schema.safeParse(input).success,
   };
 }
 
