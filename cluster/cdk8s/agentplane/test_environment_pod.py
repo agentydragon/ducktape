@@ -18,6 +18,7 @@ from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.env import config_pb2
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 from agentplane.net.peertls.config import LLM_INGRESS_URI
+from cluster.cdk8s import piraeus_storage
 from cluster.cdk8s.agentplane import environment_vm, exposed_services, llm_ingress, staging, workload_pod
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment_pod import NAME, POD_SETUP_NAME, PodSetup
@@ -99,15 +100,14 @@ def test_vm_setup_leaves_storage_to_the_launch(staging_manifests: list[dict[str,
     assert images == data.keys() - {"vm.json"}
 
 
-def test_operator_pools_use_uncapped_local_retain_classes(staging_manifests: list[dict[str, Any]]) -> None:
-    pools = [doc for doc in staging_manifests if workload_kind(doc) == ("agentplane.m.allegedly.works", "StoragePool")]
-    assert len(pools) == 2
-    for pool in pools:
-        assert pool["metadata"]["namespace"] == staging.ENV.namespace
-    assert {pool["metadata"]["name"]: pool["spec"]["forProvider"] for pool in pools} == {
-        "hdd-local": {"kubernetes": {"storageClass": "piraeus-hdd-local"}},
-        "ssd-local": {"kubernetes": {"storageClass": "piraeus-ssd-local"}},
-    }
+def test_staging_delete_reclaim_pools_have_a_byte_ceiling(staging_manifests: list[dict[str, Any]]) -> None:
+    delete_classes = {name for name, (_, reclaim) in piraeus_storage.LOCAL_CLASSES.items() if reclaim == "Delete"}
+    for doc in staging_manifests:
+        if workload_kind(doc) != ("agentplane.m.allegedly.works", "StoragePool"):
+            continue
+        spec = doc["spec"]["forProvider"]
+        if spec["kubernetes"]["storageClass"] in delete_classes:
+            assert "ceilingBytes" in spec, doc["metadata"]["name"]
 
 
 def test_claude_ai_has_two_distinct_retained_volumes(staging_manifests: list[dict[str, Any]]) -> None:
