@@ -66,36 +66,18 @@ async def test_pod_cli_reaches_sessions_and_environments(cluster: Cluster, nativ
         await cluster.kubectl(*args, CLI, "rpc", "sessions", "ListSessions", '{"limit":1}')
         await cluster.kubectl(*args, CLI, "rpc", "environments", "ListEnvironments", '{"limit":1}')
         try:
-            guide = await cluster.kubectl(*args, CLI, "guide", "/actions/index.md")
-            assert "# Agentplane Actions" in guide
-            guide = await cluster.kubectl(*args, CLI, "guide", "/egress/credentials.md")
-            assert "# Use credentials through the proxy" in guide
-            guide = await cluster.kubectl(*args, CLI, "guide", "/notifications/index.md")
-            assert "# Agentplane notifications" in guide
-            # The installed CLI still reads legacy HTTP. Use its generic RPC
-            # command to exercise the new route before moving the guide command.
-            port = await cluster.kubectl(
-                "get", "service", "docs", "-o", "jsonpath={.spec.ports[?(@.name=='grpc')].port}"
-            )
-            rpc = json.dumps(
-                {
-                    "services": [
-                        {
-                            "name": "test_guides",
-                            "service": "agentplane.docs.DocsService",
-                            "url": f"http://docs.{cluster.namespace}.svc.cluster.local:{port}",
-                        }
-                    ]
-                }
-            )
-            response = json.loads(
-                await cluster.kubectl(
-                    *args, "env", f"AGENTPLANE_RPC_SERVICES={rpc}", CLI, "rpc", "test_guides", "GetGuide", "{}"
-                )
-            )
-            index = await cluster.kubectl(*args, CLI, "guide", "/index.md")
-            assert response["path"] == "/index.md"
-            assert response["markdown"].strip() == index
+            for path, heading in (
+                ("/actions/index.md", "# Agentplane Actions"),
+                ("/egress/credentials.md", "# Use credentials through the proxy"),
+                ("/notifications/index.md", "# Agentplane notifications"),
+            ):
+                guide = json.loads(await cluster.kubectl(*args, CLI, "guide", path))
+                assert guide["path"] == path
+                assert heading in guide["markdown"]
+            index = json.loads(await cluster.kubectl(*args, CLI, "guide"))
+            legacy = await cluster.kubectl(*args, "sh", "-c", 'curl -fsS "$AGENTPLANE_DOCS_URL/index.md"')
+            assert index["path"] == "/index.md"
+            assert index["markdown"].strip() == legacy
         except Exception:
             for name, target, container in (
                 ("sidecar", pod, "egress-sidecar"),

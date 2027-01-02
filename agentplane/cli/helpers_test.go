@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/docs/api/docspb"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_rulespb"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -81,6 +82,7 @@ var testServices = map[string]string{
 	"environments": environmentpb.EnvironmentService_ServiceDesc.ServiceName,
 	"history":      historypb.HistoryService_ServiceDesc.ServiceName,
 	"sessions":     dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName,
+	"test_docs":    docspb.DocsService_ServiceDesc.ServiceName,
 }
 
 // listService lists testServices[name] at url in env's service list, keeping the entries already there, and returns env.

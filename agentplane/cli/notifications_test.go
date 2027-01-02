@@ -22,13 +22,6 @@ import (
 
 const subscriptionID = "00000000-0000-0000-0000-0000000000b1"
 
-func TestNotificationsGuideIsAvailableWithoutServiceConfiguration(t *testing.T) {
-	code, stdout, stderr := invoke(guideEnv(t), "guide", "/notifications/inbox_handling.md")
-	if code != 0 || !strings.Contains(stdout, "/notifications/inbox_handling.md") {
-		t.Fatalf("guide: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-}
-
 func TestSubscribeCreateAcceptsActionSourceAsProtoJSON(t *testing.T) {
 	server := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	cli := newCLI(notificationsEnv(serveNotifications(t, server)), `{"sessionId":"session-1","idempotencyKey":"follow-1","source":{"actions":{"requestId":"action-1","afterSequence":7}}}`)

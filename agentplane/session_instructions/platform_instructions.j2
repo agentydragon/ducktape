@@ -65,7 +65,7 @@ CLI API responses are ProtoJSON. See `agentplane --help` for CLI settings.
 Notifications use the Environment Runner SVID to authenticate to the Dispatcher.
 The GitHub Observer HTTP listener is reserved for the signed GitHub webhook.
 
-Use `agentplane guide PATH` or omit PATH for the index.
+Use `agentplane guide PATH | jq -r .markdown` or omit PATH for the index.
 
 - Services and permissions: `/platform.md`
 - Proxy credentials and refusals: `/egress/credentials.md`

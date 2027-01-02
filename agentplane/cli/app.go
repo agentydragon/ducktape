@@ -25,14 +25,14 @@ func (a *app) execute(args []string) int { return a.Execute(a.root(), args) }
 
 const rootHelp = `agentplane calls the Action Service, Session Dispatcher and History Service APIs. Notifications and egress rules use gRPC through local sidecar routes.
 The environments group reads the EnvironmentService discovery API. It adds no authority and keeps
-no state. The guide command reads the shared docs service (AGENTPLANE_DOCS_URL). Every other command
-calls a service listed in AGENTPLANE_RPC_SERVICES, ProtoJSON of agentplane.cli.config.RpcServices:
+no state. The guide command reads DocsService. Each API command calls a service listed in
+AGENTPLANE_RPC_SERVICES, ProtoJSON of agentplane.cli.config.RpcServices:
 {"services":[{"name":"sessions","service":"FULL_PROTO_NAME","url":"http://HOST:PORT"},...]}. When
 AGENTPLANE_<NAME>_CREDENTIAL is set for an entry, the CLI sends it as bearer metadata. A command fails
 alone with exit 2 when its service is not listed.
 
 API commands print compact ProtoJSON: one value for a unary response, or one per line for a list.
-The guide command prints Markdown. stdout is the answer and stderr the diagnostics; after exit 1-5
+stdout is the answer and stderr the diagnostics; after exit 1-5
 stdout is empty except when a waiting command prints the last receipt. Nothing depends on a terminal.
 
 Exit status is the platform's answer, never a payload's: an Action that succeeded exits 0 whatever

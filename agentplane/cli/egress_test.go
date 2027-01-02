@@ -65,21 +65,3 @@ func TestEgressRulesUsesGRPCAndDisplaysTheResponse(t *testing.T) {
 		t.Errorf("refusal exit %d", code)
 	}
 }
-
-func TestEgressGuidesAreAvailableWithoutServiceConfiguration(t *testing.T) {
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"guide", "/egress/credentials.md"}, "/egress/credentials.md"},
-	} {
-		code, stdout, stderr := invoke(guideEnv(t), tc.args...)
-		if code != 0 || !strings.Contains(stdout, tc.want) {
-			t.Errorf("%v: exit %d, stdout %q, stderr %q", tc.args, code, stdout, stderr)
-		}
-	}
-	code, _, _ := invoke(guideEnv(t), "guide", "/egress/unknown.md")
-	if code != 2 {
-		t.Errorf("unknown guide: exit %d, want 2", code)
-	}
-}

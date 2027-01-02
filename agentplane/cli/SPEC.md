@@ -35,7 +35,7 @@ group, so another service joins as one more group under them.
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `rpc SERVICE [METHOD [REQUEST]]`                                                                                                                                                                                      | Discover or invoke a unary RPC; calls print the full response               |
 | `actions list [GROUP]`                                                                                                                                                                                                | ListActionGroups, flattened to one Action per line of ProtoJSON             |
-| `guide [PATH]`                                                                                                                                                                                                        | Print `/index.md` or a listed document as Markdown from the docs service.   |
+| `guide [PATH]`                                                                                                                                                                                                        | GetGuide; omit the path for `/index.md`.                                    |
 | `actions submit GROUP/ACTION --title TEXT [--description TEXT] [--arguments JSON\|@FILE\|-] [--key KEY] [--wait [--until decision\|terminal]]`                                                                        | `SubmitActionRequest`, then optional watch                                  |
 | `actions get {ID \| --key KEY}`                                                                                                                                                                                       | `GetActionRequest` or `QueryActionRequests` by key                          |
 | `actions result {ID \| --key KEY}`                                                                                                                                                                                    | watch to terminal, then the stored result                                   |
@@ -184,7 +184,7 @@ Left out on purpose:
 - **`rpc actions ListActionGroups '{}'` is large:** the service returns every Action's full description and input
   schema inline. `actions list` prints the same Actions one per line. With an explicit group,
   an unavailable group exits 3, an unknown group exits 5 and an available empty group exits 0.
-- **`guide`** prints the document’s Markdown.
+- **`guide`** prints the full `GetGuideResponse` as ProtoJSON. Use `jq -r .markdown` to print only the document.
 - **Never TTY-dependent.** An agent's shell may or may not allocate a terminal, so output mode, color,
   paging and prompting do not depend on one. The CLI never prompts.
 - **stdout carries the answer, stderr the diagnostics.** After an error (exit `1`-`5` or `15`) stdout is
