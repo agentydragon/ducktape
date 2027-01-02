@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -24,7 +23,16 @@ func TestDescribeSessionKeepsPlacementAndHidesPrivateInstructions(t *testing.T) 
 	} {
 		t.Run(string(test.kind), func(t *testing.T) {
 			spec := &sessionpb.SessionSpec{
-				Placement:    sessionplacement.ForHarness(test.harness, target),
+				Placement: func() *sessionpb.SessionPlacement {
+					if test.kind == placement.CentralSampler {
+						return &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
+							CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: new(target)},
+						}}
+					}
+					return &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
+						EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: target, Harness: test.harness},
+					}}
+				}(),
 				Instructions: "private opening instructions",
 			}
 			row := &store.Session{

@@ -1,4 +1,4 @@
-"""Creating Sessions on an exact Environment, driving a Codex-harness turn with the scripted model and reading Session and History state, shared by the scenarios."""
+"""Creating central Sampler Sessions, driving a Codex-harness turn with the scripted model and reading Session and History state, shared by the scenarios."""
 
 import asyncio
 from contextlib import aclosing
@@ -11,54 +11,6 @@ from agentplane.system_tests.driver.central_sampler import CentralStack
 from agentplane.system_tests.driver.tracing import tracer
 
 # gazelle:include_dep @pypi//protobuf
-
-
-async def wait_for_setup(deployed: CentralStack, session_id: str) -> None:
-    """Wait for setup's retained terminal event before starting the short-timeout provider read."""
-    with tracer.start_as_current_span("system_test.sampler.setup", attributes={"session.id": session_id}):
-        async with (
-            asyncio.timeout(60),
-            aclosing(deployed.history.watch_session_summary(session_id, fields=("committed_cursor",))) as summaries,
-        ):
-            async for summary in summaries:
-                # Dispatcher admission can precede this Session's first History export.
-                if summary is None:
-                    continue
-                retained = await deployed.history.read_session_events(session_id, limit=1000)
-                for entry in retained.entries:
-                    if entry.event.HasField("setup_interrupted"):
-                        raise AssertionError(f"sampler setup was interrupted for Session {session_id}")
-                    if entry.event.HasField("harness_launch_failed"):
-                        raise AssertionError(f"sampler could not start setup for Session {session_id}")
-                    if entry.event.HasField("setup_finished"):
-                        exit_code = entry.event.setup_finished.exit_code
-                        assert exit_code == 0, f"sampler setup for Session {session_id} exited {exit_code}"
-                        return
-            raise TimeoutError("History watch ended before sampler setup finished")
-
-
-async def wait_for_execution_progress(
-    deployed: CentralStack,
-    session_id: str,
-    kind: event_pb2.ExecutionProgress.Kind,
-    phase: event_pb2.ExecutionProgress.Phase,
-) -> int:
-    with tracer.start_as_current_span(
-        "system_test.sampler.execution",
-        attributes={
-            "session.id": session_id,
-            "execution.kind": event_pb2.ExecutionProgress.Kind.Name(kind),
-            "execution.phase": event_pb2.ExecutionProgress.Phase.Name(phase),
-        },
-    ):
-        async with asyncio.timeout(60), aclosing(deployed.history.follow_session_entries(session_id)) as entries:
-            async for entry in entries:
-                event = entry.event
-                if event.HasField("execution_progress"):
-                    progress = event.execution_progress
-                    if progress.kind == kind and progress.phase == phase:
-                        return entry.cursor
-        raise TimeoutError(f"History ended before Session {session_id=} {kind=} reached {phase=}")
 
 
 async def wait_for_turn_status(
@@ -92,30 +44,28 @@ async def wait_for_history_fold(
     raise TimeoutError(f"History watch ended before folding {session_id=} through {cursor=}")
 
 
-async def create_exact_codex_session(
-    deployed: CentralStack, session_id: str, *, model_id: str, cwd: str, setup_script: str
+async def create_sampler_session(
+    deployed: CentralStack, session_id: str, *, model_id: str
 ) -> session_dispatcher_pb2.CreateSessionResponse:
-    """Create a Session pinned to the expected Environment incarnation."""
-    spec = session_pb2.SessionSpec(
-        placement=session_pb2.SessionPlacement(
-            central_sampler_v1=session_pb2.CentralSamplerV1Placement(executor_environment_uid=deployed.environment_uid)
-        ),
-        cwd=cwd,
-        model=model_id,
-    )
-    created: session_dispatcher_pb2.CreateSessionResponse = await deployed.dispatcher.CreateSession(
+    response: object = await deployed.dispatcher.CreateSession(
         session_dispatcher_pb2.CreateSessionRequest(
-            session_id=session_id, spec=spec, identity_uid=deployed.identity.uid, setup_script=setup_script
+            session_id=session_id,
+            identity_uid=deployed.identity.uid,
+            spec=session_pb2.SessionSpec(
+                placement=session_pb2.SessionPlacement(central_sampler_v1=session_pb2.CentralSamplerV1Placement()),
+                model=model_id,
+            ),
         ),
         timeout=15,
     )
-    return created
+    assert isinstance(response, session_dispatcher_pb2.CreateSessionResponse), response
+    return response
 
 
 async def submit_exact_input(
     deployed: CentralStack, session_id: str, *, command_id: str, text: str
 ) -> session_dispatcher_pb2.SubmitInputResponse:
-    """Submit one command only to the expected exact Environment placement."""
+    """Submit one command to the exact Session ID."""
     submitted: session_dispatcher_pb2.SubmitInputResponse = await deployed.dispatcher.SubmitInput(
         session_dispatcher_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text=text), timeout=15
     )

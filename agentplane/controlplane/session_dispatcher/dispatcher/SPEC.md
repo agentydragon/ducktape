@@ -84,8 +84,8 @@ Owners of open, accepted native Sessions with retained input admission can
 queue and cancel input while detached. Only
 [explicit reattachment](../README.md#reattaching-a-native-session)
 can resume delivery. A pending transfer reservation blocks close and
-archive. **Closing a detached Session is irreversible.** Central sampler
-V1 has a fixed executor and no native handoff.
+archive. **Closing a detached Session is irreversible.** Central Sampler Sessions have no
+native handoff. New Sampler Sessions have no fixed executor; existing placements are unchanged.
 
 While open, mailbox collection can continue after deletion.
 [Notice selection](../internal/sqlcdb/mailbox_notice.sql) skips deleted

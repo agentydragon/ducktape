@@ -17,11 +17,7 @@ from agentplane.system_tests.driver.central_sampler import central_stack
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import POD
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.scenarios.session import (
-    create_exact_codex_session,
-    submit_exact_input,
-    wait_for_turn_status,
-)
+from agentplane.system_tests.scenarios.session import create_sampler_session, submit_exact_input, wait_for_turn_status
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import ModelRequest, Text
 
@@ -109,16 +105,13 @@ async def test_central_notification_tools_survive_service_restarts(
             "message": {"idempotency_key": "test-pending-message", "body": "Pending across restart."},
         }
     )
-    async with central_stack(cluster, backend=POD) as deployed, central_stack(cluster, backend=POD) as stranger:
+    async with (
+        central_stack(cluster, backend=POD, retain_identity_for_sessions=True) as deployed,
+        central_stack(cluster, backend=POD, retain_identity_for_sessions=True) as stranger,
+    ):
         assert deployed.identity.uid != stranger.identity.uid
         for stack, sid in ((deployed, session_id), (deployed, target_id), (stranger, foreign_id)):
-            await create_exact_codex_session(
-                stack,
-                sid,
-                model_id=selected_models.central_sampler,
-                cwd="/state/workspaces/notification-test",
-                setup_script="",
-            )
+            await create_sampler_session(stack, sid, model_id=selected_models.central_sampler)
         model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(model, CodexModel)
         await submit_exact_input(deployed, session_id, command_id=start_id, text="Watch the test Session close.")

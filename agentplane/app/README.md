@@ -199,11 +199,10 @@ resource exposes placement and materialization progress, not the immutable spec 
 state. See the [frontend contract](../frontend/SPEC.md#session-creation) for the form and
 uncertain-create behavior, and the [preset contract](docs/launch_presets.md) for setup lifecycle.
 
-The resolved native placement carries the current Environment UID and harness; a central-sampler
-placement uses that same fixed executor Environment. A suspended or unready executor leaves central
-Session history and controls available while the Environment remains in inventory. Dispatcher selects
-the sampler service from deployment configuration; the app catalog and create request contain no
-service name or URL.
+The resolved native placement carries the current Environment UID and harness. A new Central
+Sampler Session names an Identity but no Environment, working directory, or setup script.
+Dispatcher selects the Sampler service from deployment configuration; the create request
+contains no service name or URL.
 
 ### Composer draft persistence
 

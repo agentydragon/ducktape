@@ -322,9 +322,10 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.GetSession(actingFor(otherIdentity), &dispatcherpb.GetSessionRequest{SessionId: createdID}); status.Code(err) != codes.NotFound {
 		t.Fatalf("creator received Session ownership from receipt authority: %v", err)
 	}
+	rules.DeleteBinding("delegated-bind-session")
 	central := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), IdentityUid: new(ownerIdentity.GetUid()),
-		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, ownerEnvironment.UID),
+		Spec: samplerSpec(nil),
 	}
 	centralCreated, err := client.CreateSession(actingFor(otherIdentity), central)
 	if err != nil || !proto.Equal(centralCreated.GetSession().GetIdentity(), ownerIdentity) {
@@ -336,11 +337,11 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.GetSession(actingFor(otherIdentity), &dispatcherpb.GetSessionRequest{SessionId: central.SessionId}); status.Code(err) != codes.NotFound {
 		t.Fatalf("central Session creator gained execution ownership: %v", err)
 	}
-	rules.DeleteBinding("delegated-bind-session")
+	sessionRules.DeleteBinding("sessions")
 	ungranted := proto.CloneOf(central)
 	ungranted.SessionId = uuid.NewString()
-	if _, err := client.CreateSession(actingFor(otherIdentity), ungranted); status.Code(err) != codes.NotFound {
-		t.Fatalf("cross-Identity central create without grant = %v, want NotFound", err)
+	if _, err := client.CreateSession(actingFor(otherIdentity), ungranted); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("cross-Identity central create without a Session create grant = %v, want PermissionDenied", err)
 	}
 	policyError = errors.New("environment rule watch unavailable")
 	inventory.mu.Lock()

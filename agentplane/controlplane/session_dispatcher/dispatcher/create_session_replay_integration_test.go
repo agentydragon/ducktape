@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"testing"
 
@@ -39,7 +40,7 @@ func nestedCreateRequest(req *dispatcherpb.CreateSessionRequest, name, uid strin
 func checkStoredPlacement(t *testing.T, queue *store.Store, id, uid string, want *sessionpb.SessionSpec, receipt []byte) int64 {
 	t.Helper()
 	var data, original []byte
-	var projected string
+	var projected sql.NullString
 	var version int64
 	if err := queue.DB.QueryRowContext(t.Context(), "SELECT spec, creation_spec, environment_uid, version FROM session_record WHERE session_id=$1", id).
 		Scan(&data, &original, &projected, &version); err != nil {
@@ -49,8 +50,8 @@ func checkStoredPlacement(t *testing.T, queue *store.Store, id, uid string, want
 	if err := proto.Unmarshal(data, got); err != nil {
 		t.Fatal(err)
 	}
-	if projected != uid || !proto.Equal(got, want) {
-		t.Fatalf("stored UID and spec = %q, %v, want %q, %v", projected, got, uid, want)
+	if projected != (sql.NullString{String: uid, Valid: uid != ""}) || !proto.Equal(got, want) {
+		t.Fatalf("stored UID and spec = %v, %v, want %q, %v", projected, got, uid, want)
 	}
 	if (original == nil) != (receipt == nil) || !bytes.Equal(original, receipt) {
 		t.Fatalf("creation_spec = %x, want %x", original, receipt)
@@ -66,9 +67,7 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 		"hosted": {Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 			EnvironmentUid: environment.UID, Harness: sessionpb.Harness_HARNESS_CODEX,
 		}}},
-		"central": {Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-			ExecutorEnvironmentUid: proto.String(environment.UID),
-		}}},
+		"central": samplerSpec(nil).GetPlacement(),
 	} {
 		want := &sessionpb.SessionSpec{Placement: placement}
 		for _, encoding := range []string{"uid", "nested"} {
@@ -84,7 +83,11 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 				if err != nil || opened.GetSession().GetPlacementGeneration() != 1 || !proto.Equal(opened.GetSession().GetPlacement(), placement) {
 					t.Fatalf("fresh create = %v, %v", opened, err)
 				}
-				checkStoredPlacement(t, queue, req.SessionId, environment.UID, want, nil)
+				uid := environment.UID
+				if placement.GetCentralSamplerV1() != nil {
+					uid = ""
+				}
+				checkStoredPlacement(t, queue, req.SessionId, uid, want, nil)
 			})
 		}
 	}

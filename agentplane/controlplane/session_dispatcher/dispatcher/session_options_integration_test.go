@@ -21,7 +21,7 @@ func TestSessionOptionsAreOnTheDurableSessionAndWatch(t *testing.T) {
 	service.Environments = testCatalog{environment: environment}
 	id := uuid.NewString()
 	request := nativeCreateRequest(id, environment.UID, testExecutionIdentity())
-	request.Spec = centralActivitySpec(environment.UID)
+	request.Spec = samplerSpec(nil)
 	service.CentralTarget = &dispatcherconfig.CentralSampler{Target: proto.String("fixture-sampler:8080")}
 	service.CheckSamplerMidRequestInput = func(context.Context) error { return nil }
 	request.Options = &dispatcherpb.SessionOptions{MidRequestInput: dispatcherpb.SessionOptions_MID_REQUEST_INPUT_CUT}
@@ -143,7 +143,7 @@ func TestWorkloadCannotSetOptionsOnItsOwnSession(t *testing.T) {
 	id := uuid.NewString()
 	ctx := authoritySVIDContext(t)
 	request := nativeCreateRequest(id, environment.UID, peers.owner)
-	request.Spec = centralActivitySpec(environment.UID)
+	request.Spec = samplerSpec(nil)
 	if _, err := peers.component.CreateSession(ctx, request); err != nil {
 		t.Fatal(err)
 	}

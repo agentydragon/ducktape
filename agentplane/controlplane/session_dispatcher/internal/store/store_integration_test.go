@@ -16,7 +16,6 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
@@ -422,7 +421,7 @@ func TestSessionRejectionSerializesWithAdmissionAndFencesSessionLeases(t *testin
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-			spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, uid)}
+			spec := &sessionpb.SessionSpec{Placement: storedPlacement(harness, uid)}
 			if _, err := createSession(store, ctx, sessionID, uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -738,7 +737,7 @@ func TestRejectsRetiredPlacementReceipts(t *testing.T) {
 	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
 		t.Run(harness.String(), func(t *testing.T) {
 			id := uuid.NewString()
-			spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, environmentUID), Instructions: "original"}
+			spec := &sessionpb.SessionSpec{Placement: storedPlacement(harness, environmentUID), Instructions: "original"}
 			_, err := createSession(queue, ctx, id, environmentUID, spec, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -746,7 +745,7 @@ func TestRejectsRetiredPlacementReceipts(t *testing.T) {
 			for _, mixed := range []bool{false, true} {
 				legacy := proto.CloneOf(spec)
 				if !mixed {
-					legacy.Placement = sessionplacement.ForHarness(harness, "")
+					legacy.Placement = storedPlacement(harness, "")
 				}
 				var target proto.Message = legacy.Placement.GetEnvironmentHosted()
 				if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {

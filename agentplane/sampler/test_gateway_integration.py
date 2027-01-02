@@ -14,7 +14,7 @@ import pytest_bazel
 from PIL import Image
 
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
-from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted
 from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.env.native.codex.testing.responses_sse import CustomToolCall, Message, Reasoning, response_stream
@@ -30,6 +30,7 @@ from agentplane.sampler.gateway_stack import (
     assert_history_ready,
     capture_sampler_failure,
     history_entry,
+    seed_fixed_executor_session,
     turn_completed,
 )
 from agentplane.sampler.testing import create_request, host_idle, host_session
@@ -63,13 +64,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         with pytest.raises(grpc.aio.AioRpcError) as absent_session:
             await stub.admin.RecoverSession(recovery, timeout=10)
         assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
-        await create_and_wait(
-            dispatcher,
-            request.spec,
-            environment.execution_identity,
-            session_id=session_id,
-            setup_script=request.setup_script,
-        )
+        await seed_fixed_executor_session(stack, environment, session_id, request.spec, request.setup_script)
         shell_command_id = str(uuid4())
         shell = await dispatcher.submit_input(session_id, shell_command_id, "Write, patch and read the file.")
         await admitted(dispatcher, shell)

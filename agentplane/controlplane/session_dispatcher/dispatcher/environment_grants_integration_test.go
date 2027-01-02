@@ -22,7 +22,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -163,34 +162,13 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 		t.Fatalf("direct creator provenance = %#v, want Identity %v", stored.Attribution, ownerIdentity)
 	}
 
-	central := &dispatcherpb.CreateSessionRequest{
-		SessionId:   uuid.NewString(),
-		IdentityUid: new(ownerIdentity.GetUid()),
-		Spec:        sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, snapshot.UID),
-	}
-	centralCreated, err := client.CreateSession(t.Context(), central)
-	if err != nil {
-		t.Fatalf("Identity caller central placement with bind grant: %v", err)
-	}
-	if !proto.Equal(centralCreated.GetSession().GetIdentity(), ownerIdentity) {
-		t.Fatalf("central Session identity: %v", centralCreated.GetSession().GetIdentity())
-	}
-	if !proto.Equal(centralCreated.GetSession().GetPlacement(), central.GetSpec().GetPlacement()) {
-		t.Fatalf("central Session placement: %v", centralCreated.GetSession().GetPlacement())
-	}
-	centralStored, err := queueStore.GetSession(t.Context(), central.GetSessionId())
-	if err != nil || !store.SameIdentity(centralStored.ExecutionIdentity, ownerIdentity) {
-		t.Fatalf("central stored execution identity: %v, %v", centralStored, err)
-	}
 	rules.DeleteBinding("live-bind-session")
-	recovered, err := client.CreateSession(t.Context(), central)
-	if err != nil || !proto.Equal(recovered, centralCreated) {
-		t.Fatalf("retry after grant revocation = %v, %v, want original receipt %v", recovered, err, centralCreated)
+	recovered, err := client.CreateSession(t.Context(), nativeCreateRequest(createdID, snapshot.UID, ownerIdentity))
+	if err != nil || !proto.Equal(recovered, created) {
+		t.Fatalf("retry after grant revocation = %v, %v, want original receipt %v", recovered, err, created)
 	}
-	newCentral := proto.CloneOf(central)
-	newCentral.SessionId = uuid.NewString()
-	if _, err := client.CreateSession(t.Context(), newCentral); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("central creation without bind grant = %v, want PermissionDenied", err)
+	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("native creation without bind grant = %v, want PermissionDenied", err)
 	}
 	addEnvironmentGrant(rules, "live-bind-session", owner.Identity, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}, nil)
 

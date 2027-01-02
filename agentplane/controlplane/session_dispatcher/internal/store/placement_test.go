@@ -10,6 +10,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 )
 
+func storedPlacement(harness sessionpb.Harness, uid string) *sessionpb.SessionPlacement {
+	if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
+		return &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
+			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: new(uid)},
+		}}
+	}
+	return sessionplacement.ForHarness(harness, uid)
+}
+
 func testPlacement(spec *sessionpb.SessionSpec, environmentUID string) placement.SessionPlacement {
 	if placement.PlacementOf(spec) == "" {
 		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, environmentUID)

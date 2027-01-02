@@ -91,6 +91,10 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	environmentUID := request.GetEnvironmentUid()
+	if central := overrides.typed.GetPlacement().GetCentralSamplerV1(); central != nil &&
+		(central.ExecutorEnvironmentUid != nil || environmentUID != "") {
+		return nil, status.Error(codes.InvalidArgument, "a new Sampler Session cannot select an Environment")
+	}
 	identityUID := request.GetIdentityUid()
 	var environment *environmentpb.EnvironmentDescriptor
 	if environmentUID != "" {
@@ -232,14 +236,17 @@ func sessionDefaults(environmentPresets map[string]*publicconfig.EnvironmentPres
 		}
 	}
 	if preset != nil {
-		if environment != nil {
-			defaults.Placement = sessionplacement.ForHarness(preset.GetHarness(), environment.GetUid())
-			defaults.Cwd = preset.GetCwd()
-			setupScript = new(preset.GetSetupScript())
-		} else if preset.GetHarness() == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
+		if preset.GetHarness() == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
+			if environment != nil {
+				return nil, nil, nil, status.Error(codes.InvalidArgument, "a new Sampler Session cannot select an Environment")
+			}
 			defaults.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
 				CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{},
 			}}
+		} else if environment != nil {
+			defaults.Placement = sessionplacement.ForHarness(preset.GetHarness(), environment.GetUid())
+			defaults.Cwd = preset.GetCwd()
+			setupScript = new(preset.GetSetupScript())
 		}
 		defaults.Model = preset.GetModel()
 		defaults.ReasoningEffort = preset.GetReasoningEffort()

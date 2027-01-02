@@ -687,6 +687,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, apiError(ctx, err)
 	}
+	if central := request.GetSpec().GetPlacement().GetCentralSamplerV1(); central != nil && central.ExecutorEnvironmentUid != nil {
+		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1.executor_environment_uid must be omitted for new Sampler Sessions")
+	}
 	sessionPlacement, err := placement.PlacementFromRequest(request)
 	if err != nil {
 		return nil, err

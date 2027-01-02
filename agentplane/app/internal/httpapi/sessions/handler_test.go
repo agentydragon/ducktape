@@ -106,22 +106,18 @@ func TestSessionRPCErrorNamesUnconfirmedDispatcherCreation(t *testing.T) {
 	}
 }
 
-func TestCentralSamplerPresetUsesEnvironmentUIDAsExecutor(t *testing.T) {
+func TestEnvironmentPresetCannotGiveSamplerAFixedExecutor(t *testing.T) {
 	environment := &environmentpb.EnvironmentDescriptor{
 		Name: "environment", Uid: "current-uid",
 		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
 	}
-	defaults, _, _, err := sessionDefaults(
+	_, _, _, err := sessionDefaults(
 		map[string]*publicconfig.EnvironmentPreset{"work": {SessionPreset: proto.String("central")}},
 		map[string]*publicconfig.SessionPreset{"central": {Harness: sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.Enum()}},
 		environment, nil, sessionOverrides{typed: &apppb.SessionOverrides{}},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := defaults.GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid()
-	if got != "current-uid" {
-		t.Fatalf("central sampler placement lost the Environment incarnation: %v", defaults.GetPlacement())
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("Sampler preset selected through an Environment: %v, want InvalidArgument", err)
 	}
 }
 

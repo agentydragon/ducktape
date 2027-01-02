@@ -294,6 +294,7 @@ py_library(
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:client",
         "//agentplane/controlplane/session_dispatcher:config_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/env:config_pb2",
