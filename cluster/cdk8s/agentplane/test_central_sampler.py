@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import Any
 
 import pytest
 import pytest_bazel
-from cdk8s import App, Chart
+from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
 from google.protobuf import duration_pb2, json_format
 from more_itertools import one
@@ -124,16 +123,6 @@ def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
     assert security["capabilities"]["drop"] == ["ALL"]
 
 
-def test_code_mode_cutover_only_changes_backend(
-    staging_manifests: list[dict[str, Any]], scratch_app_factory: Callable[[], App]
-) -> None:
-    pool_settings = json.loads(mounted_settings.central_sampler_json(staging_manifests))
-    stdio_manifests = staging.chart(scratch_app_factory(), staging.environment()).to_json()
-    stdio_settings = json.loads(mounted_settings.central_sampler_json(stdio_manifests))
-    assert pool_settings.pop("code_mode_backend") == "CODE_MODE_BACKEND_POSTGRES_POOL"
-    assert pool_settings == stdio_settings
-
-
 def test_history_export_destination_metrics(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", history_service.NAME)
     container = one(deployment["spec"]["template"]["spec"]["containers"])
@@ -191,7 +180,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "environment_namespace" not in config
-    assert config["code_mode_backend"] == "CODE_MODE_BACKEND_POSTGRES_POOL"
+    assert "code_mode_backend" not in config
     assert config["code_mode_pool_reader"] == {
         "recovery_batch": 16,
         "max_event_window": 32,
@@ -208,7 +197,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         central_sampler.NAME,
         central_sampler.SUPERVISOR_NAME,
     }
-    assert config["code_mode_host"] == "/usr/local/bin/codex-code-mode-host"
+    assert "code_mode_host" not in config
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
     assert "service_callers" not in config
@@ -439,11 +428,11 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
 
 
 def test_code_mode_supervisor_login_sets_the_role_without_a_pool_reader(scratch_chart: Chart) -> None:
-    stdio = staging.environment()
-    sampler = stdio.central_sampler
+    base = staging.environment()
+    sampler = base.central_sampler
     assert sampler is not None
     env = replace(
-        stdio,
+        base,
         central_sampler=replace(
             sampler,
             code_mode_pool_reader=None,
