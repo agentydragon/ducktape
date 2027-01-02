@@ -525,19 +525,19 @@ HAIKU_SUBSCRIPTION = Route(
 ANTHROPIC_SUBSCRIPTION_ROUTES = (OPUS_SUBSCRIPTION, SONNET_SUBSCRIPTION, FABLE_SUBSCRIPTION, HAIKU_SUBSCRIPTION)
 ANTHROPIC_API = Upstream(Provider.ANTHROPIC_API, "anthropic", "messages", supports_function_calling=True)
 # Current public Anthropic API models, checked against Anthropic's model overview and
-# per-model API documentation on 2026-10-30. These use fixed unversioned API IDs, adaptive
+# per-model API documentation on 2027-01-02. These use fixed unversioned API IDs, adaptive
 # thinking, all five effort levels, and explicit model-level function calling. Context and
 # output limits are Anthropic's published limits, not measured account capacity.
 # Sources: https://platform.claude.com/docs/en/models/overview and the model-specific pages.
 _ANTHROPIC_API_LIMITS = TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
-OPUS_5_5_API = Route(
-    Model("claude-opus-5-5", "Opus 5.5", _ANTHROPIC_API_LIMITS),
+OPUS_5_6_API = Route(
+    Model("claude-opus-5-6", "Opus 5.6", _ANTHROPIC_API_LIMITS),
     ANTHROPIC_API,
     reasoning_efforts=_ANTHROPIC_5_EFFORTS,
     supports_function_calling=True,
 )
-SONNET_5_5_API = Route(
-    Model("claude-sonnet-5-5", "Sonnet 5.5", _ANTHROPIC_API_LIMITS),
+SONNET_5_6_API = Route(
+    Model("claude-sonnet-5-6", "Sonnet 5.6", _ANTHROPIC_API_LIMITS),
     ANTHROPIC_API,
     reasoning_efforts=_ANTHROPIC_5_EFFORTS,
     supports_function_calling=True,
@@ -556,7 +556,7 @@ FABLE_5_2_API = Route(
     reasoning_efforts=_ANTHROPIC_5_EFFORTS,
     supports_function_calling=True,
 )
-ANTHROPIC_API_ROUTES = (OPUS_5_5_API, SONNET_5_5_API, HAIKU_5_5_API, FABLE_5_2_API)
+ANTHROPIC_API_ROUTES = (OPUS_5_6_API, SONNET_5_6_API, HAIKU_5_5_API, FABLE_5_2_API)
 ANTIGRAVITY_MESSAGES = Upstream(Provider.ANTIGRAVITY, "anthropic", "messages", supports_function_calling=True)
 ANTIGRAVITY_OPUS = Route(
     _ANTIGRAVITY_OPUS, ANTIGRAVITY_MESSAGES, publish_limits=True, reasoning_efforts=_ANTHROPIC_EFFORTS
