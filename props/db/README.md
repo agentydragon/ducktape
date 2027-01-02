@@ -68,7 +68,3 @@ through the run API, including status filters and aggregate counts.
 
 Type-specific access is controlled entirely by RLS policies based on `agent_runs.type_config`,
 not by different roles or username patterns.
-
-## Running Tests
-
-Tests use fixtures that **only affect their own per-test databases**. Production data is never touched.

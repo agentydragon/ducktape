@@ -1,6 +1,10 @@
 import { expect } from "playwright/test";
+import { vi } from "vitest";
 import type {} from "./approval_notice.fixture";
 import { visual } from "../../../../testing/frontend_visual/visual_page";
+
+// Match the other approval visual tests: this also covers Chromium startup and capture.
+vi.setConfig({ testTimeout: 60000 });
 
 visual("test_compact_approval_notification_text", "both", async (page, capture) => {
   await page.evaluate(() => window.openApprovalNotices());

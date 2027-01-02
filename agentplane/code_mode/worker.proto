@@ -6,8 +6,8 @@ import "agentplane/code_mode/calls.proto";
 import "agentplane/code_mode/cell.proto";
 import "buf/validate/validate.proto";
 
-// One inherited Unix socketpair authenticates one worker for one cell. There
-// are no Session identifiers, leases, or credentials on this connection.
+// One inherited Unix socketpair authenticates one worker for one cell.
+// The worker cannot select the Session or lease for its callbacks.
 service WorkerService {
   rpc Commands(CommandsRequest) returns (stream CommandsResponse);
   rpc CallTool(CallToolRequest) returns (CallToolResponse);
@@ -36,6 +36,8 @@ message WorkerStart {
   bytes tools_json = 2;
   uint64 heap_bytes = 3 [(buf.validate.field).uint64.gt = 0];
   uint64 external_bytes = 4 [(buf.validate.field).uint64.gt = 0];
+  // Public identifier from the supervisor's claimed cell, for JavaScript.
+  string session_id = 5 [(buf.validate.field).string.min_len = 1];
 }
 
 message WorkerStop {}

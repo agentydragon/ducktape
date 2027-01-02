@@ -33,6 +33,7 @@ go_library(
         "//agentplane/github_observer/internal/subscriptionstore",
         "//agentplane/github_observer/internal/transaction",
         "//agentplane/github_observer/internal/wakeup",
+        "//agentplane/internal/contextwait",
         "//agentplane/postgres",
         "//agentplane/subscriptions/github/model",
         "@com_github_google_uuid//:uuid",

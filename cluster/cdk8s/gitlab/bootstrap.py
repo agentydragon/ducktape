@@ -72,7 +72,7 @@ def chart(app: App) -> Chart:
         chart,
         "job",
         metadata=ApiObjectMetadata(
-            name=f"{NAME}-v1", namespace=NAMESPACE, annotations={"kustomize.toolkit.fluxcd.io/force": "enabled"}
+            name=f"{NAME}-v2", namespace=NAMESPACE, annotations={"kustomize.toolkit.fluxcd.io/force": "enabled"}
         ),
         service_account=account,
         automount_service_account_token=True,
@@ -83,7 +83,7 @@ def chart(app: App) -> Chart:
     )
     job.add_container(
         name="bootstrap",
-        image="registry.gitlab.com/gitlab-org/build/cng/kubectl:v19.6.4",
+        image="registry.gitlab.com/gitlab-org/build/cng/kubectl:v19.7.0",
         command=["/bin/sh", "/scripts/bootstrap.sh"],
         env_variables={"HOME": EnvValue.from_value("/tmp")},
         volume_mounts=[

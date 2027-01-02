@@ -236,7 +236,7 @@ tf.download(
     # When modules disagree (e.g., ~>3.0 vs ~>3.7.0), use the tighter range.
     mirror = {
         "authentik": "goauthentik/authentik:2026.11.0",
-        "aws": "hashicorp/aws:6.74.0",
+        "aws": "hashicorp/aws:6.75.0",
         "external": "hashicorp/external:2.4.2",
         "github": "integrations/github:6.13.0",
         "gitlab": "gitlabhq/gitlab:19.6.0",
@@ -252,8 +252,8 @@ tf.download(
         "litellm": "ncecere/litellm:2.2.3",
         "local": "hashicorp/local:2.9.1",
         "null": "hashicorp/null:3.3.2",
-        "ovh": "ovh/ovh:2.19.0",
-        "proxmox": "bpg/proxmox:0.125.0",
+        "ovh": "ovh/ovh:2.27.0",
+        "proxmox": "bpg/proxmox:0.127.0",
         "random": "hashicorp/random:3.9.1",
         "routeros": "terraform-routeros/routeros:1.99.1",
         "sops": "carlpett/sops:1.4.1",

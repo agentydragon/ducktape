@@ -23,7 +23,7 @@ import (
 
 func workerStart(cell *codestore.Cell) *codemodepb.CommandsResponse {
 	return &codemodepb.CommandsResponse{Command: &codemodepb.CommandsResponse_Start{Start: &codemodepb.WorkerStart{
-		Source: cell.Start.GetSource(), ToolsJson: cell.Tools,
+		Source: cell.Start.GetSource(), ToolsJson: cell.Tools, SessionId: cell.SessionID,
 		HeapBytes: cell.Start.GetLimits().GetHeapBytes(), ExternalBytes: cell.Start.GetLimits().GetExternalBytes(),
 	}}}
 }

@@ -35,6 +35,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
@@ -42,8 +43,8 @@ import (
 func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel)
-	const sessionID = "test-dispatcher-admin-target"
-	if _, err := createSession(queueStore, admitted(t), sessionID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	sessionID := uuid.NewString()
+	if _, err := createSession(queueStore, admitted(t), sessionID, environmentUID, centralActivitySpec(environmentUID), nil); err != nil {
 		t.Fatal(err)
 	}
 	policy := policyservice.New(t, "test-dispatcher-admin-policies", peertls.SessionsURI)
@@ -118,7 +119,9 @@ func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) 
 	service := &Service{
 		Store: queueStore, IdentityNames: identityNames(testExecutionIdentity()),
 		Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.ActionsURI),
-		AdminRules: admins, PolicyReady: func() error {
+		AdminRules:                  admins,
+		CheckSamplerMidRequestInput: func(context.Context) error { return nil },
+		PolicyReady: func() error {
 			if !health.Available() {
 				return errors.New("test policy watches are unavailable")
 			}
@@ -134,6 +137,7 @@ func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) 
 	maps.Copy(methods, AdmissionMethods(direct, direct))
 	methods, err = methods.WithServiceDelegation(
 		[]string{
+			dispatcherpb.SessionDispatcherService_UpdateSessionOptions_FullMethodName,
 			dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName,
 			dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName,
 			dispatcherpb.SessionDispatcherService_CreateSubscription_FullMethodName,
@@ -151,6 +155,11 @@ func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) 
 	action := grpcmethods.WithActionDelegation(t, t.Context(), login)
 	close := &dispatcherpb.CloseSessionRequest{SessionId: sessionID}
 	reopen := &dispatcherpb.ReopenSessionRequest{SessionId: sessionID}
+	update := &dispatcherpb.UpdateSessionOptionsRequest{
+		SessionId:  sessionID,
+		Options:    &dispatcherpb.SessionOptions{MidRequestInput: dispatcherpb.SessionOptions_MID_REQUEST_INPUT_CUT},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"mid_request_input"}},
+	}
 	subscribe := &notificationspb.CreateSubscriptionRequest{
 		SessionId: sessionID, IdempotencyKey: "test-watch",
 		Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{
@@ -168,12 +177,25 @@ func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) 
 	if _, err := client.CloseSession(action, close); status.Code(err) != codes.NotFound {
 		t.Fatalf("other service's admin grant crosses Session ownership: %v", err)
 	}
+	if _, err := client.UpdateSessionOptions(action, update); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("wrong service admin grant updated options: %v", err)
+	}
+	if _, err := client.UpdateSessionOptions(t.Context(), update); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("bare Action Service updated options: %v", err)
+	}
 	if _, err := manager.UpdatePolicySet(t.Context(), &policypb.UpdatePolicySetRequest{
 		Name: setName, RecordUid: setUID, Spec: spec(resourcepb.AdminAccess_SERVICE_SESSIONS),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	waitForGrant(resourcepb.AdminAccess_SERVICE_SESSIONS, true)
+	updated, err := client.UpdateSessionOptions(action, update)
+	if err != nil || updated.GetSession().GetOptions().GetMidRequestInput() != dispatcherpb.SessionOptions_MID_REQUEST_INPUT_CUT {
+		t.Fatalf("approved Sessions admin Action did not apply CUT: %v, %v", updated, err)
+	}
+	if stored, err := queueStore.ReadSessionOptions(t.Context(), sessionID); err != nil || stored.GetMidRequestInput() != dispatcherpb.SessionOptions_MID_REQUEST_INPUT_CUT {
+		t.Fatalf("CUT was not persisted: %v, %v", stored, err)
+	}
 	got, err := client.GetSubscription(action, getSub)
 	if err != nil || got.GetSubscription().GetSubscriptionId() != ownedSub.GetSubscriptionId() {
 		t.Fatalf("Dispatcher admin read another Identity's subscription: got %v, err %v", got, err)
@@ -190,6 +212,10 @@ func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) 
 		t.Fatal(err)
 	}
 	waitForGrant(resourcepb.AdminAccess_SERVICE_SESSIONS, false)
+	update.Options.MidRequestInput = dispatcherpb.SessionOptions_MID_REQUEST_INPUT_WAIT
+	if _, err := client.UpdateSessionOptions(action, update); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("revoked Sessions admin grant updated options: %v", err)
+	}
 	if _, err := client.ReopenSession(action, reopen); status.Code(err) != codes.NotFound {
 		t.Fatalf("revoked Dispatcher admin grant reopens a Session: %v", err)
 	}

@@ -61,12 +61,6 @@ def loop_status64(fd: int) -> tuple[int, int, int, int]:
     return lo_device, lo_inode, lo_rdevice, lo_flags
 
 
-def encode_loop_device_number(device: int) -> int:
-    major = os.major(device)
-    minor = os.minor(device)
-    return (minor & 0xFF) | (major << 8) | ((minor & ~0xFF) << 12)
-
-
 def loop_backing_file(index: int) -> str:
     try:
         return Path(f"/sys/block/loop{index}/loop/backing_file").read_text().strip()
@@ -128,7 +122,7 @@ def test_detach_releases_kernel_loop_lease_and_preserves_unrelated_loop(tmp_path
         # backing device. Close both setup FDs so only that kernel dependency remains.
         lease = block_storage._LoopDevice.attach(owned.path)
         lease_status = loop_status64(lease.device_fd)
-        assert lease_status[2] == encode_loop_device_number(owned_device)
+        assert lease_status[2] == os.makedev(os.major(owned_device), os.minor(owned_device))
         assert lease_status[3] & _LO_FLAGS_AUTOCLEAR == 0
         os.close(lease.device_fd)
         lease.device_fd = -1

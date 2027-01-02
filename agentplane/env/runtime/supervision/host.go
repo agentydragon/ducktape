@@ -181,7 +181,7 @@ func (h *Host) snapshot(id string) (processHostSnapshot, bool) {
 
 	var snapshot processHostSnapshot
 	if start := entry.start; start != nil {
-		snapshot.startDone = processSlotDone(start.done)
+		snapshot.startDone = signalClosed(start.done)
 		snapshot.startErr = start.result.err
 		snapshot.started = start.result.started
 		snapshot.pid = start.result.pid
@@ -196,7 +196,7 @@ func (h *Host) snapshot(id string) (processHostSnapshot, bool) {
 		snapshot.exitObserved = exit.observed
 		snapshot.exitErr = exit.err
 	}
-	if stop := entry.stop; stop != nil && processSlotDone(stop.done) {
+	if stop := entry.stop; stop != nil && signalClosed(stop.done) {
 		snapshot.stopErr = stop.err
 		if stop.err == nil {
 			snapshot.fenced = true
@@ -458,25 +458,22 @@ func (h *Host) retire(ctx context.Context, r controller.QRuntime, id string) (bo
 
 func processHostEntrySafeToRetire(entry *processHostEntry) bool {
 	if entry.start != nil {
-		if !processSlotDone(entry.start.done) || entry.start.instance != nil {
+		if !signalClosed(entry.start.done) || entry.start.instance != nil {
 			return false
 		}
 	}
 	if entry.stop != nil {
-		if !processSlotDone(entry.stop.done) || entry.stop.err != nil {
+		if !signalClosed(entry.stop.done) || entry.stop.err != nil {
 			return false
 		}
 	}
-	if entry.exit != nil && !processSlotDone(entry.exit.done) {
+	if entry.exit != nil && !signalClosed(entry.exit.done) {
 		return false
 	}
 	return true
 }
 
-func processSlotDone(done <-chan struct{}) bool {
-	if done == nil {
-		return false
-	}
+func signalClosed(done <-chan struct{}) bool {
 	select {
 	case <-done:
 		return true

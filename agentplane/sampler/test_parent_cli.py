@@ -119,10 +119,12 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             }
         )
 
-        async def run_cli(*arguments: str) -> str:
+        async def run_cli(*arguments: str, stdout: Path | None = None) -> str:
             command = shlex.join(
                 ["env", *(f"{name}={value}" for name, value in cli_environment.items()), str(actions.cli), *arguments]
             )
+            if stdout is not None:
+                command += " > " + shlex.quote(str(stdout))
             command_id = str(uuid4())
             prompt = f"Run this CLI command: {command_id}"
             await stack.dispatcher.submit_input(parent, command_id, prompt)
@@ -157,7 +159,6 @@ async def test_parent_cli_delegates_to_native_and_central_children(
 
         async def wait_for_turn(**arguments: object) -> dict:
             output = await run_cli(
-                "--json",
                 *submission(
                     "history_wait",
                     "wait_for_turn",
@@ -165,7 +166,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                     profile=CALLER_PROFILE,
                     title="Wait for child",
                     wait=True,
-                ),
+                )
             )
             receipts = [line for line in output.splitlines() if line.startswith("{") and '"id"' in line]
             assert len(receipts) == 1, output
@@ -175,7 +176,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             return MessageToDict(receipt.execution.result)
 
         async def rpc(group: str, name: str, *, error: str | None = None, **arguments: object) -> dict:
-            output = await run_cli("--json", "rpc", group, name, json.dumps(arguments))
+            output = await run_cli("rpc", group, name, json.dumps(arguments))
             responses = [line for line in output.splitlines() if line.startswith("{")]
             assert len(responses) == 1, output
             result = json.loads(responses[0])
@@ -191,7 +192,13 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             ("history_wait", "wait_for_turn"),
             ("environments", "ListEnvironments"),
         ):
-            assert f"{group}/{expected_action}" in await run_cli("actions", "list", group)
+            # Parse stdout before the model-facing tool result can truncate the listing.
+            stdout = tmp_path / f"actions-{group}.jsonl"
+            tool_output = await run_cli("actions", "list", group, stdout=stdout)
+            assert stdout.is_file(), tool_output
+            output = stdout.read_text()
+            listed_actions = [Parse(line, action_service_pb2.Action()) for line in output.splitlines()]
+            assert any(action.group == group and action.name == expected_action for action in listed_actions), output
 
         def creation(session_id: str, harness: str) -> dict:
             placement = (

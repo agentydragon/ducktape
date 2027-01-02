@@ -44,12 +44,35 @@ SELECT EXISTS (
         AND (sqlc.arg(except_id)::text = '' OR id <> NULLIF(sqlc.arg(except_id)::text, '')::uuid)
 );
 
--- A live cell under this owner can finish its tool and executor intents independently of the provider
--- request. Older work may have lost its host.
+-- A live cell under this owner can finish its tool and executor intents
+-- independently of the provider request. Unrelated or stale work still blocks.
 -- name: HasCompactionBlockingWork :one
-SELECT (EXISTS (SELECT 1 FROM sampler_cell c
-        WHERE c.conversation_id = sqlc.arg(conversation_id) AND c.generation <> sqlc.arg(generation) AND c.status = 'live')
-    OR EXISTS (SELECT 1 FROM sampler_intent i WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.result_proto IS NULL
-        AND (i.generation <> sqlc.arg(generation) OR i.effect_kind NOT IN ('tool', 'executor')
-            OR NOT EXISTS (SELECT 1 FROM sampler_cell c
-                WHERE c.conversation_id = sqlc.arg(conversation_id) AND c.generation = sqlc.arg(generation) AND c.status = 'live'))))::bool;
+SELECT (EXISTS (SELECT 1 FROM sampler_cell stale_legacy
+        WHERE stale_legacy.conversation_id = sqlc.arg(conversation_id)::uuid
+            AND stale_legacy.generation <> sqlc.arg(generation)::integer AND stale_legacy.status = 'live')
+    OR EXISTS (SELECT 1 FROM sampler_intent i
+        WHERE i.conversation_id = sqlc.arg(conversation_id)::uuid AND i.result_proto IS NULL
+            AND (i.generation <> sqlc.arg(generation)::integer OR i.effect_kind NOT IN ('tool', 'executor')
+                OR NOT (EXISTS (SELECT 1 FROM sampler_cell live_legacy
+                    WHERE live_legacy.conversation_id = i.conversation_id
+                        AND live_legacy.generation = i.generation AND live_legacy.status = 'live')
+                    OR (i.effect_kind = 'tool' AND EXISTS (
+                        SELECT 1 FROM code_mode_call_intent link
+                        JOIN code_mode_cell worker USING (session_id, cell_id)
+                        JOIN sampler_session session ON session.id = worker.session_id
+                        WHERE link.intent_id = i.id AND session.conversation_id = i.conversation_id
+                            AND worker.finished_at IS NULL AND worker.lease_until > clock_timestamp()))
+                    OR (i.effect_kind = 'executor' AND EXISTS (
+                        SELECT 1 FROM sampler_nested_execution nested
+                        JOIN code_mode_cell worker ON worker.cell_id = nested.cell_id
+                        JOIN sampler_session session ON session.id = worker.session_id
+                        WHERE nested.intent_id = i.id AND nested.conversation_id = i.conversation_id
+                            AND nested.generation = i.generation AND session.conversation_id = i.conversation_id
+                            AND worker.finished_at IS NULL AND worker.lease_until > clock_timestamp()))))))::bool;
+
+-- name: HasLivePoolCellForNestedEffect :one
+SELECT EXISTS (
+    SELECT 1 FROM code_mode_cell c JOIN sampler_session s ON s.id = c.session_id
+    WHERE s.conversation_id = sqlc.arg(conversation_id) AND c.cell_id = sqlc.arg(cell_id)
+        AND c.finished_at IS NULL AND c.lease_holder IS NOT NULL AND c.lease_until > clock_timestamp()
+);

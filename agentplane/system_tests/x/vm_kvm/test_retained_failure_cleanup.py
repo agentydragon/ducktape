@@ -55,15 +55,9 @@ def _loop_backing(index: int) -> str:
         return ""
 
 
-def _encode_loop_device_number(device: int) -> int:
-    major = os.major(device)
-    minor = os.minor(device)
-    return (minor & 0xFF) | (major << 8) | ((minor & ~0xFF) << 12)
-
-
 def _dependent_loop_mappings(owned_device: int) -> list[dict[str, Any]]:
     """Read kernel loop identities directly for the qualification receipt."""
-    expected_rdevice = _encode_loop_device_number(owned_device)
+    expected_rdevice = os.makedev(os.major(owned_device), os.minor(owned_device))
     mappings: list[dict[str, Any]] = []
     for path in sorted(Path("/dev").glob("loop[0-9]*")):
         suffix = path.name.removeprefix("loop")

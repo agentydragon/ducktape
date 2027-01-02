@@ -4,16 +4,16 @@ VALUES (sqlc.arg(process_id), sqlc.arg(conversation_id), sqlc.arg(generation), N
     sqlc.narg(model_session_id));
 
 -- name: GetProcess :one
-SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes
+SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid
 FROM sampler_process WHERE id = sqlc.arg(process_id) AND conversation_id = sqlc.arg(conversation_id);
 
 -- name: ProcessByModelSession :one
-SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes
+SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid
 FROM sampler_process
 WHERE conversation_id = sqlc.arg(conversation_id) AND model_session_id = sqlc.arg(model_session_id)::integer AND status <> 'exited';
 
 -- name: LockProcess :one
-SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes
+SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid
 FROM sampler_process WHERE id = sqlc.arg(process_id) AND conversation_id = sqlc.arg(conversation_id) FOR UPDATE;
 
 -- name: UpdateProcess :exec

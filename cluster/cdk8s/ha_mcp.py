@@ -192,7 +192,7 @@ class HaMcpApp(Construct):
 
         deployment.add_container(
             name="ha-mcp",
-            image="ghcr.io/homeassistant-ai/ha-mcp:9.3.0@sha256:8da893a58da84be7c6e2a8057dfac4fc74821bc5bf17676b5223e439e914db2b",
+            image="ghcr.io/homeassistant-ai/ha-mcp:10.0.1@sha256:c0ecf6c80c7dacdbd710aec2907679a1d66f49818835dcf79369543b7b9bfe5d",
             image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
             args=["ha-mcp-web"],
             ports=[_UPSTREAM.container_port()],

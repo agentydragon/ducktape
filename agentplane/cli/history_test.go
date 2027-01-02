@@ -39,12 +39,12 @@ func TestHistoryCommandsCallNativeRPCs(t *testing.T) {
 	}
 	address := grpcserver.Serve(t, server)
 	env := listService(map[string]string{}, "history", "http://"+address)
-	code, stdout, stderr := invoke(env, "--json", "rpc", "history", "GetSessionSummary", `{"sessionId":"owned"}`)
+	code, stdout, stderr := invoke(env, "rpc", "history", "GetSessionSummary", `{"sessionId":"owned"}`)
 	summary := &historypb.GetSessionSummaryResponse{}
 	if code != 0 || stderr != "" || protojson.Unmarshal([]byte(stdout), summary) != nil || summary.GetSummary().GetSessionId() != "owned" {
 		t.Fatalf("summary: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	code, stdout, stderr = invoke(env, "--json", "rpc", "history", "ReadSessionEvents", `{"sessionId":"owned","afterCursor":"5","limit":10}`)
+	code, stdout, stderr = invoke(env, "rpc", "history", "ReadSessionEvents", `{"sessionId":"owned","afterCursor":"5","limit":10}`)
 	response := &historypb.ReadSessionEventsResponse{}
 	if code != 0 || stderr != "" || protojson.Unmarshal([]byte(stdout), response) != nil || response.GetLastCursor() != 17 || len(response.GetRemoved()) != 1 {
 		t.Fatalf("events: exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -56,7 +56,7 @@ func TestHistoryCommandsCallNativeRPCs(t *testing.T) {
 	if authorization := fixture.authorization(); len(authorization) != 0 {
 		t.Fatalf("unexpected bearer %v", authorization)
 	}
-	code, stdout, stderr = invoke(env, "--json", "rpc", "history", "GetSessionSummary", `{"sessionId":"foreign"}`)
+	code, stdout, stderr = invoke(env, "rpc", "history", "GetSessionSummary", `{"sessionId":"foreign"}`)
 	if code != 5 || stdout != "" || !strings.Contains(stderr, "NOT_FOUND") {
 		t.Fatalf("foreign summary: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}

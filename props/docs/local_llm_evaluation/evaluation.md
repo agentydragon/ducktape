@@ -65,13 +65,6 @@ LD_LIBRARY_PATH="$work/llama-$version" \
     --jinja --no-warmup --cache-ram 0 > "$work/llama.log" 2>&1 &
 ```
 
-## Running a Critic
-
-Use [Run and grade one Props critic](../evaluation.md) with `MODEL_NAME=local-llm`
-or `MODEL_NAME=gpt-oss-20b`. Use `BUDGET_USD=0` only for an unbilled upstream with
-zero prices in Props.
-
-## Exporting Results
-
-Follow [the shared transfer procedure](../evaluation_results.md) for local or remote
-models. The checked-in local LLM archive uses the historical schema.
+For run steps, use [Run and grade one Props critic](../evaluation.md) with
+`MODEL_NAME=local-llm` or `gpt-oss-20b`. Use `BUDGET_USD=0` only for an unbilled
+upstream with zero prices in Props.

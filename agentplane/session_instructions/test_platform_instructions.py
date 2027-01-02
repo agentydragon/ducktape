@@ -29,6 +29,7 @@ def test_platform_guide_describes_the_selected_runtime(runtime: SessionRuntime) 
     assert "http://test-environments.invalid" in guide
     assert "http://test-egress.invalid" in guide
     assert "/notifications/inbox_handling.md" in guide
+    assert "CLI API responses are ProtoJSON." in guide
     assert "agentplane egress rules" in guide
     assert "/actions/session_delegation.md" in guide
     assert "GitHub Observer HTTP listener is reserved for the signed GitHub webhook" in guide

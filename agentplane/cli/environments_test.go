@@ -93,21 +93,13 @@ func environmentVars(endpoint string) map[string]string {
 }
 
 func TestEnvironmentGetByNameShowsResolvedUID(t *testing.T) {
-	for _, asJSON := range []bool{false, true} {
-		fixture := &environmentFixture{}
-		args := []string{"environments", "get", "environment-one"}
-		want := "uid=environment-uid-1"
-		if asJSON {
-			args = append([]string{"--json"}, args...)
-			want = `"uid":"environment-uid-1"`
-		}
-		code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), args...)
-		if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
-			t.Fatalf("get by name: exit %d stdout %q stderr %q; want %s", code, stdout, stderr, want)
-		}
-		if got := onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog).GetName(); got != "environment-one" {
-			t.Fatalf("lookup name = %q; want environment-one", got)
-		}
+	fixture := &environmentFixture{}
+	code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "environment-one")
+	if code != 0 || stderr != "" || decodeObject(t, stdout)["uid"] != "environment-uid-1" {
+		t.Fatalf("get by name: exit %d stdout %q stderr %q", code, stdout, stderr)
+	}
+	if got := onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog).GetName(); got != "environment-one" {
+		t.Fatalf("lookup name = %q; want environment-one", got)
 	}
 }
 
@@ -123,7 +115,7 @@ func TestEnvironmentResumeRequiresOpaqueToken(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"environments", "resume", "environment-uid-1"}, tc.flags...)
 			code, stdout, stderr := invoke(nil, args...)
-			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.diagnostic) {
+			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(errorOf(t, stderr).Message, tc.diagnostic) {
 				t.Fatalf("resume with %s token: exit %d stdout %q stderr %q", tc.name, code, stdout, stderr)
 			}
 		})
@@ -133,7 +125,7 @@ func TestEnvironmentResumeRequiresOpaqueToken(t *testing.T) {
 func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
-	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "resume", "environment-uid-1", "--resume-token", "opaque-generation-bound-token")
+	code, stdout, stderr := invoke(environmentVars(endpoint), "environments", "resume", "environment-uid-1", "--resume-token", "opaque-generation-bound-token")
 	if code != 0 || stderr != "" {
 		t.Fatalf("resume: exit %d stdout %q stderr %q", code, stdout, stderr)
 	}
@@ -153,7 +145,7 @@ func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 func TestEnvironmentReadByUID(t *testing.T) {
 	fixture := &environmentFixture{}
 	code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "--uid", "environment-uid-1")
-	if code != 0 || !strings.Contains(stdout, "environment-one uid=environment-uid-1") {
+	if code != 0 || decodeObject(t, stdout)["uid"] != "environment-uid-1" {
 		t.Fatalf("get by UID: exit %d output %q stderr %q", code, stdout, stderr)
 	}
 }
@@ -240,7 +232,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 				t.Fatal(err)
 			}
 			fixture := &environmentFixture{resumeErr: resumeStatus.Err()}
-			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "--json", "environments", "resume", "environment-uid-1", "--resume-token", "opaque-generation-bound-token")
+			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "resume", "environment-uid-1", "--resume-token", "opaque-generation-bound-token")
 			onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
 			if code != tc.wantExit || stdout != "" {
 				t.Fatalf("exit %d stdout %q stderr %q, want exit %d", code, stdout, stderr, tc.wantExit)
@@ -271,7 +263,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 func TestEnvironmentGetReturnsCurrentFacts(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
-	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "get", "--uid", "environment-uid-1")
+	code, stdout, stderr := invoke(environmentVars(endpoint), "environments", "get", "--uid", "environment-uid-1")
 	onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
 	if code != 0 || stderr != "" {
 		t.Fatalf("get: exit %d stdout %q stderr %q", code, stdout, stderr)
@@ -294,7 +286,7 @@ func TestEnvironmentSendsOnlyAConfiguredCredential(t *testing.T) {
 			env := environmentVars(environmentEndpoint(t, fixture))
 			env["AGENTPLANE_ENVIRONMENTS_CREDENTIAL"] = tc.credential
 
-			code, _, stderr := invoke(env, "--json", "environments", "get", "--uid", "environment-uid-1")
+			code, _, stderr := invoke(env, "environments", "get", "--uid", "environment-uid-1")
 			if code != 0 || stderr != "" {
 				t.Fatalf("get: exit %d stderr %q", code, stderr)
 			}
@@ -317,8 +309,8 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 			if tc.endpoint != "" {
 				listService(env, "environments", tc.endpoint)
 			}
-			code, stdout, stderr := invoke(env, "--json", "environments", "get", "--uid", "environment-uid-1")
-			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.wantStderr) {
+			code, stdout, stderr := invoke(env, "environments", "get", "--uid", "environment-uid-1")
+			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(errorOf(t, stderr).Message, tc.wantStderr) {
 				t.Fatalf("exit %d stdout %q stderr %q, want a usage error naming %q", code, stdout, stderr, tc.wantStderr)
 			}
 		})
@@ -376,7 +368,7 @@ func TestExactEnvironmentReadUsesUIDWithoutNeedingLabels(t *testing.T) {
 		env := environmentVars(environmentEndpoint(t, fixture))
 		code, out, stderr := invoke(env, "environments", "get", "--uid", "original")
 		if uid == "original" {
-			if code != 0 || !strings.HasPrefix(out, "uid=original ") || !strings.Contains(out, "identity_uid=acting-uid") {
+			if code != 0 || decodeObject(t, out)["uid"] != "original" || decodeObject(t, out)["identity_uid"] != "acting-uid" {
 				t.Fatalf("UID-only descriptor: %d, %q, %q", code, out, stderr)
 			}
 		} else if code == 0 || out != "" {

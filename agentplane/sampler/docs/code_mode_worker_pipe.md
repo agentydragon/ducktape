@@ -14,6 +14,9 @@ the claimed cell and its lease; the worker sends no Session or lease identifiers
 out its callbacks before `Complete`, and the launcher waits for process exit before reporting the
 result. The supervisor assigns cancellation and interruption.
 
+`WorkerStart.session_id` exposes the claimed cell's public Session ID to JavaScript as the
+read-only string `sessionId`. Callback authority stays with the supervisor's socket and lease.
+
 `WorkerStart.tools_json` preserves the exact UTF-8 JSON array that Code Mode uses for `ALL_TOOLS`
 and the tool wrappers. It combines built-in Go tool definitions and Action Service catalog entries
 transformed to the JavaScript-facing JSON schema. It is not a serialization of an existing

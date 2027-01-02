@@ -1,6 +1,6 @@
 # Use credentials through the proxy
 
-Run `agentplane egress rules` (`--json` prints the raw response fields).
+Run `agentplane egress rules` to read the rule fields as ProtoJSON.
 Preserve the configured proxy and CA trust for this call and subsequent protected traffic.
 
 ## Placeholders and service output are not secrets
@@ -21,8 +21,7 @@ useful messages you need to debug.
 
 Choose a rule covering the intended host, HTTP method, and path. Read the credential's description:
 it identifies whose authority you will use. Send its exact `placeholder` according to its `targets`
-(`agentplane egress rules` prints each as the header or field to send; `--json` has the raw `method`,
-`header`, `scheme` and `field`):
+(read the `method`, `header`, `scheme` and `field` of each target):
 
 - `METHOD_SCHEME_TOKEN`: use the declared `header` and `scheme`, such as `Authorization: Bearer <placeholder>`.
 - `METHOD_WHOLE_VALUE`: the entire declared `header` value is the placeholder.

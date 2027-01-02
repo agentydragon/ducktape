@@ -990,7 +990,6 @@ def environment() -> Environment:
             ),
             # Off by operator decision (2026-12-19): each exec frame repeats the ~0.8 MiB tool catalog,
             # which had grown to ~69 GiB across the Sampler and History journals.
-            journal_code_mode_frames=False,
             rpc_timeout=duration_pb2.Duration(seconds=30),
             database_operation_timeout=duration_pb2.Duration(seconds=30),
             effect_journal_timeout=duration_pb2.Duration(seconds=30),

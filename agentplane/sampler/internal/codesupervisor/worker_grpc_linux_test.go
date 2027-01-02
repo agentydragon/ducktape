@@ -133,6 +133,9 @@ func TestWorkerRPCRejectsOnlyInvalidOrOversizedRequests(t *testing.T) {
 	if command.GetStart().GetSource() != expected.GetSource() || string(command.GetStart().GetToolsJson()) != "[]" {
 		t.Fatalf("unexpected start: %v", command)
 	}
+	if got := command.GetStart().GetSessionId(); got != rpc.host.cell.SessionID {
+		t.Fatalf("worker Session ID %q, want claimed Session %q", got, rpc.host.cell.SessionID)
+	}
 	if _, err := client.CallTool(ctx, &codemodepb.CallToolRequest{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("no call: %v", err)
 	}

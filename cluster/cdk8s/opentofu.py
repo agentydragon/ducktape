@@ -116,6 +116,9 @@ def gitops_workspace(
             for_provider=WorkspaceSpecForProvider(
                 source="Inline",
                 module=inline_module(f"tf/gitops/{name}"),
+                # The provider Pod keeps each Workspace's `.terraform.lock.hcl` until it restarts. Without
+                # `-upgrade`, `tofu init` refuses a changed provider version that the kept lock does not match.
+                init_args=["-upgrade"],
                 plan_args=["-lock-timeout=5m"],
                 vars=[
                     WorkspaceSpecForProviderVars(key=key, value=value if isinstance(value, str) else json.dumps(value))

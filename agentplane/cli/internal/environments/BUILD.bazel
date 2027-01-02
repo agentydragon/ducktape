@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
 go_library(
     name = "environments",
@@ -15,15 +15,5 @@ go_library(
         "@com_github_spf13_cobra//:cobra",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//encoding/protojson",
-    ],
-)
-
-go_test(
-    name = "environments_test",
-    size = "small",
-    srcs = ["environment_text_test.go"],
-    embed = [":environments"],
-    deps = [
-        "//agentplane/controlplane/environments/api:environment_service_go_proto",
     ],
 )

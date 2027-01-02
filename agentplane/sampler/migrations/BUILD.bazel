@@ -33,6 +33,7 @@ go_test(
         "code_mode_grants_test.go",
         "code_mode_test.go",
         "conversation_state_test.go",
+        "executor_binding_test.go",
     ],
     embed = [":migrations"],
     tags = ["requires_docker"],

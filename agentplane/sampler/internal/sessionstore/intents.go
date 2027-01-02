@@ -613,16 +613,22 @@ func (s *Store) recordNested(ctx context.Context, owner Owner, kind IntentKind, 
 				return err
 			}
 		}
+		q := sqlcdb.New(tx)
 		if pendingMatches(conversation.Pending, "", PendingIntentCompaction) {
 			live, err := hasLiveCell(ctx, tx, owner.ConversationID)
 			if err != nil {
 				return err
 			}
+			if cellID, ok := ctx.Value(nestedCellKey{}).(string); !live && ok && kind == IntentExecutor {
+				live, err = q.HasLivePoolCellForNestedEffect(ctx, owner.ConversationID, cellID)
+				if err != nil {
+					return err
+				}
+			}
 			if kind == IntentInterruptProcess || !live {
 				return &protocol.UnknownEffectError{Reason: "cannot start this nested effect during compaction"}
 			}
 		}
-		q := sqlcdb.New(tx)
 		if err := q.InsertProtoIntent(ctx, sqlcdb.InsertProtoIntentParams{
 			IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Kind: string(kind), Request: requestWire,
 		}); err != nil {

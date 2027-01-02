@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
 	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -181,12 +182,7 @@ func pause(ctx context.Context, attempt uint64, after *invocation.Failure) {
 	if after.RetryAfterSeconds != nil {
 		delay = max(delay, time.Duration(*after.RetryAfterSeconds)*time.Second)
 	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-	case <-timer.C:
-	}
+	_ = contextwait.Wait(ctx, delay)
 }
 
 // finish prints the receipt a wait ended with and exits as its state says: 10 when the condition

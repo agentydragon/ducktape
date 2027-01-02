@@ -255,7 +255,7 @@ conversation. A protobuf `oneof` cannot enforce those rules.
 **Superseded for central Sampler Sessions** (operator, 2026-12-31 20:04 UTC): "sessions from sampler can just
 no longer have their attachment to envs in spec and just talk to whatever env has the right identity". Each
 command names an Environment bound to the Session's Identity, and the Identity route checks the binding
-([how a call names its Environment](task_dag.md#sampler_executor_target_design--how-a-sampler-call-names-its-environment)).
+([how a call names its Environment](task_dag.md#sampler_multi_environment_execution--sampler-sessions-use-any-environment-of-their-identity)).
 Never pick a target by name or an available replacement. Bind operations to the target UID and execution
 incarnation, and surface the outcome of prior calls independently of later failures.
 [Code Mode and recovery](sampling_outside_environments.md#tool-access-and-recovery).
@@ -469,7 +469,7 @@ and acknowledgements. Under [the lifetime review](task_dag.md#session_and_inbox_
 
 ## One CreateSession contract
 
-Define [central creation without an Environment](task_dag.md#central_session_creation_contract--opening-a-central-session-without-an-environment).
+Define [central creation without an Environment](task_dag.md#central-session-environment-independence).
 Keep logical reservation independent of owner availability, wake and
 History. Bind retries to the same immutable request and UUID. Reconcile
 pending owner writes from durable evidence. Avoid a separate mandatory

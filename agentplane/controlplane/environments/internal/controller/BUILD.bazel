@@ -54,6 +54,7 @@ go_library(
         "//agentplane/identity/credentials/registration",
         "//agentplane/identity/credentials/requester",
         "//agentplane/identity/credentials/workloadid",
+        "//agentplane/internal/contextwait",
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/client/identityclaims",

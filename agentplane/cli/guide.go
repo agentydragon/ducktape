@@ -33,7 +33,7 @@ func (a *app) guideCommand() *cobra.Command {
 			if err != nil {
 				return invocation.ClientFailure(invocation.ExitTransient, "UNAVAILABLE", "%v", err)
 			}
-			return a.ShowValue(guide, guide.Markdown)
+			return a.WriteOutput([]byte(guide.Markdown))
 		},
 	}
 }
