@@ -972,6 +972,8 @@ flowchart LR
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
     LITELLM_WS_FRAME_METADATA -. one answer for WebSocket steps .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
+    AGENTPLANE_OFF_LITELLM[Unscheduled: consider moving Agentplane off LiteLLM]
+    AGENTPLANE_OFF_LITELLM -. own Langfuse traces .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
@@ -1453,6 +1455,19 @@ via a LiteLLM issue or PR. Once supported, send step and attempt IDs per frame.
 **Exit.** A LiteLLM release we run merges frame metadata into turn logging and a WebSocket generation in
 Langfuse names its step and attempt, or upstream declined and the reason is recorded under
 `SAMPLER_LANGFUSE_COVERAGE_DESIGN`.
+
+### `AGENTPLANE_OFF_LITELLM` — consider moving Agentplane off LiteLLM
+
+**Unscheduled; operator, 2027-01-02 07:49 UTC,** after the
+[steer probe](../sampler/docs/provider_continuation.md#direct-api-and-subscription-websocket-steer): "Sounds like
+we might consider migrating off litellm then and sending otel traces on our own to langfuse, leave as to-do to
+consider later". On the direct API route, LiteLLM wraps response IDs in its WebSocket events but restores them
+only in `response.create`, so OpenAI refused a steer that named the wrapped ID. A design lists what LiteLLM does
+for Agentplane traffic behind LLM ingress, where each part would move, and how those calls would reach Langfuse
+as OpenTelemetry traces without it. LiteLLM also serves clients outside Agentplane
+([key roster](../../cluster/cdk8s/litellm/crossplane_keys.py)).
+
+**Exit.** A chosen design, or a recorded reason to stay on LiteLLM.
 
 ### `CENTRAL_SAMPLER_PROMPT_COMPACTION` — extend sampler-managed compaction
 
