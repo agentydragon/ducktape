@@ -438,14 +438,13 @@ def get_coverage(split: Split, caller_db: CallerDb, limit_definitions: int = 15)
         for row in results:
             by_example[row.example][row.critic_image_digest] = row.recall
 
+        max_recall_by_example = {example: max(recalls.values(), default=0.0) for example, recalls in by_example.items()}
+
         # Find best definitions per example, compute best_on_count
         best_on_count: Counter[str] = Counter()
-        for recalls in by_example.values():
-            if not recalls:
-                continue
-            max_recall = max(recalls.values())
+        for example, max_recall in max_recall_by_example.items():
             if max_recall > 0:
-                for digest, recall in recalls.items():
+                for digest, recall in by_example[example].items():
                     if recall == max_recall:
                         best_on_count[digest] += 1
 
@@ -458,13 +457,13 @@ def get_coverage(split: Split, caller_db: CallerDb, limit_definitions: int = 15)
             evaluated_on_count.update(recalls.keys())
 
         # Only include examples that have nonzero max recall
-        nonzero_examples = [ex for ex, recalls in by_example.items() if recalls and max(recalls.values()) > 0]
+        nonzero_examples = [ex for ex, max_recall in max_recall_by_example.items() if max_recall > 0]
 
         # Get TP counts per example (used for heatmap and distribution histogram)
         tp_counts_by_example = _build_tp_counts_by_example(session, split)
 
         # Distribution histograms (over ALL examples, not just nonzero)
-        max_recall_values = [max(recalls.values()) if recalls else 0.0 for recalls in by_example.values()]
+        max_recall_values = list(max_recall_by_example.values())
         tp_count_values = list(tp_counts_by_example.values())
 
         # Build index maps
@@ -477,7 +476,7 @@ def get_coverage(split: Split, caller_db: CallerDb, limit_definitions: int = 15)
                 snapshot_slug=ex.snapshot_slug,
                 example_kind=ex.kind,
                 files_hash=ex.files_hash if isinstance(ex, SingleFileSetExample) else None,
-                max_recall=max(by_example[ex].values()),
+                max_recall=max_recall_by_example[ex],
                 tp_count=tp_counts_by_example.get(ex, 0),
             )
             for ex in nonzero_examples
@@ -496,7 +495,7 @@ def get_coverage(split: Split, caller_db: CallerDb, limit_definitions: int = 15)
         for ex, recalls in by_example.items():
             if ex not in ex_to_idx:
                 continue
-            max_recall = max(recalls.values())
+            max_recall = max_recall_by_example[ex]
             for digest, recall in recalls.items():
                 if digest not in def_to_idx:
                     continue
