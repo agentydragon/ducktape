@@ -995,6 +995,7 @@ flowchart LR
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_POOL_ACTIVATION[In flight: run Code Mode cells in the owned pool]
     CODE_MODE_ASYNC_HELPER_NAMES[Unscheduled: rename storage helpers if models keep omitting await]
+    SAMPLER_PARALLEL_TOOL_CALLS[Unscheduled: one parallel tool call policy across API styles]
     AGENT_GENERIC_RPC_TOOLS[Unscheduled: consider generic gRPC tools for agents]
     AGENTPLANE_RPC_TO_GRPCURL[Unscheduled: consider switching agentplane rpc to grpcurl]
     CLAUDE_REMOTE_EXECUTION_SPIKE[Stale PR: gated native Claude remote tools]
@@ -1592,6 +1593,18 @@ Misses so far, both with the exec description already telling models to await `l
   Promise looked like a lost saved value.
 - 2027-01-02: in the process tool comparison, the Research worker (Sol) passed an unawaited
   `load()` result as a tool argument, causing 4 validation failures across two cells.
+
+### `SAMPLER_PARALLEL_TOOL_CALLS` — one parallel tool call policy across API styles
+
+**Unscheduled to-do; Rai, 2027-01-02 12:16 UTC** (comment on the Code Mode and Sampler review): "i
+think we can just leave this as a todo for future in task dag or somewhere - we use code mode anyway
+which does parallelism internally".
+
+The Responses adapter sends `parallel_tool_calls: false`
+([`provider.go`](../sampler/providers/responses/provider.go)). Chat Completions and Anthropic Messages
+send no such setting, so models there can declare several calls in one message. The driver runs
+pending model calls one at a time on every route. Code Mode cells already run tool calls
+concurrently. If this is revisited, pick one policy for all three adapters.
 
 ### `AGENT_GENERIC_RPC_TOOLS` — consider generic gRPC tools instead of one tool per RPC
 
