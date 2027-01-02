@@ -13,6 +13,7 @@ import (
 	historytesting "github.com/agentydragon/ducktape/agentplane/history_service/testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/reads"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing/spans"
@@ -23,6 +24,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -733,5 +735,68 @@ func TestABatchFetchedBeforeAnotherAdvancedTheFoldIsRefused(t *testing.T) {
 	}
 	if _, through := checkpointOf(t, f.db, sessionID); through != 2 {
 		t.Fatalf("checkpoint through %d, want 2", through)
+	}
+}
+
+// Encode the retained ToolRequest wire fields used by History without
+// exposing the Sampler's internal record proto to History readers.
+func processToolPayload(uid uuid.UUID) []byte {
+	var wire []byte
+	for _, field := range []struct {
+		number protowire.Number
+		value  string
+	}{
+		{3, "StartProcess"},
+		{4, "processes"},
+		{6, fmt.Sprintf(`{"arguments":{"environment_uid":%q}}`, uid)},
+	} {
+		wire = protowire.AppendTag(wire, field.number, protowire.BytesType)
+		wire = protowire.AppendString(wire, field.value)
+	}
+	return wire
+}
+
+func TestProcessToolsProjectSearchableEnvironments(t *testing.T) {
+	f := newProjectorFixture(t)
+	f.projector.PageSize = 1
+	first, second := uuid.New(), uuid.New()
+	part := func(cursor uint64, id string, index, count uint32, payload []byte) *eventlogpb.EventEntry {
+		return entry(cursor, &eventpb.Event{Observation: &eventpb.Event_BoundaryRecord{BoundaryRecord: &eventpb.BoundaryRecord{
+			Boundary: "tool", Direction: "dispatch", RecordId: id, MediaType: "application/x-protobuf; messageType=agentplane.sampler.internal.intentrecord.ToolRequest",
+			FragmentIndex: index, FragmentCount: count, Payload: payload,
+		}}})
+	}
+	payload := processToolPayload(second)
+	cut := len(payload) / 2
+	id := f.retained(t, f.history,
+		part(1, "test-first-intent", 0, 1, processToolPayload(first)),
+		part(2, "test-fragmented-intent", 0, 2, payload[:cut]),
+		part(3, "test-fragmented-intent", 1, 2, payload[cut:]),
+		part(4, "test-duplicate-target", 0, 1, processToolPayload(first)),
+	)
+	lease := f.acquire(t, id)
+	for i := uint64(1); i <= 4; i++ {
+		if got := f.fold(t, id, lease).ThroughCursor; got != i {
+			t.Fatalf("fold cursor = %d, want %d", got, i)
+		}
+	}
+	reader := &reads.Reader{DB: f.db, History: f.history}
+	summary, err := reader.GetSessionSummary(t.Context(), &historypb.GetSessionSummaryRequest{SessionId: id.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{first.String(), second.String()}; summary.GetEnvironmentUid() != "" || !slices.Equal(summary.GetExecutorEnvironmentUids(), want) {
+		t.Fatalf("placement = %q, executor targets = %v; want no placement and targets %v", summary.GetEnvironmentUid(), summary.GetExecutorEnvironmentUids(), want)
+	}
+	for _, uid := range []uuid.UUID{first, second} {
+		request := &historypb.FindSessionsRequest{EnvironmentUid: uid.String(), Limit: 10}
+		result, err := reader.FindSessions(t.Context(), request)
+		if err != nil || len(result.GetSessions()) != 1 || result.GetSessions()[0].GetSessionId() != id.String() {
+			t.Fatalf("FindSessions(%s) = %v, %v; want %s", uid, result, err, id)
+		}
+		result, err = reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{UID: uuid.NewString()})).FindSessions(t.Context(), request)
+		if err != nil || len(result.GetSessions()) != 0 {
+			t.Fatalf("FindSessions(%s) for unrelated reader = %v, %v", uid, result, err)
+		}
 	}
 }
