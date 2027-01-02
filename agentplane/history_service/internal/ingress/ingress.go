@@ -173,17 +173,20 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			return status.Error(codes.PermissionDenied, "central sampler service is not authorized")
 		}
 		announce = sampler.GetSession()
-		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil {
+		placement := announce.GetSpec().GetPlacement()
+		if placement.GetCentralSamplerV1() == nil {
 			return status.Error(codes.InvalidArgument, "central sampler announcement is incomplete")
 		}
 		if executor := sampler.GetExecutor(); executor != nil {
-			if !sessionplacement.ValidExecutor(executor) {
-				return status.Error(codes.InvalidArgument, "executor must name an Environment by UID")
+			if !sessionplacement.ValidExecutor(executor) || sessionplacement.TargetUID(placement) != executor.GetTarget().GetUid() {
+				return status.Error(codes.InvalidArgument, "executor must match the Environment UID in the central sampler placement")
 			}
 			environmentUID = executor.GetTarget().GetUid()
 			if _, err := uuid.Parse(environmentUID); err != nil {
 				return status.Error(codes.InvalidArgument, "executor UID is not a UUID")
 			}
+		} else if !sessionplacement.HasNoExecutor(placement) {
+			return status.Error(codes.InvalidArgument, "central sampler placement must omit its Environment UID when the executor is absent")
 		}
 	} else {
 		if announce == nil {
