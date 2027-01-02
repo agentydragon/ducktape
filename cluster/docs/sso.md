@@ -45,7 +45,7 @@ reconcile PUTs the provider.
 2026.2.1.** Upstream never routed the `assign`/`unassign` actions of
 `RoleAssignedPermissionViewSet`, so `POST /api/v3/rbac/permissions/assigned_by_roles/{uuid}/assign/`
 failed in every release checked and on `master` (2026-05-05). Server and provider are now
-2026.8: re-test before using the resource. The retired `claude-diagnostics` role (#11887) set
+2026.11: re-test before using the resource. The retired `claude-diagnostics` role (#11887) set
 its permissions in an `authentik_rbac.role` blueprint entry instead, which avoids that endpoint.
 
 ### Blueprint-managed providers (migration backlog)
