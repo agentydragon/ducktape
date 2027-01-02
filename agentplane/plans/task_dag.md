@@ -450,7 +450,7 @@ flowchart LR
     SUBSCRIPTION_AUTHORIZATION_DESIGN[Deferred: subscription authorization]
     SUBSCRIPTION_AUTHORIZATION[Blocked: enforce reviewed creation and continuing source grants]
     SUBSCRIPTION_AUTHORIZATION_DESIGN --> SUBSCRIPTION_AUTHORIZATION
-    GITHUB_MERGEABILITY_FRESHNESS[Decision: what to report when GitHub stays stale after a base-only change]
+    GITHUB_MERGEABILITY_FRESHNESS[Candidate: ask GitHub for current mergeability after a base-only change]
     GITHUB_SUBSCRIBE_COMMENT_REMINDER[Unscheduled: remind agents to read existing PR feedback]
 ```
 
@@ -470,25 +470,30 @@ renewal and update. Test automatic and pending approval, denial, destination res
 escalation, expiry and revocation. Include a bounded deployed check. Keep Kubernetes sources
 frozen until enforcement works. Ordinary authorized reads and cancellation can proceed.
 
-### `GITHUB_MERGEABILITY_FRESHNESS` — what to report when GitHub stays stale after a base-only change
+### `GITHUB_MERGEABILITY_FRESHNESS` — ask GitHub for current mergeability after a base-only change
 
-**Decision.** Neither API gives a current result after a base-only change. The
-[October run](../github_observer/debug/github_mergeability_live_acceptance_20261028.md) saw a stale REST positive for
-10 minutes. The [January comparison](../github_observer/debug/github_mergeability_graphql_2027_01.md) advanced the base
-of 18 fixture PRs and polled REST and GraphQL separately for 12 minutes. Every read still named the old PR base.
-Conflicts were reported within 22–41 seconds, but only under the old base. Positives kept test merges on the old base.
-The service's [proof and retry policies](../subscriptions/docs/api.md) keep such a source `UNKNOWN`, so no notice goes
-out. [The runner](../github_observer/x/mergeability_freshness/README.md) can repeat the comparison.
+**Candidate.** After a base-only change, GitHub's answer can stay stale. In the
+[January comparison](../github_observer/debug/github_mergeability_graphql_2027_01.md), the base of 18 fixture PRs
+advanced while REST and GraphQL were polled for 12 minutes. Where the new base conflicted, both APIs said so within
+22–41 seconds. The Observer takes that answer with its own base-branch read, so it would have notified. In the
+[October run](../github_observer/debug/github_mergeability_live_acceptance_20261028.md), the same kind of conflict
+stayed hidden behind a stale positive for 10 minutes. Where the new base still merged, every positive kept its test
+merge on the old base, so the Observer stays `UNKNOWN`: a base change that resolves a conflict gets no notice. The
+PR's own base SHA never moved in either run.
 
-Options, keeping the shipped proof, fence and error policies:
+The operator, 2027-01-02 03:01 UTC: "We will need to see whether there's eg any way for us to ask GitHub to provide
+the mergeability info. It does so on pull requests in its own frontend at least. If it turns out to not be possible
+we might just have to shrug and not try to promise it if we can't keep that promise".
 
-- **GitHub only, as today.** Stay `UNKNOWN` until GitHub names the new base or the head changes.
-- **Local merge check.** The Observer fetches the current base and head and tests the merge itself, reporting the
-  exact pair it checked.
-- **Report prolonged uncertainty.** After a configured wait with no current result, notify subscribers that the
-  result for the new base is unknown, so the agent checks for itself.
+GitHub [documents](https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database) one
+trigger for a new test merge: viewing the PR page, or getting, creating or editing the PR through the API. Both runs
+already polled with `GET`. Untried: an edit that changes nothing. Community reports say moving the base away and back
+refreshes the test merge, but that shows in the PR timeline and fires webhooks.
+[The runner](../github_observer/x/mergeability_freshness/README.md) can repeat the comparison.
 
-**Exit:** the operator picks one.
+**Exit:** a supported request gives a provable current result after a base-only change, or the
+[subscription contract](../subscriptions/docs/api.md) says plainly that such a change may go unreported until the
+head changes.
 
 ### `GITHUB_SUBSCRIBE_COMMENT_REMINDER` — remind agents to read existing PR feedback
 
