@@ -1,4 +1,4 @@
-"""Dispatcher admission through a real k3s Environment executor to retained central-sampler History."""
+"""Environment-free Sampler Sessions using a real k3s Environment through explicit process tools."""
 
 import asyncio
 import json
@@ -12,15 +12,12 @@ from agentplane.system_tests.driver.central_sampler import central_stack
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, POD
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
-from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.native_environment import wait_until_running
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios.session import (
-    create_exact_codex_session,
+    create_sampler_session,
     submit_exact_input,
-    wait_for_execution_progress,
     wait_for_history_fold,
-    wait_for_setup,
     wait_for_turn_status,
 )
 from agentplane.testing.codex_model import CodexModel
@@ -29,24 +26,19 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
 async def pod_exec_session_rebinds_after_environment_suspend_resume(
-    cluster: Cluster,
-    environments: EnvironmentServiceClient,
-    scripted: ScriptedUpstream,
-    executor: Executor,
-    model_id: str,
+    cluster: Cluster, environments: EnvironmentServiceClient, scripted: ScriptedUpstream, model_id: str
 ) -> None:
     """A resident central Session continues its next requested exec on the resumed Pod."""
     session_id = str(uuid4())
     first_command_id, resumed_command_id = str(uuid4()), str(uuid4())
-    cwd = executor.cwd
-    async with central_stack(cluster, backend=executor.backend) as deployed:
+    async with central_stack(cluster, backend=POD, retain_identity_for_sessions=True) as deployed:
         target = identity_pb2.EnvironmentTarget(
             namespace=cluster.namespace, name=deployed.environment_name, uid=deployed.environment_uid
         )
         model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(model, CodexModel)
-        created = await create_exact_codex_session(deployed, session_id, model_id=model_id, cwd=cwd, setup_script=":\n")
-        assert created.session.placement.central_sampler_v1.executor_environment_uid == deployed.environment_uid
+        created = await create_sampler_session(deployed, session_id, model_id=model_id)
+        assert not created.session.placement.central_sampler_v1.HasField("executor_environment_uid")
         submitted = await submit_exact_input(
             deployed,
             session_id,
@@ -54,17 +46,28 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
             text="Start a process that records one marker and remains running.",
         )
         assert submitted.dispatch.command_id == first_command_id
-        await wait_for_setup(deployed, session_id)
 
         request = await model.request()
         assert request.native.client_metadata.session_id == session_id
         assert request.native.code_mode
         first_cell = (
-            'const started = await tools.exec_command({cmd: "echo before-resume >> incarnation.txt; sleep 120", '
-            "yield_time_ms: 1000});\n"
-            'if (started.session_id === undefined) throw new Error("expected a live process handle");\n'
-            'await store("pre_resume_process", started.session_id);\n'
-            "text(JSON.stringify({session_id: started.session_id, output: started.output}));"
+            _process_tools(deployed.environment_uid)
+            + """
+const started = await processRPC("StartProcess", {
+  argv: ["/bin/sh", "-ec", "echo before-resume >> incarnation.txt; echo ready; read -r unused"],
+  cwd: "file:///state/workspaces", pipe_stdin: true, idle_timeout: "60s",
+});
+let page = started.output;
+let stdout = page.stdout ?? "";
+while (!page.closed && !stdout.includes("ready")) {
+  ({output: page} = await processRPC("ReadProcess", {
+    process_id: started.process_id, offset: page.next_offset ?? "0", wait: "1s"
+  }));
+  stdout += page.stdout ?? "";
+}
+if (page.closed) throw new Error("expected a live process");
+text(JSON.stringify({process_id: started.process_id, stdout}));
+"""
         )
         async with request._exchange as exchange:
             await exchange.send(
@@ -81,12 +84,12 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
             )
         request = await model.request()
         assert request.native.client_metadata.session_id == session_id
-        assert any(output.call_id == "start-pre-resume-process" for output in request.tool_outputs)
+        (output,) = [output for output in request.tool_outputs if output.call_id == "start-pre-resume-process"]
+        started = _cell_output(output.blocks)
+        assert started["process_id"]
+        assert started["stdout"].splitlines() == ["ready"]
         await model.reply(request, Text("The pre-resume process is running."))
         await wait_for_turn_status(deployed, session_id, first_command_id, event_pb2.TURN_STATUS_COMPLETED)
-        await wait_for_execution_progress(
-            deployed, session_id, event_pb2.ExecutionProgress.KIND_PROCESS, event_pb2.ExecutionProgress.PHASE_RUNNING
-        )
 
         previous_incarnation = deployed.incarnation_uid
         await environments.suspend_environment(target)
@@ -102,7 +105,7 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
 
         # Central session admission must not require or wake an executor incarnation.
         suspended_session_id = str(uuid4())
-        await create_exact_codex_session(deployed, suspended_session_id, model_id=model_id, cwd=cwd, setup_script="")
+        await create_sampler_session(deployed, suspended_session_id, model_id=model_id)
         async with asyncio.timeout(30):
             while True:
                 opening = await deployed.dispatcher.GetSession(
@@ -125,7 +128,7 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
         assert resumed.uid == deployed.environment_uid
         assert resumed.kubernetes_diagnostics.HasField("pod")
         assert resumed.kubernetes_diagnostics.pod.uid != previous_incarnation
-        # Wait for both proxies to reach the replacement before testing the sampler's incarnation notice.
+        # Wait for the process route to reach the replacement Pod.
         await deployed.wait_for_runner(resumed.kubernetes_diagnostics.pod.uid)
 
         submitted = await submit_exact_input(
@@ -139,9 +142,10 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
         assert request.native.client_metadata.session_id == session_id
         assert "Run a new exec command" in "\n".join(request.user_texts)
         resumed_cell = (
-            'const result = await tools.exec_command({cmd: "echo after-resume >> incarnation.txt; sleep 2; cat incarnation.txt", '
-            "yield_time_ms: 10000});\n"
-            "text(JSON.stringify({exit_code: result.exit_code, output: result.output}));"
+            _process_tools(deployed.environment_uid)
+            + """
+await runToExit("echo after-resume >> incarnation.txt; cat incarnation.txt", "file:///state/workspaces");
+"""
         )
         async with request._exchange as exchange:
             await exchange.send(
@@ -162,26 +166,13 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
         terminal = await wait_for_turn_status(deployed, session_id, resumed_command_id, event_pb2.TURN_STATUS_COMPLETED)
 
         host_status = await deployed.sampler_session_status(session_id)
-        exec_output_text = "\n".join(exec_output.blocks)
-        assert exec_output_text.startswith("Script completed\n"), exec_output_text
-        _, separator, result_json = exec_output_text.partition("Output:\n")
-        assert separator, f"exec result omitted the output envelope: {exec_output_text!r}"
-        result = json.loads(result_json.strip())
+        result = _cell_output(exec_output.blocks)
         assert result["exit_code"] == 0, result
-        assert result["output"].splitlines() == ["before-resume", "after-resume"]
+        assert result["stdout"].splitlines() == ["before-resume", "after-resume"]
 
         summary = await wait_for_history_fold(deployed, session_id, terminal)
-        assert summary.environment_uid == deployed.environment_uid
-        retained = await deployed.history.read_session_events(session_id, limit=1000)
-        (incarnation_change,) = [
-            json.loads(boundary.payload)
-            for entry in retained.entries
-            if (boundary := entry.event.boundary_record).boundary == "executor"
-            and boundary.direction == "incarnation_changed"
-        ]
-        assert incarnation_change["environment_uid"] == deployed.environment_uid
-        assert incarnation_change["previous_incarnation_uid"] == previous_incarnation
-        assert incarnation_change["replacement_incarnation_uid"] == resumed.kubernetes_diagnostics.pod.uid
+        assert not summary.HasField("environment_uid")
+        assert summary.executor_environment_uids == [deployed.environment_uid]
         assert not host_status.central_sampler_v1.HasField("blocked"), host_status
         (undeclared_outputs_dir() / "central-sampler-pod-resume.json").write_text(
             json.dumps(
@@ -207,17 +198,7 @@ async def session_without_environment_uses_process_tools(
 ) -> None:
     session_id, first_id, process_id = (str(uuid4()) for _ in range(3))
     async with central_stack(cluster, backend=POD, retain_identity_for_sessions=True) as deployed:
-        created = await deployed.dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(
-                session_id=session_id,
-                identity_uid=deployed.identity.uid,
-                spec=session_pb2.SessionSpec(
-                    placement=session_pb2.SessionPlacement(central_sampler_v1=session_pb2.CentralSamplerV1Placement()),
-                    model=model_id,
-                ),
-            ),
-            timeout=15,
-        )
+        created = await create_sampler_session(deployed, session_id, model_id=model_id)
         assert not created.session.placement.central_sampler_v1.HasField("executor_environment_uid")
         model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(model, CodexModel)
@@ -237,30 +218,12 @@ async def session_without_environment_uses_process_tools(
         request = await model.request()
         assert request.native.client_metadata.session_id == session_id
         cell = (
-            "const environment_uid = "
-            + json.dumps(deployed.environment_uid)
-            + ";\n"
+            _process_tools(deployed.environment_uid)
             + """
 if (Object.hasOwn(tools, "exec_command") || Object.hasOwn(tools, "write_stdin")) {
   throw new Error("A Session without an Environment must not have fixed command tools");
 }
-async function processRPC(name, args) {
-  const reply = await tools["processes__" + name]({arguments: {environment_uid, ...args}});
-  if (reply.isError || reply.structuredContent.rpc_error) throw new Error(JSON.stringify(reply));
-  return reply.structuredContent;
-}
-const started = await processRPC("StartProcess", {
-  argv: ["/bin/sh", "-c", "printf test-process-output"], cwd: "file:///tmp", idle_timeout: "60s"
-});
-let page = started.output;
-let stdout = page.stdout ?? "";
-while (!page.closed || page.more) {
-  ({output: page} = await processRPC("ReadProcess", {
-    process_id: started.process_id, offset: page.next_offset ?? "0", wait: "1s"
-  }));
-  stdout += page.stdout ?? "";
-}
-text(JSON.stringify({stdout, exit_code: page.exit_code}));
+await runToExit("printf test-process-output", "file:///tmp");
 """
         )
         async with request._exchange as exchange:
@@ -271,10 +234,7 @@ text(JSON.stringify({stdout, exit_code: page.exit_code}));
             )
         followup = await model.request()
         (output,) = [item for item in followup.tool_outputs if item.call_id == "test-process-call"]
-        raw = "\n".join(output.blocks)
-        _, separator, result_json = raw.partition("Output:\n")
-        assert separator, raw
-        assert json.loads(result_json) == {"stdout": "test-process-output", "exit_code": 0}
+        assert _cell_output(output.blocks) == {"stdout": "test-process-output", "exit_code": 0}
         await model.reply(followup, Text("The command completed."))
         last_cursor = await wait_for_turn_status(deployed, session_id, process_id, event_pb2.TURN_STATUS_COMPLETED)
         summary = await wait_for_history_fold(deployed, session_id, last_cursor)
@@ -285,3 +245,41 @@ text(JSON.stringify({stdout, exit_code: page.exit_code}));
 
 
 # gazelle:include_dep @pypi//protobuf
+
+
+def _cell_output(blocks: list[str]) -> dict:
+    raw = "\n".join(blocks)
+    assert raw.startswith("Script completed\n"), raw
+    _, separator, result_json = raw.partition("Output:\n")
+    assert separator, raw
+    return json.loads(result_json)
+
+
+def _process_tools(environment_uid: str) -> str:
+    return (
+        "const environment_uid = "
+        + json.dumps(environment_uid)
+        + ";\n"
+        + """
+async function processRPC(name, args) {
+  const reply = await tools["processes__" + name]({arguments: {environment_uid, ...args}});
+  if (reply.isError || reply.structuredContent.rpc_error) throw new Error(JSON.stringify(reply));
+  return reply.structuredContent;
+}
+async function runToExit(command, cwd) {
+  const started = await processRPC("StartProcess", {
+    argv: ["/bin/sh", "-ec", command], cwd, idle_timeout: "60s"
+  });
+  let page = started.output;
+  let stdout = page.stdout ?? "";
+  while (!page.closed || page.more) {
+    ({output: page} = await processRPC("ReadProcess", {
+      process_id: started.process_id, offset: page.next_offset ?? "0", wait: "1s"
+    }));
+    stdout += page.stdout ?? "";
+  }
+  await processRPC("ReleaseProcess", {process_id: started.process_id});
+  text(JSON.stringify({stdout, exit_code: page.exit_code}));
+}
+"""
+    )

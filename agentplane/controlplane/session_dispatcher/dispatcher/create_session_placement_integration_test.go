@@ -14,9 +14,11 @@ import (
 
 func TestCreateSessionRefusesAnInvalidPlacementBeforeRecordingIt(t *testing.T) {
 	ctx := admitted(t)
-	service, queueStore, _, runsAs := createSessionIdentityFixture(t)
+	service, queueStore, environment, runsAs := createSessionIdentityFixture(t)
 	for name, spec := range map[string]*sessionpb.SessionSpec{
-		"no placement": {},
+		"no placement":                          {},
+		"Sampler with a fixed executor":         samplerSpec(new(environment.UID)),
+		"Sampler with a present empty executor": samplerSpec(new("")),
 		"native without an Environment": {Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Harness: sessionpb.Harness_HARNESS_CODEX},
 		}}},

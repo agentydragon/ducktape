@@ -45,9 +45,9 @@ to the target Session as your Identity. A cross-Identity inbox grant does
 not authorize those commands.
 
 Set `fromSession` explicitly if you want to give the recipient a reply address. Use the Session ID you were given; nothing lists other agents' Sessions. The Dispatcher resolves the
-Session's current Environment and pins its UID in the response.
-For `central_sampler_v1` this is its fixed `executor_environment_uid`; Central sampler V1 still requires
-that Environment-backed target. The body is plain text, 32 KiB at most unless the
+Session's current Environment and pins its UID in the response if one is attached.
+New Central Sampler Sessions have no attached Environment; an open Session that already has
+a fixed executor retains it. The body is plain text, 32 KiB at most unless the
 platform says otherwise. `fromSession` lets the recipient answer you; it is optional and nothing
 verifies it.
 

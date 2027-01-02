@@ -14,7 +14,17 @@ import (
 )
 
 func sessionSpecFor(harness sessionpb.Harness, environmentUID string) *sessionpb.SessionSpec {
+	if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
+		return samplerSpec(new(environmentUID))
+	}
 	return &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, environmentUID)}
+}
+
+// A non-nil executor seeds a placement that can only come from an existing Session.
+func samplerSpec(executorUID *string) *sessionpb.SessionSpec {
+	return &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
+		CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: executorUID},
+	}}}
 }
 
 func nativeCreateRequest(sessionID, environmentUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {

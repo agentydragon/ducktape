@@ -269,15 +269,17 @@ after an uncertain resume reply and use only its fresh token for another explici
 an earlier input or execution request.
 
 Always supply `identity_uid` to `sessions__CreateSession`, including your own UID when creating as
-yourself. Caller authority requires an explicit Session `create` grant even for self, and
-`bind_session` for placement. Discovery grants neither. To submit work to another Identity's
-Session you also need `control`.
+yourself. Caller authority requires an explicit Session `create` grant even for self. Native
+placement also needs an Environment `bind_session` grant. Discovery grants neither. To submit
+work to another Identity's Session you also need `control`.
 
-For native placement, use `harness` and `model` from one returned `configurations` entry.
-For central placement, replace the entire `placement` value with
-`{"central_sampler_v1":{"executor_environment_uid":"<environment UID>"}}` and use a configured
-central model name supplied by the operator. In either case, put a
-unique directory below the returned `workspace.root` in `cwd`:
+For Central Sampler, set `"placement":{"central_sampler_v1":{}}` and use a configured central
+model name supplied by the operator. Omit `cwd` and `setup_script`. You don't need to select or
+resume an Environment to create a Sampler Session; use explicitly targeted process tools if it
+later needs one.
+
+For native placement, use `harness` and `model` from one returned `configurations` entry, and
+put a unique directory below the returned `workspace.root` in `cwd`:
 
 ```json
 {

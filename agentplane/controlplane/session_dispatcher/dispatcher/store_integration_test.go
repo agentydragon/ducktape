@@ -23,7 +23,6 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
@@ -1009,23 +1008,22 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 	}
 }
 
-func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
+func TestCreateSessionRecoversExistingFixedExecutorReceipt(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
 	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "environment_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), IdentityUid: new(testExecutionIdentity().GetUid()),
-		Spec: &sessionpb.SessionSpec{
-			Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, environmentUID),
-			Model:     "test-model", Cwd: "/test",
-		},
+		Spec: samplerSpec(new(environmentUID)),
 	}
-	opened, err := service.CreateSession(ctx, request)
-	if err != nil {
+	// The Store fixture represents a placement accepted before fixed-executor creates were refused.
+	request.Spec.Model, request.Spec.Cwd = "test-model", "/test"
+	if _, err := createSession(queueStore, ctx, request.SessionId, environmentUID, request.Spec, nil); err != nil {
 		t.Fatal(err)
 	}
-	if opened.GetSession().GetPlacementGeneration() != 1 || opened.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != environmentUID {
-		t.Fatalf("central opening lost its owner or initial executor: %v", opened.GetSession())
+	opened, err := service.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: request.SessionId})
+	if err != nil || opened.GetSession().GetPlacementGeneration() != 1 || opened.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != environmentUID {
+		t.Fatalf("existing central opening: %v, %v", opened, err)
 	}
 	retry := proto.CloneOf(request)
 	retried, err := service.CreateSession(ctx, retry)
@@ -1041,6 +1039,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	}
 	service.CentralTarget = nil
 	request.SessionId = uuid.NewString()
+	request.Spec = samplerSpec(nil)
 	if _, err := service.CreateSession(ctx, request); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("disabled sampler accepted: %v", err)
 	}

@@ -256,16 +256,22 @@ func TestTypedSessionOverridesRejectInvalidRequestsBeforeOpening(t *testing.T) {
 	}
 }
 
-func TestSessionConnectAcceptsCentralPlacementWithoutPreset(t *testing.T) {
-	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
-	peer.environment.Configuration = nil
-	handler, fixture := sessionTestHandler(t, peer)
-	body := `{"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid",
- "overrides":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"uid"}}}}`
-	response := sessionTestRequest(fixture, handler, sessionProcedure, body)
-	target := peer.opening.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid()
-	if response.Code != http.StatusOK || target != "uid" {
-		t.Fatalf("HTTP %d, opening %v: %s", response.Code, peer.opening, response.Body.String())
+func TestSessionConnectRejectsSamplerWithEnvironmentBeforeOpening(t *testing.T) {
+	for _, tc := range []struct{ name, fields string }{
+		{"fixed executor", `"overrides":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"uid"}}}`},
+		{"empty executor", `"overrides":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":""}}}`},
+		{"explicit Sampler placement", `"overrides":{"placement":{"centralSamplerV1":{}}}`},
+		{"Sampler preset", `"sessionPreset":"test-sampler","overrides":{}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := &sessionTestPeer{environment: sessionTestEnvironment()}
+			handler, fixture := sessionTestHandler(t, peer)
+			body := `{"environmentUid":"uid","sessionId":"b351b316-fdc4-4f50-a642-758992ae3323","identityUid":"identity-uid",` + tc.fields + `}`
+			response := sessionTestRequest(fixture, handler, sessionProcedure, body)
+			if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
+				t.Fatalf("create returned HTTP %d and called %v: %s", response.Code, peer.calls, response.Body)
+			}
+		})
 	}
 }
 
@@ -437,7 +443,7 @@ func TestSessionConnectCreatesSamplerWithoutEnvironment(t *testing.T) {
 		{name: "missing live Identity", args: `"identityUid":"missing","sessionPreset":"test-sampler","overrides":{}`, code: http.StatusNotFound, message: "Identity not found"},
 		{name: "unknown preset", args: `"identityUid":"identity-uid","sessionPreset":"missing","overrides":{}`, code: http.StatusBadRequest, message: "unknown SessionPreset"},
 		{name: "hosted placement", args: `"identityUid":"identity-uid","overrides":{"placement":{"environmentHosted":{"environmentUid":"uid","harness":"HARNESS_CODEX"}}}`, code: http.StatusBadRequest, message: "requires central_sampler_v1"},
-		{name: "fixed executor", args: `"identityUid":"identity-uid","overrides":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"uid"}}}`, code: http.StatusBadRequest, message: "without an executor"},
+		{name: "fixed executor", args: `"identityUid":"identity-uid","overrides":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"uid"}}}`, code: http.StatusBadRequest, message: "cannot select an Environment"},
 		{name: "setup script", args: `"identityUid":"identity-uid","sessionPreset":"test-sampler","overrides":{"setupScript":"echo hello"}`, code: http.StatusBadRequest, message: "cannot set setup_script or cwd"},
 		{name: "cwd even when empty", args: `"identityUid":"identity-uid","sessionPreset":"test-sampler","overrides":{"cwd":""}`, code: http.StatusBadRequest, message: "cannot set setup_script or cwd"},
 		{name: "hosted preset", args: `"identityUid":"identity-uid","sessionPreset":"default","overrides":{}`, code: http.StatusBadRequest, message: "requires an Environment"},

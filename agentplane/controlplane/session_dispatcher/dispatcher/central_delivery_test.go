@@ -139,14 +139,15 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 	proxy := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
-	harness := sessionpb.Harness_HARNESS_CODEX
+	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, environment.UID)}
 	if kind == placement.CentralSampler {
 		// Logical admission does not need an execution Pod.
 		environment.Incarnation, environment.Blocker = "", "environment_suspended"
-		harness = sessionpb.Harness_HARNESS_CENTRAL_SAMPLER
+		spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
+			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: new(environment.UID)},
+		}}
 		selected = sampler
 	}
-	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, environment.UID)}
 	host := &HarnessHostClient{Timeout: time.Second}
 	host.GatewayTarget, host.GatewayTLS = serveSessionsTLS(t, peertls.RuntimeProxyURI, proxy)
 	target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)

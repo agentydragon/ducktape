@@ -27,7 +27,6 @@ py_library(
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:environment",
         "//agentplane/system_tests/driver:environment_transport",
-        "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:native_environment",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/testing:codex_model",

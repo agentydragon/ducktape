@@ -35,8 +35,7 @@ message SessionSpec {
   reserved "environment_hosted", "central_sampler_v1";
 }
 
-// A native Session belongs to exactly one environment. Central sampler V1 owns its Session but
-// currently requires one fixed executor environment. Attachment/detachment is not supported here.
+// Native Sessions belong to an Environment. New Central Sampler Sessions have no attached Environment.
 // The same message is projected into the Session resource without exposing other SessionSpec fields.
 message SessionPlacement {
   oneof kind {
@@ -56,7 +55,7 @@ message EnvironmentHostedPlacement {
 message CentralSamplerV1Placement {
   reserved 1;
   reserved "executor_environment";
-  // The fixed executor for writers that still select one at Session creation.
+  // Retained fixed executor on existing Sessions. Omit on create.
   optional string executor_environment_uid = 2;
 }
 

@@ -66,9 +66,7 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 		"hosted": {Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 			EnvironmentUid: environment.UID, Harness: sessionpb.Harness_HARNESS_CODEX,
 		}}},
-		"central": {Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-			ExecutorEnvironmentUid: proto.String(environment.UID),
-		}}},
+		"central": samplerSpec(nil).GetPlacement(),
 	} {
 		want := &sessionpb.SessionSpec{Placement: placement}
 		for _, encoding := range []string{"uid", "nested"} {
@@ -84,7 +82,11 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 				if err != nil || opened.GetSession().GetPlacementGeneration() != 1 || !proto.Equal(opened.GetSession().GetPlacement(), placement) {
 					t.Fatalf("fresh create = %v, %v", opened, err)
 				}
-				checkStoredPlacement(t, queue, req.SessionId, environment.UID, want, nil)
+				uid := environment.UID
+				if placement.GetCentralSamplerV1() != nil {
+					uid = ""
+				}
+				checkStoredPlacement(t, queue, req.SessionId, uid, want, nil)
 			})
 		}
 	}

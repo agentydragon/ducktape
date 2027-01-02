@@ -8,15 +8,9 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 )
 
-// ForHarness places a Session on an exact environment. The central sampler
-// uses the environment as its executor. Other harnesses run there directly.
-// Callers validate the harness and resolve the environment before placement.
+// ForHarness places a native harness on an exact Environment.
+// Callers validate the harness and resolve the Environment before placement.
 func ForHarness(harness sessionpb.Harness, uid string) *sessionpb.SessionPlacement {
-	if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
-		return &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: &uid},
-		}}
-	}
 	return &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 		EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: uid, Harness: harness},
 	}}

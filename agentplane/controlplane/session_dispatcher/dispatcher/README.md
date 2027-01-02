@@ -48,9 +48,9 @@ Pod replacement, and wake with deployed services.
   The creation spec retains the initial target for idempotent retries. `status` reports owner materialization, not harness readiness
   ([contract](SPEC.md#session-resource)).
   `environment_hosted.environment_uid` selects the native Claude/Codex host.
-  `central_sampler_v1.executor_environment_uid` selects the fixed executor for Environment-backed
-  identity, admission, notification, wake and deletion ([binding rules](SPEC.md#session-binding)).
-  Dispatcher reads the live Environment by UID. A same-name replacement cannot satisfy the
+  New Central Sampler Sessions use `central_sampler_v1: {}` with no fixed executor, setup script,
+  or working directory. Existing fixed-executor placements remain readable and usable.
+  For native placement, Dispatcher reads the live Environment by UID. A same-name replacement cannot satisfy the
   request. A missing UID in live inventory returns `NOT_FOUND`.
   An exact retry uses retained Session-read authority and returns the same Session without reading live
   Environment or execution-account inventory. It compares the same immutable placement, exact target, spec and
