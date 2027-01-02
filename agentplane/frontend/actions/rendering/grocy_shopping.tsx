@@ -381,12 +381,16 @@ const canReviewNewListCompactly = (args: unknown): boolean => {
 export const grocyShoppingRenderers: readonly GrocyRenderer[] = [
   [
     "shopping_list_get",
-    grocyRequest(
-      selectList,
-      ({ args }) => <Line>{displayRef(args.shopping_list, "shopping_lists")}</Line>,
-      listItems,
-      ({ args }) => <Line>{displayRef(args.shopping_list, "shopping_lists")}</Line>
-    ),
+    {
+      ...grocyRequest(
+        selectList,
+        ({ args }) => <Line>{displayRef(args.shopping_list, "shopping_lists")}</Line>,
+        listItems,
+        ({ args }) => <Line>{displayRef(args.shopping_list, "shopping_lists")}</Line>
+      ),
+      compactCardExpands: expandsForRejectedArguments(selectList),
+      offersCardDecisionButtons: (args) => selectList.safeParse(args).success,
+    },
   ],
   [
     "shopping_list_clear",

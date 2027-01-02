@@ -283,6 +283,9 @@ presentations("grocy_sf", [
   },
   {
     name: "shopping_list_get",
+    compact: ["Weekly groceries"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { shopping_list: "Weekly groceries" },
     result: {
       name: "Weekly groceries",
