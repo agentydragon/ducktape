@@ -3,11 +3,102 @@ package session
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"google.golang.org/protobuf/proto"
 )
+
+func TestHTTPProviderFailureParity(t *testing.T) {
+	for _, provider := range []struct {
+		api        string
+		config     *samplerconfig.Model
+		auth       *samplerconfig.Auth
+		cut, limit []string
+	}{
+		{
+			api: "responses",
+			config: &samplerconfig.Model{Api: proto.String("responses"), Responses: &samplerconfig.Responses{
+				ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum(),
+			}},
+			auth:  testsupport.BearerAuth("fixture-key"),
+			cut:   []string{`{"type":"response.created"}`, `{"type":"response.output_text.delta","item_id":"fixture-item","delta":"partial"}`},
+			limit: []string{`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`},
+		},
+		{
+			api: "chat_completions", config: &samplerconfig.Model{Api: proto.String("chat_completions")},
+			auth:  testsupport.BearerAuth("fixture-key"),
+			cut:   []string{`{"id":"fixture-chat","choices":[{"delta":{"content":"partial"}}]}`},
+			limit: []string{`{"id":"fixture-chat","choices":[{"delta":{},"finish_reason":"length"}]}`, "[DONE]"},
+		},
+		{
+			api: "anthropic_messages", config: testsupport.AnthropicTestConfig(),
+			auth: testsupport.AnthropicAPIKeyAuth("fixture-key"),
+			cut: []string{
+				`{"type":"message_start","message":{"id":"msg_fixture","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}`,
+			},
+			limit: []string{
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":1}}`,
+				`{"type":"message_stop"}`,
+			},
+		},
+	} {
+		t.Run(provider.api, func(t *testing.T) {
+			adapter, err := adapterFor(provider.config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				name   string
+				status int
+				frames []string
+				kind   protocol.ProviderFailureKind
+				retry  bool
+				hint   time.Duration
+			}{
+				{"cut after partial output", 0, provider.cut, protocol.ProviderFailureTruncated, true, 0},
+				{"terminal output limit", 0, append(provider.cut[:len(provider.cut):len(provider.cut)], provider.limit...), protocol.ProviderFailureOutputLimit, false, 0},
+				{"short 401", http.StatusUnauthorized, nil, protocol.ProviderFailureRejected, false, 0},
+				{"short 429", http.StatusTooManyRequests, nil, protocol.ProviderFailureRateLimited, true, 7 * time.Second},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						if tc.status != 0 {
+							w.Header().Set("Content-Type", "application/json")
+							w.Header().Set("Content-Length", "256")
+							w.Header().Set("Retry-After", "7")
+							w.WriteHeader(tc.status)
+							_, _ = io.WriteString(w, `{"error":`)
+							return
+						}
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = io.WriteString(w, wiretest.SSEEventStream(tc.frames...))
+					}))
+					defer upstream.Close()
+					connection := &samplerconfig.Connection{BaseUrl: proto.String(upstream.URL), Auth: provider.auth}
+					result, err := adapter.Sample(t.Context(), upstream.Client(), connection, []byte("{}"), nil, providerAttribution{}, false, protocol.ProviderHooks{})
+					var failure *protocol.ProviderFailure
+					if result != nil || !errors.As(err, &failure) || failure.Kind != tc.kind || failure.HTTPStatus != tc.status {
+						t.Fatalf("result=%+v err=%v; want failure %s, HTTP status %d", result, err, tc.kind, tc.status)
+					}
+					if retry, hint := providerFailureRetry(err); retry != tc.retry || hint != tc.hint {
+						t.Fatalf("retry=%t hint=%s; want %t, %s", retry, hint, tc.retry, tc.hint)
+					}
+				})
+			}
+		})
+	}
+}
 
 func TestProviderFailureRetry(t *testing.T) {
 	for _, test := range []struct {
