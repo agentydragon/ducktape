@@ -2,10 +2,10 @@
 SELECT pending.session_id
 FROM code_mode_cell pending
 WHERE pending.claimed_at IS NULL AND pending.finished_at IS NULL
-    AND (SELECT count(*) FROM code_mode_cell active
-        WHERE active.session_id = pending.session_id AND active.claimed_at IS NOT NULL
-            AND active.finished_at IS NULL AND active.lease_until > clock_timestamp()) < sqlc.arg(max_live)::bigint
 GROUP BY pending.session_id
+HAVING (SELECT count(*) FROM code_mode_cell active
+    WHERE active.session_id = pending.session_id AND active.claimed_at IS NOT NULL
+        AND active.finished_at IS NULL AND active.lease_until > clock_timestamp()) < sqlc.arg(max_live)::bigint
 ORDER BY min(pending.created_at), pending.session_id
 LIMIT sqlc.arg(scan_limit)::integer;
 
