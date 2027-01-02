@@ -55,6 +55,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/observability:tracing",
         "//agentplane/frontend/sessions:dispatcher_client",
         "//agentplane/frontend/threads:client",
         "//agentplane/frontend/transport:session_dispatcher_client",

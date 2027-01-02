@@ -70,8 +70,8 @@ export async function checkIdentityDelete(identity: Identity): Promise<DeleteChe
 }
 
 /** Creates an Identity in the policy namespace; its creator deletes it. */
-export async function createIdentity(name: string, description: string): Promise<Identity> {
-  const response = await policy.createIdentity({ name, description });
+export async function createIdentity(name: string, description: string, idempotencyKey?: string): Promise<Identity> {
+  const response = await policy.createIdentity({ name, description, idempotencyKey });
   if (!response.identity?.identity?.uid || response.identity.identity.name !== name)
     throw new Error("PolicyService returned an invalid created Identity");
   return response.identity;
@@ -81,13 +81,15 @@ export async function createIdentity(name: string, description: string): Promise
 export async function grantIdentityPolicyBinding(
   identity: Identity,
   policySets: string[],
-  expiresAt?: string
+  expiresAt?: string,
+  idempotencyKey?: string
 ): Promise<void> {
   const uid = identity.identity?.uid;
   if (!uid) throw new Error("Identity has no UID");
   await policy.grantIdentityPolicyBinding({
     identityUid: uid,
     policySets,
+    idempotencyKey,
     expiresAt: expiresAt === undefined ? undefined : fromJson(TimestampSchema, expiresAt),
   });
 }

@@ -27,7 +27,7 @@ for (const [id, environment, pending, reason] of [
 }
 
 visual("test_environment_create_session_suspended", "both", async (page, capture) => {
-  await page.evaluate(() => window.launch.addSuspendedEnvironments());
+  await page.evaluate(() => window.launch.addSuspendedLaunchTargets());
   await mount(page, "/environments/idle-suspended-environment");
   await expect(page.getByText("Creating a session will wake the Environment.", { exact: false })).toBeVisible();
   await page.getByRole("link", { name: "New session", exact: true }).click();

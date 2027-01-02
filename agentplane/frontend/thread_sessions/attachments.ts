@@ -1,3 +1,4 @@
+import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { getSession } from "../sessions/dispatcher_client";
 import type { MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -16,11 +17,18 @@ export const threadPath = (id: string): string => "/threads/" + encodeURICompone
 export async function setupThread(id: string, sessionId: string): Promise<void> {
   if (sessionStorage.getItem(pendingThread(sessionId)) !== id)
     throw new Error("No pending Thread setup for this Session.");
-  const { identity } = await getSession(sessionId);
-  if (!identity?.uid) throw new Error("Waiting for the Session Identity.");
-  await threads.createThread({ threadId: id, agent: { uid: identity.uid } });
-  await sessionDispatcherClient.setupThreadSubscription({ sessionId, expectedIdentityUid: identity.uid, threadId: id });
+  await withinSessionCreate(sessionId, async () => {
+    const { identity } = await getSession(sessionId);
+    if (!identity?.uid) throw new Error("Waiting for the Session Identity.");
+    await threads.createThread({ threadId: id, agent: { uid: identity.uid } });
+    await sessionDispatcherClient.setupThreadSubscription({
+      sessionId,
+      expectedIdentityUid: identity.uid,
+      threadId: id,
+    });
+  });
   sessionStorage.removeItem(pendingThread(sessionId));
+  finishSessionCreate(sessionId);
 }
 
 export function deliveryStopped(s: MailboxSubscription, now: number = Date.now()): boolean {

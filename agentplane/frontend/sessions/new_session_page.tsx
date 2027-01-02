@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, isFieldSet } from "@bufbuild/protobuf";
 import {
   Alert,
   Anchor,
@@ -16,7 +16,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type JSX, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
-import type { SessionPreset } from "../../app/public_config_pb";
+import { type SessionPreset, SessionPresetSchema } from "../../app/public_config_pb";
 import {
   type Session,
   SessionStatus_Materialization,
@@ -28,12 +28,13 @@ import { useFrontendConfig } from "../app_config/frontend_config";
 import { environmentReady, environmentSummary, environmentSuspended } from "../environments/environment_status";
 import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
 import { createIdentity, grantIdentityPolicyBinding } from "../identities/client";
+import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
-import { sessionPath } from "../references/paths";
+import { sessionPath, threadPath } from "../references/paths";
 import { PageTitleBar, TopbarTitle } from "../shell/topbar";
-import { pendingThread, threadPath } from "../thread_sessions/attachments";
+import { pendingThread } from "../thread_sessions/attachments";
 import { displayableError } from "../transport/client";
 import { LastSeen } from "../ui/last_seen";
 import { createSession, sessionCreateRejected } from "./app_client";
@@ -82,7 +83,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   const navigate = useNavigate();
   const environmentFromLink = parameters.get("environment");
   const offerThread = useFrontendConfig()?.authoredThreads === true;
-  const threadFromLink = parameters.get("thread") === "1" && offerThread;
+  const threadFromLink = parameters.get("thread") === "1";
   const inventory = useRequiredEnvironmentsLive();
   const environments = inventory.snapshot;
   const initialEnvironment = environments?.find(({ uid }) => uid === environmentFromLink);
@@ -101,8 +102,10 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   const [policySets, setPolicySets] = useState<string[]>([]);
   const [kept, setKept] = useState<{ identity: Identity; bound: boolean } | null>(null);
   const keptRef = useRef(kept);
+  const identityKeys = useRef(new Map<string, string>());
   const starting = useRef(false);
   const initialized = useRef(false);
+  const selected = selectedPreset ? sessionPresets?.[selectedPreset] : undefined;
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(() => sessionStorage.getItem(PENDING_SESSION));
   const [observation, setObservation] = useState<Session>();
@@ -119,16 +122,29 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   const effort = model ? effortSelectionForModel(model, draft.effort, draft.effortModel, model.model).effort : "";
   const parsed = parseSessionOptions(draft.options);
   const liveAttempt = sessions?.find(({ sessionId }) => sessionId === attempt);
-  const pending = liveAttempt?.status?.materialization ? liveAttempt : (observation ?? liveAttempt);
+  const observed = observation?.sessionId === attempt ? observation : undefined;
+  const pending = liveAttempt?.status?.materialization ? liveAttempt : (observed ?? liveAttempt);
   const targetReady =
     target && (environmentReady(target) || (environmentSuspended(target) && target.configuration?.wakeOnSend));
   const creatingThread = offerThread && sampler && thread;
+  const hostedPreset =
+    selected &&
+    (isFieldSet(selected, SessionPresetSchema.field.cwd) ||
+      isFieldSet(selected, SessionPresetSchema.field.setupScript));
   const selectedIdentity = sampler ? (kept?.identity.identity?.uid ?? existing?.uid) : target?.identityUid;
 
   function pickPreset(key: string | null, authored = false): void {
     setSelectedPreset(key);
     const preset = key ? sessionPresets?.[key] : undefined;
-    setDraft(defaults(preset, authored, environmentFromLink !== null));
+    const next = defaults(preset, authored, environmentUid !== null);
+    if (!preset && !authored) {
+      const available = harnessOptions(models.data ?? null).filter((option) => !option.disabled);
+      if (!available.some(({ value }) => Number(value) === next.harness)) {
+        const fallback = available.find(({ value }) => !environmentUid || Number(value) !== Harness.CENTRAL_SAMPLER);
+        if (fallback) next.harness = Number(fallback.value) as Harness;
+      }
+    }
+    setDraft(next);
     if (preset?.identity.case === "existingIdentity") {
       setMode("existing");
       const name = preset.identity.value;
@@ -152,11 +168,11 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   });
   const inventoryCurrent = environmentInventoryFresh(inventory);
   useEffect(() => {
-    if (initialized.current || !sessionPresets || !identities.current) return;
+    if (initialized.current || !sessionPresets || !models.data || !identities.current) return;
     if (environmentFromLink !== null && !inventoryCurrent) return;
     initialized.current = true;
     initialize();
-  }, [environmentFromLink, identities.current, inventoryCurrent, sessionPresets, threadFromLink]);
+  }, [environmentFromLink, identities.current, inventoryCurrent, models.data, sessionPresets]);
 
   function rememberIdentity(identity: Identity, bound: boolean): void {
     keptRef.current = { identity, bound };
@@ -168,12 +184,18 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
       if (!model || !parsed.value) return;
       let uid = selectedIdentity;
       if (sampler && mode === "new") {
+        const name = identityName.trim();
+        let identityKey = identityKeys.current.get(name);
+        if (!identityKey) {
+          identityKey = crypto.randomUUID();
+          identityKeys.current.set(name, identityKey);
+        }
         const created =
-          keptRef.current?.identity ?? (await createIdentity(identityName.trim(), "Created for a Sampler Session."));
+          keptRef.current?.identity ?? (await createIdentity(name, "Created for a Sampler Session.", identityKey));
         if (!keptRef.current) rememberIdentity(created, false);
         uid = created.identity?.uid;
         if (!keptRef.current?.bound) {
-          if (policySets.length) await grantIdentityPolicyBinding(created, policySets);
+          if (policySets.length) await grantIdentityPolicyBinding(created, policySets, undefined, identityKey);
           rememberIdentity(created, true);
         }
       }
@@ -184,9 +206,10 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
       setAttempt(id);
       sessionStorage.setItem(PENDING_SESSION, id);
       setObservation(undefined);
+      beginSessionCreate(id, target);
       try {
-        setObservation(
-          await createSession(
+        const result = await withinSessionCreate(id, () =>
+          createSession(
             target,
             uid,
             id,
@@ -206,8 +229,11 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
             selectedPreset ?? undefined
           )
         );
+        if (result.sessionId !== id) throw new Error("The Create response did not confirm this Session ID.");
+        setObservation(result);
       } catch (failure) {
         if (sessionCreateRejected(failure)) {
+          finishSessionCreate(id, "rejected");
           sessionStorage.removeItem(PENDING_SESSION);
           sessionStorage.removeItem(pendingThread(id));
           setAttempt(null);
@@ -221,8 +247,11 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
     },
   });
   const check = useMutation({
-    mutationFn: (id: string) => getSession(id),
-    onSuccess: setObservation,
+    mutationFn: (id: string) => withinSessionCreate(id, () => getSession(id)),
+    onSuccess: (session) => {
+      setError(null);
+      setObservation(session);
+    },
     onError: (failure) =>
       setError(
         sessionNotVisible(failure)
@@ -232,12 +261,13 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   });
 
   useEffect(() => {
-    if (
-      !attempt ||
-      pending?.sessionId !== attempt ||
-      pending.status?.materialization !== SessionStatus_Materialization.ACCEPTED
-    )
+    if (!attempt || pending?.sessionId !== attempt) return;
+    const state = pending.status?.materialization;
+    if (state === SessionStatus_Materialization.FAILED) {
+      finishSessionCreate(attempt, "failed");
       return;
+    }
+    if (state !== SessionStatus_Materialization.ACCEPTED) return;
     sessionStorage.removeItem(PENDING_SESSION);
     const threadId = sessionStorage.getItem(pendingThread(attempt));
     void navigate(threadId ? threadPath(threadId) : sessionPath(attempt), { replace: true });
@@ -261,23 +291,27 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
     ? "Check the earlier attempt before creating another Session."
     : !models.data
       ? "Waiting for the model catalog."
-      : !model
-        ? "No models are available for the selected harness."
-        : !parsed.value
-          ? "Correct the Session options before creating a Session."
-          : !identities.current
-            ? "Waiting for the Identity inventory."
-            : !sampler && (!inventoryCurrent || !target)
-              ? "Choose an existing Environment."
-              : !sampler && !targetReady
-                ? "Choose a ready Environment or enable wake on send."
-                : !sampler && !selectedIdentity
-                  ? "Choose an Environment with an Identity."
-                  : sampler && mode === "existing" && !selectedIdentity
-                    ? "Choose an existing Identity."
-                    : sampler && mode === "new" && !kept && !identityName.trim()
-                      ? "Enter a name for the new Identity."
-                      : null;
+      : presets.isPending
+        ? "Waiting for the Session presets."
+        : sampler && hostedPreset
+          ? "Choose a preset that does not define a working directory or setup script."
+          : !model
+            ? "No models are available for the selected harness."
+            : !parsed.value
+              ? "Correct the Session options before creating a Session."
+              : !identities.current
+                ? "Waiting for the Identity inventory."
+                : !sampler && (!inventoryCurrent || !target)
+                  ? "Choose an existing Environment."
+                  : !sampler && !targetReady
+                    ? "Choose a ready Environment or enable wake on send."
+                    : !sampler && !selectedIdentity
+                      ? "Choose an Environment with an Identity."
+                      : sampler && mode === "existing" && !selectedIdentity
+                        ? "Choose an existing Identity."
+                        : sampler && mode === "new" && !kept && !identityName.trim()
+                          ? "Enter a name for the new Identity."
+                          : null;
   const disabled = launch.isPending || disabledReason !== null;
 
   return (
@@ -311,6 +345,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
                 color="red"
                 disabled={launch.isPending}
                 onClick={() => {
+                  finishSessionCreate(attempt, "unknown");
                   sessionStorage.removeItem(PENDING_SESSION);
                   setAttempt(null);
                   setObservation(undefined);
@@ -548,12 +583,19 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
 }
 
 function threadInstructions(instructions: string, id: string): string {
-  return [
-    instructions,
-    "",
-    "Your conversation with the operator is in authored Thread " + id + ".",
-    "Read it using threads__ReadThread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
-    "Use threads__PostThreadMessage for replies, including questions and final answers. Use threads__EditThreadMessage for progress only while your status is the last message in the Thread.",
-    "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
-  ].join("\n");
+  // TODO: Publish shared guidance through the Thread service (e.g. in tool descriptions)
+  // so the launcher only needs to pass the Thread ID and a pointer to the guidance.
+  return (
+    instructions +
+    [
+      "",
+      "Your conversation with the operator is in authored Thread " + id + ".",
+      "Read it using threads__ReadThread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
+      "Treat the Thread like a Slack conversation with your boss. Lead with what the operator needs to know or decide now. Give the result of a solved problem; include the detour if it changes a decision, leaves a risk, or corrects an earlier message. Give detail when asked.",
+      "Use threads__PostThreadMessage for replies, including questions and final answers. Acknowledge longer work when it helps set expectations. A notification is a reason to check, not a reason to post. If nothing useful has changed, keep working quietly.",
+      "Use threads__EditThreadMessage for progress only while your status is the last message in the Thread. Replace stale details with the current status instead of appending a running log.",
+      "Always answer follow-ups and corrections with a new post at the bottom, even when the operator edited an earlier message. Say what changed. An edit to an old post alone is easy to miss.",
+      "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
+    ].join("\n")
+  );
 }

@@ -469,7 +469,9 @@ async function submitNewSession(): Promise<void> {
 }
 
 function labeledInput(label: string): HTMLInputElement {
-  const element = [...container.querySelectorAll("label")].find((node) => node.textContent === label);
+  const element = [...container.querySelectorAll("label")].find(
+    (node) => node.textContent?.trim().replace(/\s*\*$/, "") === label
+  );
   const control = element?.control;
   if (!(control instanceof HTMLInputElement)) throw new Error(`Missing ${label} input`);
   return control;
@@ -1206,6 +1208,7 @@ it("keeps retained History Sessions visible through ready to suspended with no r
 it("creates one Session from a second click before the form re-renders", async () => {
   const sessions = vi.fn<CreateSession>(() => new Promise<never>(() => undefined));
   await render({ launchPage: true, createSession: sessions });
+  await vi.waitFor(() => expect(createSessionButton().disabled).toBe(false));
   const create = createSessionButton();
   await act(async () => {
     create.click();
@@ -1244,7 +1247,7 @@ it("explains model catalog loading and an empty catalog on the disabled create b
   expect(container.textContent).toContain("Waiting for the model catalog");
   await act(async () => deliverCatalog(testModelCatalog([], [])));
   expect(createSessionButton().disabled).toBe(true);
-  expect(container.textContent).toContain("No models are available");
+  await vi.waitFor(() => expect(container.textContent).toContain("No models are available"));
 });
 
 function button(label: string): HTMLButtonElement {
@@ -1334,13 +1337,16 @@ it("does not resolve a pending create from an unrelated Session", async () => {
   expect(sessionStorage.getItem("agentplane:pending-new-session")).toBe("pending-session");
 });
 
-it("reload retains only the Session ID, never the Create spec or setup", async () => {
+it("reload retains the Session ID and trace context, never the Create spec or setup", async () => {
   const sessions = failedCreate("connection lost", Code.Unavailable);
   await render({ launchPage: true, createSession: sessions });
   await submitNewSession();
   const original = createdSession(sessions);
   expect(original.overrides).toBeDefined();
-  expect(sessionStorage.length).toBe(1);
+  expect(Object.keys(sessionStorage).sort()).toEqual([
+    "agentplane:pending-new-session",
+    `agentplane:session-create-trace:${original.sessionId}`,
+  ]);
   expect(sessionStorage.getItem("agentplane:pending-new-session")).toBe(original.sessionId);
   await cleanupMounted();
   await render({ launchPage: true, createSession: sessions });

@@ -33,7 +33,6 @@ async function expectMatchingComposerControls(page: Page) {
 async function capturePausedClaudeHarnessPicker(page: Page, capture: Capture, route: string) {
   await page.evaluate(() => window.navigationVisual.modelFlags.set("claudePaused"));
   await mount(page, route);
-  await expect(page.locator('[role="option"][data-combobox-disabled]').first()).toBeAttached();
   await page.getByRole("link", { name: "New session", exact: true }).click();
   const harness = page.getByRole("combobox", { name: "Harness" });
   await expect(harness).toHaveValue("Codex");

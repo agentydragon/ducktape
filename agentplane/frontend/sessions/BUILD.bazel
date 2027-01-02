@@ -1041,6 +1041,7 @@ ts_library(
         "//agentplane/frontend/environments:environment_status",
         "//agentplane/frontend/environments:live",
         "//agentplane/frontend/identities:client",
+        "//agentplane/frontend/observability:tracing",
         "//agentplane/frontend/policy:effective_sets",
         "//agentplane/frontend/policy:watch",
         "//agentplane/frontend/references:links",
