@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
@@ -129,12 +130,9 @@ func TestCodeModeInvalidCellPreservesOtherLiveWork(t *testing.T) {
 func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 	for _, payload := range []string{`{"text":"a\u0000b"}`, `{"text":"a\ud800b"}`} {
 		t.Run(payload, func(t *testing.T) {
-			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(await tools.exec_command({cmd:'fixture'}))"}`}
-			store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
-			session, err := store.GetSessionForConversation(t.Context(), owner)
-			if err != nil {
-				t.Fatal(err)
-			}
+			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(await tools.exec_command({cmd:'fixture'}))","yield_time_ms":0}`}
+			store, session, owner, runtime, code := newPoolAdvanceFixture(t, call)
+			ctx := t.Context()
 			startTurnForStore(t, store, session, owner, "turn-1")
 			requests := serveToolContinuation(t, runtime, false)
 			invocations := make(chan string, 2)
@@ -142,29 +140,21 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 				invocations <- name + ":" + string(input)
 				return json.RawMessage(payload), nil
 			}
-			turnResult, err := advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
-				started := json.RawMessage(`{"type":"execution/started","cellId":"cell"}`)
-				if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: &id, Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
-					t.Fatal(err)
-				}
-				request := actionDelegateFrameWithInput(42, code.ID(), json.RawMessage(payload))
-				request.Request.Invocation.ToolName = codemode.ToolName{Name: "exec_command"}
-				request.Request.Invocation.CellID = "cell"
-				if err := peer.Send(request); err != nil {
-					t.Fatal(err)
-				}
-				response := runtimetesting.ReceiveDelegateResponse(t, peer, 42, "ok")
-				if response.Value == nil || string(response.Value.Result) != payload {
-					t.Fatalf("delegate result = %+v, want %s", response, payload)
-				}
-				// Echo as a JSON string, as text() does for a tool object.
-				output := wiretest.MustMarshalJSON(t, map[string]any{"Result": map[string]any{
-					"cell_id": "cell", "content_items": []map[string]string{{"type": "input_text", "text": payload}},
-				}})
-				if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: &id, Result: &codemode.WireResult{Status: "ok", Value: output}}); err != nil {
-					t.Fatal(err)
-				}
-			})
+			intent, callbacks := beginFixturePoolExec(t, runtime, code)
+			reply := callbacks.settle(t, &codemodepb.InvokeTool{Name: "exec_command", ArgumentsJson: []byte(payload)})
+			if string(reply.GetToolResultJson()) != payload {
+				t.Fatalf("nested result = %v, want %s", reply, payload)
+			}
+			// Echo as a JSON string, as text() does for a tool object.
+			callbacks.finishWithText(t, payload)
+			session, err := store.GetSessionForConversation(ctx, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resumed, err := runtime.resumePoolExec(ctx, owner, intent); err != nil || !resumed {
+				t.Fatalf("resume = %v, %v", resumed, err)
+			}
+			turnResult, err := advanceFixture(t, runtime, owner, nil, session)
 			if err != nil || turnResult != sessionstore.TurnSample || requests.Load() != 1 {
 				t.Fatalf("advance = %q, %v, requests=%d", turnResult, err, requests.Load())
 			}

@@ -100,13 +100,9 @@ func (p *CodeModePeer) Send(value any) error {
 }
 
 func (p *CodeModePeer) SendDelegate(id int64, sessionID string) error {
-	return p.SendNotification(id, sessionID, "cell-1", " ")
-}
-
-func (p *CodeModePeer) SendNotification(id int64, sessionID, cellID, text string) error {
 	return p.Send(codemode.Frame{
 		Type: codemode.DelegateRequest, ID: &id, SessionID: sessionID,
-		Request: &codemode.Delegate{Type: "notification/send", CallID: "exec-call", CellID: cellID, Text: text},
+		Request: &codemode.Delegate{Type: "notification/send", CallID: "exec-call", CellID: "cell-1", Text: " "},
 	})
 }
 
