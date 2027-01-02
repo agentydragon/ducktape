@@ -93,11 +93,12 @@ func (e *Executor) viewImage(ctx context.Context, arguments json.RawMessage) (*V
 	}
 	// Reject non-images before their bytes reach the cell; valid bytes pass through unchanged.
 	// internal/promptimage registers upstream's decoder set.
-	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+	_, format, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
 		return nil, &toolcontract.Rejection{Message: viewImageInvalidMessage}
 	}
 	// Original detail needs model support the sampler cannot see; upstream then returns high.
-	return &ViewImageResult{ImageURL: "data:application/octet-stream;base64," + base64.StdEncoding.EncodeToString(data), Detail: "high"}, nil
+	return &ViewImageResult{ImageURL: "data:image/" + format + ";base64," + base64.StdEncoding.EncodeToString(data), Detail: "high"}, nil
 }
 
 // readFile streams a file through fs/open and fs/readBlock, journaling block digests rather than

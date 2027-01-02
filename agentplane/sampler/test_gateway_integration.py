@@ -86,7 +86,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         noise = io.BytesIO()
         Image.frombytes("RGB", (640, 640), os.urandom(640 * 640 * 3)).save(noise, format="PNG")
         assert noise.tell() > 1024 * 1024
-        noise_url = "data:application/octet-stream;base64," + base64.b64encode(noise.getvalue()).decode()
+        noise_url = "data:image/png;base64," + base64.b64encode(noise.getvalue()).decode()
         reasoning = "I will patch the artifact prepared by the setup script."
         answer = "Patched artifact: after"
         async with await endpoint.next() as exchange:

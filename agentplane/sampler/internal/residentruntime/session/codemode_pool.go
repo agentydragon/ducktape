@@ -102,9 +102,10 @@ func (r *Driver) observePoolCell(ctx context.Context, owner sessionstore.Owner, 
 		maxTokens = *args.MaxTokens
 	}
 	yieldMS := min(args.YieldTimeMS, int(r.settings.CodeModeMaxYieldTime()/time.Millisecond))
+	yield, _ := ctx.Value(poolYieldKey{}).(<-chan struct{})
 	result, err := tool.Result(ctx, codemodepool.WaitRequest{
 		CellID: args.CellID, MaxEvents: r.poolRead.MaxEventWindow,
-		Timeout: time.Duration(yieldMS) * time.Millisecond,
+		Timeout: time.Duration(yieldMS) * time.Millisecond, Yield: yield,
 	}, args.Terminate, maxTokens)
 	if err != nil {
 		return sessionstore.ToolResult{}, err

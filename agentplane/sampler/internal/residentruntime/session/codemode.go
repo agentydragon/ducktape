@@ -30,7 +30,7 @@ type CodeMode struct {
 	owner            sessionstore.Owner
 	invokeTool       func(context.Context, string, json.RawMessage) (any, error)
 	actions          *actions.Session
-	settleWorkerTool func(context.Context, string, *intentrecord.ToolResult, json.RawMessage) error
+	settleWorkerTool func(context.Context, string, *intentrecord.ToolResult, json.RawMessage, string) error
 }
 
 func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([]protocol.ContentPart, error) {

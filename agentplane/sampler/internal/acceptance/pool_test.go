@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"os/exec"
@@ -49,8 +50,11 @@ func newPoolSupervisor(t *testing.T, dsn string, limits *codemodepb.CellLimits) 
 	identifier := pq.QuoteIdentifier(role)
 	postgres.Exec(t, db, "CREATE ROLE "+identifier+" LOGIN PASSWORD "+pq.QuoteLiteral(password))
 	t.Cleanup(func() {
-		postgres.Exec(t, db, "DROP OWNED BY "+identifier)
-		postgres.Exec(t, db, "DROP ROLE "+identifier)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := db.ExecContext(ctx, "DROP OWNED BY "+identifier+"; DROP ROLE "+identifier); err != nil {
+			t.Errorf("drop fixture supervisor role: %v", err)
+		}
 	})
 	if err := migrations.UpWithOptions(background.Options{}, role)(t.Context(), db); err != nil {
 		t.Fatal(err)

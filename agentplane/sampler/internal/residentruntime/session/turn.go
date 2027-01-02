@@ -12,6 +12,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
+type poolYieldKey struct{}
+
 func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session) (sessionstore.TurnResult, error) {
 	// Subscribe before reading: a concurrent commit is in the snapshot or queues a wakeup.
 	changed, unsubscribe, err := r.slot.SubscribeTurn(owner.ConversationID)
@@ -31,6 +33,11 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		return r.applyInterrupt(owner, live, state.Interrupts, state.Pending)
 	}
 	advanceCtx, cancel := context.WithCancel(ctx)
+	var poolYield chan struct{}
+	if r.pool != nil {
+		poolYield = make(chan struct{})
+		advanceCtx = context.WithValue(advanceCtx, poolYieldKey{}, (<-chan struct{})(poolYield))
+	}
 	observerCtx := samplermetrics.WithoutTurn(ctx)
 	type advanceResult struct {
 		result sessionstore.TurnResult
@@ -52,43 +59,52 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 			<-completed
 		}
 	}()
+	checkWake := true // Check for an input queued before the advance, even with no host foreground signal.
 	for {
-		select {
-		case result := <-completed:
-			joined = true
-			return result.result, result.err
-		case <-ctx.Done():
-			cancel()
-			<-completed
-			joined = true
-			return "", ctx.Err()
-		case <-liveDone(live):
-			cancel()
-			result := <-completed
-			joined = true
-			if r.pool != nil {
-				if result.err == nil {
-					return result.result, nil
+		if !checkWake {
+			select {
+			case result := <-completed:
+				joined = true
+				return result.result, result.err
+			case <-ctx.Done():
+				cancel()
+				<-completed
+				joined = true
+				return "", ctx.Err()
+			case <-liveDone(live):
+				cancel()
+				result := <-completed
+				joined = true
+				if r.pool != nil {
+					if result.err == nil {
+						return result.result, nil
+					}
+					return "", errLegacyHostDetached
 				}
-				return "", errLegacyHostDetached
+				if err := live.code.Err(); err != nil {
+					return "", err
+				}
+				return "", errors.New("code-mode session detached during advance")
+			case <-changed:
+			case <-foreground:
 			}
-			if err := live.code.Err(); err != nil {
-				return "", err
-			}
-			return "", errors.New("code-mode session detached during advance")
-		case <-changed:
-		case <-foreground:
 		}
+		checkWake = false
 		interrupts, err := r.store.PendingInterrupts(observerCtx, owner)
 		if err != nil {
 			return "", err
 		}
-		if len(interrupts) == 0 && foreground != nil && live.code.HasForeground() {
+		legacyForeground := foreground != nil && live.code.HasForeground()
+		if len(interrupts) == 0 && (poolYield != nil || legacyForeground) {
 			steering, err := r.store.HasSteeringInput(observerCtx, owner, sessionID)
 			if err != nil {
 				return "", err
 			}
-			if steering {
+			if steering && poolYield != nil {
+				close(poolYield)
+				poolYield = nil
+			}
+			if steering && legacyForeground {
 				if _, err := live.code.YieldForeground(ctx); err != nil {
 					return "", err
 				}
