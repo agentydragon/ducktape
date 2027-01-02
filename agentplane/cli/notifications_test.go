@@ -136,7 +136,7 @@ func TestSubscribeToAPullRequest(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs()...)
 	sent := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)
-	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["id"] != subscriptionID {
+	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["subscriptionId"] != subscriptionID {
 		t.Fatalf("exit %d, %d creations, stdout %q, stderr %q", code, len(sent), stdout, stderr)
 	}
 	got := sent[0]
@@ -580,7 +580,7 @@ func TestDispatcherSubscriptionCursorAndNoFallback(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("list: %d %s %s", code, out, stderr)
 	}
-	if page := jsonLines(t, out); len(page) != 1 || page[0]["id"] != subscriptionID || page[0]["version"] != "112" {
+	if page := jsonLines(t, out); len(page) != 1 || page[0]["subscriptionId"] != subscriptionID || page[0]["version"] != "112" {
 		t.Fatalf("list: got %v, want the subscription and its version cursor", page)
 	}
 	if code, _, _ := invoke(env, "notifications", "cancel", subscriptionID); code == 0 {
