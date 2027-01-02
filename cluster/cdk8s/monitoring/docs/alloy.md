@@ -6,10 +6,10 @@ Both collect pod stdout/stderr, kubelet/cAdvisor metrics and the ServiceMonitor/
 targets backed by pods on their node ([`node.alloy`](../node.alloy), [`pod-logs.alloy`](../pod-logs.alloy)).
 Both run in `hostNetwork`.
 
-| DaemonSet     | Also collects                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------------ |
-| `alloy-talos` | Talos service and kernel logs ([`talos.alloy`](../talos.alloy)); containerd's cgroup (`talos-runtime`) |
-| `alloy-nixos` | the systemd journal ([`journal.alloy`](../journal.alloy))                                              |
+| DaemonSet     | Also collects                                                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `alloy-talos` | Talos service and kernel logs ([`talos.alloy`](../talos.alloy)); containerd's cgroup (`talos-runtime`); containerd's garbage collection on OVH hard-disk workers ([`containerd.alloy`](../containerd.alloy)) |
+| `alloy-nixos` | the systemd journal ([`journal.alloy`](../journal.alloy))                                                                                                                                                    |
 
 The node-local DaemonSets are written in `alloy.py`; the central Alloy (cluster-wide scrapes,
 Kubernetes events, OTLP) and the syslog Alloy (home switch and gateway) are Helm releases of the
@@ -56,6 +56,15 @@ Delivery is best effort. Talos resends what it buffered once the receiver is bac
 receiver restart on 2026-12-17 lost no audit record. Its buffer holds about 5000 lines per
 service (about 10 s of `auditd` on a busy node), so a longer outage loses lines. The Loki
 writer's queue is in memory (indefinite retries, including HTTP 429; no WAL or volume).
+
+## containerd garbage collection
+
+containerd logs its garbage collection only at trace level, so Loki never shows it. Its metrics do:
+`containerd_gc_gc_seconds_{sum,count,bucket}` times each collection, and
+`containerd_gc_collections_total` counts them by `status`. Creating a pod waits for a running
+collection. The largest finite bucket is 10 s, so read long collections from the sum:
+`increase(containerd_gc_gc_seconds_sum{job="containerd"}[5m])`. A collection is counted only when it
+finishes, so a stall shows up at its end.
 
 ## Kubernetes audit logs
 

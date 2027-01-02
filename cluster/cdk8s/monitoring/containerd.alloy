@@ -1,0 +1,43 @@
+// containerd's own metrics, for the nodes whose Talos config serves them
+// (cluster/terraform/main/containerd-metrics.tf): the OVH hard-disk workers. Keep the two scopes
+// in step, or `up{job="containerd"}` reads 0 on a node without the endpoint.
+discovery.relabel "containerd" {
+  targets = discovery.kubernetes.node.targets
+
+  rule {
+    source_labels = ["__meta_kubernetes_node_label_storage_allegedly_works_tier"]
+    regex         = "hdd"
+    action        = "keep"
+  }
+  rule {
+    target_label = "__address__"
+    replacement  = "127.0.0.1:11234"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_node_name"]
+    target_label  = "node"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_node_name"]
+    target_label  = "instance"
+  }
+}
+
+prometheus.scrape "containerd" {
+  targets         = discovery.relabel.containerd.output
+  job_name        = "containerd"
+  metrics_path    = "/v1/metrics"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.containerd.receiver]
+}
+
+// The endpoint serves about 2,000 series, mostly per-method gRPC counters that the kubelet's
+// runtime metrics already cover. Keep metadata garbage collection.
+prometheus.relabel "containerd" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|containerd_gc_.*"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.mimir.receiver]
+}
