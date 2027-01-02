@@ -582,6 +582,7 @@ agentplane_vitest_test(
         "//agentplane/frontend/actions/testing:rpc_fixtures",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:volume_pb",
+        "//agentplane/thread_service/api:threads_pb",
     ],
 )
 

@@ -305,16 +305,16 @@ describe("service worker notifications", () => {
   });
 
   it.each([
-    [rpcInvocation(environments.resumeEnvironment, { environmentUid: "uid-1" }), "Resume environment box"],
+    [rpcInvocation(environments.resumeEnvironment, { environmentUid: "uid-1" }), "Resume Environment box"],
     [rpcInvocation(environments.deleteVolume, { uid: "unattached" }), "Delete the unattached 1.0 GiB workspace volume"],
-    [rpcInvocation(environments.getVolume, { uid: "attached" }), "Inspect the harness store volume of environment box"],
+    [rpcInvocation(environments.getVolume, { uid: "attached" }), "Inspect the harness store volume of Environment box"],
     [
       rpcInvocation(environments.createVolume, {
         poolUid: "ssd-pool",
         capacityBytes: 1024n ** 3n,
         purpose: VolumePurpose.WORKSPACE,
       }),
-      "Create a 1.0 GiB workspace volume in storage pool test-ssd",
+      "Create a 1.0 GiB workspace volume in Storage pool test-ssd",
     ],
     [
       rpcInvocation(sessions.readMailbox, { sessionId: "session-1" }),
@@ -337,7 +337,7 @@ describe("service worker notifications", () => {
   it("names a record by the start of its UID when it is gone", async () => {
     const { group, name, rpcMethod, args } = rpcInvocation(environments.deleteVolume, { uid: "deleted-volume" });
     const pending = actionRequest({ action: { group, name }, rpcMethod, title: "", arguments: args });
-    expect((await show(loadWorker({ pending: [pending] }))).title).toBe("Delete volume deleted-");
+    expect((await show(loadWorker({ pending: [pending] }))).title).toBe("Delete Volume deleted-");
   });
 
   it("discards a preview whose notification was superseded during the lookup", async () => {

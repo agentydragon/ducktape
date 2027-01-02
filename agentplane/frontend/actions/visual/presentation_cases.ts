@@ -47,6 +47,7 @@ export interface Example {
   afterPending?(pending: Locator): Promise<void>;
   checkReceipt?(receipt: Locator, example: Example): Promise<void>;
   checkResult?(surface: Locator, example: Example): Promise<void>;
+  resultDialog?: { trigger: string; title: string; detail: string };
   checkRaw?(receipt: Locator, history: Locator, example: Example): Promise<void>;
 }
 function contract(group: string, name: string): string {
@@ -255,6 +256,17 @@ export function presentations(group: string, examples: Example[]): void {
       await expect(receipt.getByText("Details shown as recorded data", { exact: true })).toHaveCount(0);
       await receipt.evaluate((element) => element.scrollIntoView({ block: "end" }));
       await capture("detail-result", receipt);
+      if (example.resultDialog) {
+        const { trigger, title, detail } = example.resultDialog;
+        await receipt.getByRole("button", { name: trigger }).click();
+        const dialog = page.getByRole("dialog", { name: title });
+        await expect(dialog.getByText(detail, { exact: false })).toBeVisible();
+        await capture("result-rules", dialog);
+        await dialog.getByRole("switch", { name: "Raw" }).press("Space");
+        await expect(dialog.getByRole("region", { name: "Raw policy set" })).toContainText(detail);
+        await capture("result-raw", dialog);
+        await dialog.getByRole("button", { name: "Close policy set details" }).click();
+      }
       const history = page.locator("[data-action-visual=history]");
       const details = history.getByRole("button", { name: "Receipt details", exact: true });
       await expect(details).toHaveAttribute("aria-expanded", "false");

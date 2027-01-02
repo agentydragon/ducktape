@@ -22,7 +22,7 @@ const methods = EnvironmentService.method;
 export const environmentEntry = <T>(handlers: T): [string, T] => rpcEntry(EnvironmentService, handlers);
 
 export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
-  rpcNotification(methods.listEnvironments, () => "List environments"),
+  rpcNotification(methods.listEnvironments, () => "List Environments"),
   rpcNotification(
     methods.getEnvironment,
     async ({ environmentUid }, records) => `Inspect ${await environmentReference(environmentUid, records)}`
@@ -42,20 +42,20 @@ export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotifi
     methods.resumeEnvironment,
     async ({ environmentUid }, records) => `Resume ${await environmentReference(environmentUid, records)}`
   ),
-  rpcNotification(methods.createEnvironment, ({ name }) => `Create environment ${name}`),
+  rpcNotification(methods.createEnvironment, ({ name }) => `Create Environment ${name}`),
   rpcNotification(
     methods.deleteEnvironment,
     async ({ environmentUid }, records) => `Delete ${await environmentReference(environmentUid, records)}`
   ),
-  rpcNotification(methods.listVolumes, () => "List volumes"),
-  rpcNotification(methods.getStoragePool, ({ name }) => `Inspect storage pool ${name}`),
-  rpcNotification(methods.listStoragePools, () => "List storage pools"),
+  rpcNotification(methods.listVolumes, () => "List Volumes"),
+  rpcNotification(methods.getStoragePool, ({ name }) => `Inspect Storage pool ${name}`),
+  rpcNotification(methods.listStoragePools, () => "List Storage pools"),
   rpcNotification(methods.getVolume, async ({ uid }, records) => `Inspect ${await volumeReference(uid, records)}`),
   rpcNotification(methods.createVolume, async ({ capacityBytes, purpose, poolUid }, records) => {
     const volume = `Create a ${formatBytes(capacityBytes)} ${volumeNoun(purpose)}`;
     if (!poolUid) return volume;
     const name = await records.storagePoolName(poolUid);
-    return `${volume} in ${referenceText("storage pool", poolUid, name)}`;
+    return `${volume} in ${referenceText("Storage pool", poolUid, name)}`;
   }),
   rpcNotification(methods.deleteVolume, async ({ uid }, records) => `Delete ${await volumeReference(uid, records)}`),
 ]);
@@ -63,7 +63,7 @@ export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotifi
 // A volume has no name of its own: it goes by what it holds and the Environment it is attached to.
 async function volumeReference(uid: string, records: RecordNames): Promise<string> {
   const volume = await records.volume(uid);
-  if (!volume) return referenceText("volume", uid);
+  if (!volume) return referenceText("Volume", uid);
   const noun = volumeNoun(volume.purpose);
   return volume.environmentUid
     ? `the ${noun} of ${await environmentReference(volume.environmentUid, records)}`

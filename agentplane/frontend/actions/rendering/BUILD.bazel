@@ -811,6 +811,7 @@ ts_library(
         "//agentplane/frontend/actions:rpc",
         "//agentplane/frontend/policy:metadata",
         "//agentplane/frontend/policy:rule_renderer",
+        "//agentplane/frontend/policy:set_badge",
         "//agentplane/frontend/policy:watch",
         "//agentplane/frontend/references:links",
         "//agentplane/frontend/ui:icons",

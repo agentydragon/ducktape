@@ -19,6 +19,7 @@ export interface RecordNames {
   environmentName(uid: string): Promise<string | undefined>;
   volume(uid: string): Promise<Volume | undefined>;
   storagePoolName(uid: string): Promise<string | undefined>;
+  threadTitle(id: string): Promise<string | undefined>;
   sessionTitle(id: string): Promise<string | undefined>;
 }
 

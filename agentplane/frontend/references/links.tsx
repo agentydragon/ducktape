@@ -2,10 +2,10 @@
  * How the app names an Environment, an Identity or a Session wherever it refers to one: its icon, then its current
  * name as a link to its page. Each takes the object's UID, never its name: a name can pass to a same-name successor,
  * a UID cannot. The name comes from the shared watches in `directory.tsx`. A volume has no name or page, so
- * `VolumeLabel` describes it instead.
+ * `VolumeLabel` describes it instead. PolicySet references use `PolicySetLink` in `../policy/set_badge.tsx`.
  */
-import { Anchor, type MantineSize, Modal, Text } from "@mantine/core";
-import { type ComponentProps, type CSSProperties, type JSX, type ReactNode, type SVGProps, useState } from "react";
+import { Anchor, type MantineSize, Text, Tooltip } from "@mantine/core";
+import { type ComponentProps, type CSSProperties, type JSX, type ReactNode, type SVGProps } from "react";
 import { Link } from "react-router";
 
 import type { Volume } from "../../controlplane/environments/api/environment_service_pb";
@@ -309,46 +309,28 @@ export function StoragePoolLink(props: RecordedProps): JSX.Element {
   );
 }
 
-/** References to resources that have no standalone page open their recorded details. */
-function DetailReference({
-  icon: Icon,
-  kind,
-  uid,
-  name,
-  children,
-  size,
-}: ReferenceProps & { icon: KindIcon; kind: string; uid?: string; name: string; children?: ReactNode }): JSX.Element {
-  const [opened, setOpened] = useState(false);
-  if (!uid) return <ReferenceSelector icon={Icon} name={name} size={size} />;
-  return (
-    <>
-      <Anchor
-        component="button"
-        type="button"
-        {...textProps(size)}
-        onClick={() => setOpened(true)}
-        aria-haspopup="dialog"
-      >
-        <Icon aria-hidden="true" style={ICON_STYLE} />
-        {referenceName(uid, name)}
-      </Anchor>
-      <Modal opened={opened} onClose={() => setOpened(false)} title={`${kind}: ${referenceName(uid, name)}`}>
-        <Text size="sm">UID: {uid}</Text>
-        {children}
-      </Modal>
-    </>
+type LabelProps = ReferenceProps & { uid?: string; name: string };
+
+function ResourceLabel({ icon: Icon, uid, name, size }: LabelProps & { icon: KindIcon }): JSX.Element {
+  const label = (
+    <Text span {...textProps(size)} tabIndex={uid ? 0 : undefined}>
+      <Icon aria-hidden="true" style={ICON_STYLE} />
+      {uid ? referenceName(uid, name) : name}
+    </Text>
+  );
+  return uid ? (
+    <Tooltip label={uid} events={{ hover: true, focus: true, touch: false }}>
+      {label}
+    </Tooltip>
+  ) : (
+    label
   );
 }
 
-type DetailProps = ReferenceProps & { uid?: string; name: string; children?: ReactNode };
-export function PolicySetLink(props: DetailProps): JSX.Element {
-  return <DetailReference icon={IconListCheck} kind="Policy set" {...props} />;
+export function PolicyBindingLabel(props: LabelProps): JSX.Element {
+  return <ResourceLabel icon={IconLink} {...props} />;
 }
 
-export function PolicyBindingLink(props: DetailProps): JSX.Element {
-  return <DetailReference icon={IconLink} kind="Policy binding" {...props} />;
-}
-
-export function EgressCredentialLink(props: DetailProps): JSX.Element {
-  return <DetailReference icon={IconKey} kind="Egress credential" {...props} />;
+export function EgressCredentialLabel(props: LabelProps): JSX.Element {
+  return <ResourceLabel icon={IconKey} {...props} />;
 }

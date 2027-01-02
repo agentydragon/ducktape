@@ -4,16 +4,11 @@ import { type ReactNode, useState } from "react";
 
 import { EnvironmentAccess_Operation, type Grant } from "../../../policy/api/policy_types_pb";
 import { PolicyService, type PolicySet } from "../../../policy/api/policy_service_pb";
+import { PolicySetLink } from "../../policy/set_badge";
 import { bindingSubjectIdentityUid, policySetsByUid } from "../../policy/metadata";
 import { adminServiceLabel, PolicyRulePreview, PolicyRuleRenderer } from "../../policy/rule_renderer";
 import { usePolicyResources } from "../../policy/watch";
-import {
-  EgressCredentialLink,
-  IdentityLink,
-  PolicyBindingLink,
-  PolicySetLink,
-  ReferenceSelector,
-} from "../../references/links";
+import { EgressCredentialLabel, IdentityLink, PolicyBindingLabel, ReferenceSelector } from "../../references/links";
 import { IdentityIcon } from "../../ui/icons";
 import { LastSeen } from "../../ui/last_seen";
 import { TimeAgo } from "../../ui/time_ago";
@@ -143,7 +138,7 @@ function ReviewedSet({ name, set }: { name: string; set?: PolicySet }) {
     <Paper withBorder p="xs">
       <Stack gap="xs">
         <Text size="sm" fw={600}>
-          <PolicySetLink uid={set?.identity?.uid} name={name} />
+          <PolicySetLink uid={set?.identity?.uid} name={name} policySet={set} />
         </Text>
         {rules ? (
           <>
@@ -290,14 +285,14 @@ export const policyPresentationGroup: [string, ReadonlyMap<string, ActionPresent
     }),
     rpcRead(getPolicyBindingRead, {
       label: "Read PolicyBinding",
-      args: ({ args }) => <PolicyBindingLink name={args.name} size="sm" />,
+      args: ({ args }) => <PolicyBindingLabel name={args.name} size="sm" />,
       result: ({ result }) => {
         const binding = result.binding;
         if (!binding) return <Text size="sm">No PolicyBinding returned.</Text>;
         const uid = bindingSubjectIdentityUid(binding);
         return (
           <Text size="sm">
-            {binding.identity && <PolicyBindingLink uid={binding.identity.uid} name={binding.identity.name} />}
+            {binding.identity && <PolicyBindingLabel uid={binding.identity.uid} name={binding.identity.name} />}
             {uid && (
               <>
                 {" "}
@@ -319,7 +314,7 @@ export const policyPresentationGroup: [string, ReadonlyMap<string, ActionPresent
         <Stack gap={4}>
           {result.bindings.map((binding) => (
             <Text key={binding.identity?.uid} size="sm">
-              {binding.identity && <PolicyBindingLink uid={binding.identity.uid} name={binding.identity.name} />}
+              {binding.identity && <PolicyBindingLabel uid={binding.identity.uid} name={binding.identity.name} />}
             </Text>
           ))}
           {result.bindings.length === 0 && <Text size="sm">No PolicyBindings returned.</Text>}
@@ -335,13 +330,13 @@ export const policyPresentationGroup: [string, ReadonlyMap<string, ActionPresent
       label: "Read egress credential definition",
       args: ({ args }) => (
         <Text size="sm">
-          <EgressCredentialLink name={args.name} />, without its secret value.
+          <EgressCredentialLabel name={args.name} />, without its secret value.
         </Text>
       ),
       result: ({ result }) => {
         const identity = result.record?.identity;
         return identity ? (
-          <EgressCredentialLink uid={identity.uid} name={identity.name} size="sm" />
+          <EgressCredentialLabel uid={identity.uid} name={identity.name} size="sm" />
         ) : (
           <Text size="sm">No definition returned.</Text>
         );

@@ -155,6 +155,7 @@ const unresolvedRecords: RecordNames = {
   environmentName: () => Promise.resolve(undefined),
   volume: () => Promise.resolve(undefined),
   storagePoolName: () => Promise.resolve(undefined),
+  threadTitle: () => Promise.resolve(undefined),
   sessionTitle: () => Promise.resolve(undefined),
 };
 

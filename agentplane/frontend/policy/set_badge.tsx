@@ -1,17 +1,24 @@
 import { toJson } from "@bufbuild/protobuf";
-import { Anchor, Badge, Box, Group, Modal, Stack, Text, Tooltip } from "@mantine/core";
+import { Anchor, Badge, type MantineSize, Box, Group, Modal, Stack, Text, Tooltip } from "@mantine/core";
 import { Fragment, type JSX, useId, useState } from "react";
 import { Link } from "react-router";
 
 import { PolicySetSchema, type PolicySet } from "../../policy/api/policy_service_pb";
 import { CodeBlock } from "../../../util/frontend/code_block";
 import { useCredentialMetadata } from "../egress/credential_watch";
+import { PolicySetIcon } from "../ui/icons";
 import { InfoHint } from "../ui/info_hint";
 import { RawSwitch } from "../ui/raw_switch";
 import { TimeAgo } from "../ui/time_ago";
-import { egressResolutionText, hasVisibleEgressResolution, type EgressRuleResolution } from "./metadata";
+import {
+  egressResolutionText,
+  hasVisibleEgressResolution,
+  policySetsByUid,
+  type EgressRuleResolution,
+} from "./metadata";
 import { PolicyRulePreview } from "./rule_renderer";
 import { PolicySetRules } from "./set_rules";
+import { usePolicyResources } from "./watch";
 
 export interface SetBinding {
   name: string;
@@ -102,13 +109,21 @@ function BoundBy({ bindings, onFollow }: { bindings: SetBinding[]; onFollow: () 
   );
 }
 
-function SetDefinition({
-  policySet,
-  egressResolution,
-}: {
+interface SetDefinitionProps {
   policySet: PolicySet;
   egressResolution: (index: number) => EgressRuleResolution;
-}): JSX.Element {
+}
+
+function SetDefinition({ policySet, egressResolution }: SetDefinitionProps): JSX.Element {
+  const rules = policySet.spec?.grants ?? [];
+  return rules.some(hasVisibleEgressResolution) ? (
+    <SetDefinitionWithCredentials policySet={policySet} egressResolution={egressResolution} />
+  ) : (
+    <PolicySetRules rules={rules} credentials={null} egressResolution={egressResolution} />
+  );
+}
+
+function SetDefinitionWithCredentials({ policySet, egressResolution }: SetDefinitionProps): JSX.Element {
   const credentials = useCredentialMetadata();
   return (
     <PolicySetRules
@@ -128,6 +143,7 @@ export function PolicySetBadge({
   egressResolution,
   diagnostic,
   link = false,
+  reference,
 }: {
   name: string;
   policySet: PolicySet | undefined;
@@ -139,10 +155,15 @@ export function PolicySetBadge({
   bindings?: SetBinding[];
   /** Show the name as a quiet link, with no preview on hover, where a rule names the set it comes from. */
   link?: boolean;
+  /** An Action reference names the set inline and checks its UID on lookup. */
+  reference?: { uid: string; size?: MantineSize };
 }): JSX.Element {
   const modalId = useId();
   const [opened, setOpened] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const lookupUid = mounted && !policySet ? reference?.uid : undefined;
+  const live = usePolicyResources(lookupUid ? "setsOnly" : undefined, lookupUid);
+  if (lookupUid && live.current && live.resources) policySet = policySetsByUid(live.resources.sets).get(lookupUid);
   const [raw, setRaw] = useState(false);
   const unavailable =
     status === "missing"
@@ -156,17 +177,19 @@ export function PolicySetBadge({
   const grantsEgress = (policySet?.spec?.grants ?? []).some(hasVisibleEgressResolution);
   return (
     <>
-      {link ? (
+      {link || reference ? (
         <Anchor
           component="button"
           type="button"
-          size="xs"
-          c="dimmed"
+          size={reference ? reference.size : "xs"}
+          inherit={reference !== undefined && reference.size === undefined}
+          c={reference ? undefined : "dimmed"}
           underline="always"
           aria-haspopup="dialog"
           style={{ textAlign: "left", overflowWrap: "anywhere" }}
           onClick={open}
         >
+          {reference && <PolicySetIcon aria-hidden="true" style={{ marginInlineEnd: "0.25em" }} />}
           {name}
         </Anchor>
       ) : (
@@ -274,12 +297,44 @@ export function PolicySetBadge({
             <Stack gap="xs">
               {diagnostic && <Text size="sm">{diagnostic}</Text>}
               <Text size="sm" c="dimmed">
-                {unavailable}
+                {lookupUid && live.current
+                  ? "No current PolicySet has this UID."
+                  : lookupUid && live.status?.standing !== "stale"
+                    ? "Loading rules…"
+                    : unavailable}
               </Text>
             </Stack>
           )}
         </Modal>
       )}
     </>
+  );
+}
+
+export function PolicySetLink({
+  uid,
+  name,
+  size,
+  policySet,
+}: {
+  uid?: string;
+  name: string;
+  size?: MantineSize;
+  policySet?: PolicySet;
+}): JSX.Element {
+  if (!uid)
+    return (
+      <Text span size={size} inherit={size === undefined}>
+        <PolicySetIcon aria-hidden="true" style={{ marginInlineEnd: "0.25em" }} />
+        {name}
+      </Text>
+    );
+  return (
+    <PolicySetBadge
+      name={name}
+      policySet={policySet}
+      reference={{ uid, size }}
+      egressResolution={() => "unavailable"}
+    />
   );
 }

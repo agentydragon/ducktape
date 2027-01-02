@@ -12,11 +12,13 @@ export const threadReadsNotification: [string, ReadonlyMap<string, ActionNotific
     ),
     rpcNotification(
       ThreadService.method.readThread,
-      ({ threadId }) => `Read messages of ${referenceText("Thread", threadId)}`
+      async ({ threadId }, records) =>
+        `Read messages of ${referenceText("Thread", threadId, await records.threadTitle(threadId))}`
     ),
     rpcNotification(
       ThreadService.method.readThreadMessage,
-      ({ threadId, messageId }) => `Read message ${messageId} in ${referenceText("Thread", threadId)}`
+      async ({ threadId, messageId }, records) =>
+        `Read message ${messageId} in ${referenceText("Thread", threadId, await records.threadTitle(threadId))}`
     ),
   ])
 );

@@ -6,6 +6,7 @@ import {
   policyExpiry,
   policyIdentity,
   policySetIdentity,
+  policySetWithRules,
 } from "./policy_fixtures";
 
 const { grantIdentityPolicyBinding, revokeIdentityPolicyBinding } = PolicyService.method;
@@ -24,7 +25,12 @@ presentations("policy", [
     copy: { title: "Check the release review grants", description: "Read the named PolicySet." },
     scopedRead: true,
     arguments: { name: policySetIdentity.name },
-    result: { policySet: { identity: policySetIdentity, spec: { grants: [] } } },
+    result: { policySet: policySetWithRules },
+    resultDialog: {
+      trigger: policySetIdentity.name,
+      title: `Policy set: ${policySetIdentity.name}`,
+      detail: "inspect_artifacts",
+    },
     resultText: policySetIdentity.name,
     compactCardExpands: false,
   }),
@@ -33,6 +39,11 @@ presentations("policy", [
     scopedRead: true,
     arguments: { names: [policySetIdentity.name] },
     result: { policySetIdentities: [policySetIdentity] },
+    resultDialog: {
+      trigger: policySetIdentity.name,
+      title: `Policy set: ${policySetIdentity.name}`,
+      detail: "inspect_artifacts",
+    },
     resultText: policySetIdentity.name,
     compactCardExpands: false,
   }),

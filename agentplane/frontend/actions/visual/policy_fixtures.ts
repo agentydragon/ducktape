@@ -12,7 +12,7 @@ export const policyIdentity = {
 export const policyExpiry = { seconds: 1738413000n };
 export const policySetIdentity = { name: "test-release-review", uid: "70000000-0000-4000-8000-000000000121" };
 
-const reviewSet: MessageInitShape<typeof PolicySetSchema> = {
+export const policySetWithRules: MessageInitShape<typeof PolicySetSchema> = {
   identity: policySetIdentity,
   spec: {
     grants: [
@@ -62,7 +62,7 @@ export const policyRoutes: RpcRoute[] = [
   rpcRoute(watchPolicySets, (_request, signal) =>
     snapshot<MessageInitShape<typeof watchPolicySets.output>>(
       signal,
-      { frame: { case: "upsert", value: reviewSet } },
+      { frame: { case: "upsert", value: policySetWithRules } },
       { frame: { case: "caughtUp", value: {} } }
     )
   ),

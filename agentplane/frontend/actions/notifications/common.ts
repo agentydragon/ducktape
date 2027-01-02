@@ -31,7 +31,7 @@ export function rpcNotification<M extends UnaryMethod>(
 
 // Without its record, an Environment or Session goes by the start of its ID, as its link does.
 export async function environmentReference(uid: string, records: RecordNames): Promise<string> {
-  return referenceText("environment", uid, await records.environmentName(uid));
+  return referenceText("Environment", uid, await records.environmentName(uid));
 }
 
 export async function sessionReference(id: string, records: RecordNames): Promise<string> {

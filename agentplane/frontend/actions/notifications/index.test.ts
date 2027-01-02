@@ -9,6 +9,7 @@ import { EnvironmentService, VolumeSchema } from "../../../controlplane/environm
 import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HistoryService } from "../../../history_service/api/history_service_pb";
 import { rpcAction, rpcInvocation } from "../testing/rpc_fixtures";
+import { ThreadService } from "../../../thread_service/api/threads_pb";
 import { VolumePurpose } from "../../../proto/volume_pb";
 
 const environments = EnvironmentService.method;
@@ -141,29 +142,29 @@ describe("action notification formatting", () => {
   });
 
   it.each([
-    { ...rpcInvocation(environments.listEnvironments, { limit: 10 }), title: "List environments" },
+    { ...rpcInvocation(environments.listEnvironments, { limit: 10 }), title: "List Environments" },
     {
       ...rpcInvocation(environments.getEnvironment, { environmentUid: "target-1" }),
-      title: "Inspect environment target-1",
+      title: "Inspect Environment target-1",
     },
     {
       ...rpcInvocation(environments.resumeEnvironment, {
         environmentUid: "target-1",
         resumeToken: "test-resume-token",
       }),
-      title: "Resume environment target-1",
+      title: "Resume Environment target-1",
     },
     {
       ...rpcInvocation(environments.createEnvironment, { name: "new-box" }),
-      title: "Create environment new-box",
+      title: "Create Environment new-box",
     },
-    { ...rpcInvocation(environments.listVolumes, { afterUid: "volume-1" }), title: "List volumes" },
+    { ...rpcInvocation(environments.listVolumes, { afterUid: "volume-1" }), title: "List Volumes" },
     {
       ...rpcInvocation(environments.deleteEnvironment, { environmentUid: "target-1" }),
-      title: "Delete environment target-1",
+      title: "Delete Environment target-1",
     },
-    { ...rpcInvocation(environments.getVolume, { uid: "volume-1" }), title: "Inspect volume volume-1" },
-    { ...rpcInvocation(environments.deleteVolume, { uid: "volume-1" }), title: "Delete volume volume-1" },
+    { ...rpcInvocation(environments.getVolume, { uid: "volume-1" }), title: "Inspect Volume volume-1" },
+    { ...rpcInvocation(environments.deleteVolume, { uid: "volume-1" }), title: "Delete Volume volume-1" },
     {
       ...rpcInvocation(environments.createVolume, {
         uid: "volume-1",
@@ -241,11 +242,11 @@ describe("action notification formatting", () => {
   it.each([
     {
       ...rpcInvocation(environments.deleteEnvironment, { environmentUid: "box-uid" }),
-      title: "Delete environment review-box",
+      title: "Delete Environment review-box",
     },
     {
       ...rpcInvocation(environments.getVolume, { uid: "attached-uid" }),
-      title: "Inspect the harness store volume of environment review-box",
+      title: "Inspect the harness store volume of Environment review-box",
     },
     {
       ...rpcInvocation(environments.deleteVolume, { uid: "unattached-uid" }),
@@ -254,6 +255,17 @@ describe("action notification formatting", () => {
     {
       ...rpcInvocation(sessions.readMailbox, { sessionId: "session-uid" }),
       title: "Read the inbox of Session “Fix the export button”",
+    },
+    {
+      ...rpcInvocation(ThreadService.method.readThread, { threadId: "test-thread" }),
+      title: "Read messages of Thread Release decisions",
+    },
+    {
+      ...rpcInvocation(ThreadService.method.readThreadMessage, {
+        threadId: "879c2afa-long-id",
+        messageId: "test-message",
+      }),
+      title: "Read message test-message in Thread 879c2afa",
     },
     {
       group: "history_wait",
@@ -273,6 +285,7 @@ describe("action notification formatting", () => {
             "unattached-uid": create(VolumeSchema, { purpose: VolumePurpose.WORKSPACE, capacityBytes: 1024n ** 3n }),
           }[uid]
         ),
+      threadTitle: (id) => Promise.resolve(id === "test-thread" ? "Release decisions" : undefined),
       sessionTitle: (id) => Promise.resolve(id === "session-uid" ? "Fix the export button" : undefined),
       storagePoolName: (uid) => Promise.resolve(uid === "test-pool" ? "test-ssd-pool" : undefined),
     };
