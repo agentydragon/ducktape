@@ -41,6 +41,12 @@ WITH finished_cells AS (
     SELECT c.*, sum(c.payload_bytes)
         OVER (ORDER BY c.finished_at DESC, c.cell_id DESC ROWS UNBOUNDED PRECEDING) AS bytes_from_newest
     FROM payloads c
+), oldest_unsettled AS MATERIALIZED (
+    -- This one row determines whether any older result blocks byte eviction.
+    SELECT finished_at, cell_id FROM retained
+    WHERE unsettled AND NOT delivered
+    ORDER BY finished_at, cell_id
+    LIMIT 1
 ), victims AS (
     SELECT c.cell_id, c.delivered, c.payload_bytes,
         (c.finished_at <= statement_timestamp() - make_interval(secs => sqlc.arg(retention_seconds)::double precision))::bool AS aged
@@ -50,8 +56,8 @@ WITH finished_cells AS (
         OR c.finished_at <= statement_timestamp() - make_interval(secs => sqlc.arg(retention_seconds)::double precision)
         OR (
             c.bytes_from_newest > sqlc.arg(session_bytes)::bigint
-            AND NOT EXISTS (SELECT 1 FROM retained older WHERE older.unsettled AND NOT older.delivered
-                AND (older.finished_at, older.cell_id) < (c.finished_at, c.cell_id))
+            AND NOT EXISTS (SELECT 1 FROM oldest_unsettled older
+                WHERE (older.finished_at, older.cell_id) < (c.finished_at, c.cell_id))
         )
     )
     ORDER BY c.finished_at, c.cell_id
