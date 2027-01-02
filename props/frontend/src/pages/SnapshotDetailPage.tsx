@@ -33,6 +33,7 @@ import {
   fetchSnapshotTree,
 } from "../lib/api/client";
 import { splitColor } from "../lib/colors";
+import { getErrorMessage } from "../lib/errors";
 import { formatLocationAnchor } from "../lib/formatters";
 import { useSearchParams } from "react-router";
 import { toast } from "../lib/toast";
@@ -50,10 +51,6 @@ interface Props {
 type ActiveTab = "files" | "tps" | "fps" | "clusters" | "stats";
 type SnapshotIssue =
   SnapshotDetailResponse["true_positives"][number] | SnapshotDetailResponse["false_positives"][number];
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Failed to load snapshot";
-}
 
 export default function SnapshotDetailPage({ slug, initialSnapshot, initialTree, initialClusters }: Props) {
   const [searchParams] = useSearchParams();
@@ -82,9 +79,9 @@ export default function SnapshotDetailPage({ slug, initialSnapshot, initialTree,
   const tree = treeQuery.data ?? null;
   const error = !hasSeededSnapshot
     ? snapshotQuery.error
-      ? errorMessage(snapshotQuery.error)
+      ? getErrorMessage(snapshotQuery.error, "Failed to load snapshot")
       : treeQuery.error
-        ? errorMessage(treeQuery.error)
+        ? getErrorMessage(treeQuery.error, "Failed to load snapshot")
         : null
     : null;
   const loading = !hasSeededSnapshot && !error && (snapshotQuery.isPending || treeQuery.isPending);
@@ -130,16 +127,12 @@ export default function SnapshotDetailPage({ slug, initialSnapshot, initialTree,
 
   useEffect(() => {
     if (occurrenceStatsQuery.error) {
-      toast.error(
-        occurrenceStatsQuery.error instanceof Error
-          ? occurrenceStatsQuery.error.message
-          : "Failed to load occurrence stats"
-      );
+      toast.error(getErrorMessage(occurrenceStatsQuery.error, "Failed to load occurrence stats"));
     }
   }, [occurrenceStatsQuery.error]);
   useEffect(() => {
     if (clustersQuery.error) {
-      toast.error(clustersQuery.error instanceof Error ? clustersQuery.error.message : "Failed to load clusters");
+      toast.error(getErrorMessage(clustersQuery.error, "Failed to load clusters"));
     }
   }, [clustersQuery.error]);
   useEffect(() => {

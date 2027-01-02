@@ -6,6 +6,7 @@ import ExampleDetail from "../components/ExampleDetail";
 import { useSearchParams } from "react-router";
 import type { ExampleDetailResponse, ExampleKind } from "../lib/schema";
 import { fetchExampleDetail } from "../lib/api/client";
+import { getErrorMessage } from "../lib/errors";
 import { exampleDetailQueryKey } from "../lib/queryKeys";
 
 interface Props {
@@ -27,7 +28,7 @@ export default function ExamplesPage({ initialData }: Props) {
 
   if (!snapshotSlug) return <Text c="dimmed">Missing snapshot_slug parameter</Text>;
   if (query.error) {
-    return <Text c="dimmed">{query.error instanceof Error ? query.error.message : "Failed to load example"}</Text>;
+    return <Text c="dimmed">{getErrorMessage(query.error, "Failed to load example")}</Text>;
   }
   if (!example) {
     return (

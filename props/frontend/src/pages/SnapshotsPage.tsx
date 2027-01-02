@@ -6,6 +6,7 @@ import { useNavigate } from "react-router";
 import type { SnapshotsListResponse } from "../lib/schema";
 import { fetchSnapshots } from "../lib/api/client";
 import { splitColor } from "../lib/colors";
+import { getErrorMessage } from "../lib/errors";
 import { snapshotListQueryKey } from "../lib/queryKeys";
 
 interface Props {
@@ -18,7 +19,7 @@ export default function SnapshotsPage({ initialData }: Props) {
   const snapshots = initialData ?? query.data?.snapshots;
 
   if (query.error) {
-    return <Text c="red">{query.error instanceof Error ? query.error.message : "Failed to load snapshots"}</Text>;
+    return <Text c="red">{getErrorMessage(query.error, "Failed to load snapshots")}</Text>;
   }
   if (!snapshots) {
     return (
