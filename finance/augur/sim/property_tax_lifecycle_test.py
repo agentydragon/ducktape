@@ -69,6 +69,7 @@ from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.situs import property_tax
 from finance.augur.sim.testing.tax_authority import filer
 from finance.augur.sim.world import World
+from finance.augur.testing.money import dollars
 
 OWNER, EMPLOYER, TENANT, SELLER, BANK, COUNTY, IRS = (
     AgentId("test-owner"),
@@ -149,10 +150,6 @@ MAINLAND_VALLEJO = Expected(
     gain=Decimal(147_933),
     recapture=Decimal(72_000),
 )
-
-
-def dollars(amount: Decimal | int) -> int:
-    return USD.quanta(Decimal(amount))
 
 
 def compose(case: Expected) -> World:

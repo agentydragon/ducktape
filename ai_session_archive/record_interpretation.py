@@ -21,10 +21,8 @@ def extract_session_metadata(
             remember_metadata_value(metadata, "native_session_id", data["id"])
         if isinstance(data.get("parent_thread_id"), str):
             remember_metadata_value(metadata, "parent_native_session_id", data["parent_thread_id"])
-        if harness == Harness.CODEX:
-            remember_session_kind(metadata, classify_codex_source(data.get("source")))
-    if harness == Harness.CLAUDE and isinstance(record.get("isSidechain"), bool):
-        remember_session_kind(metadata, SessionKind.SUBAGENT if record["isSidechain"] else SessionKind.MAIN)
+    if (kind := session_kind_from_record(harness, record)) is not None:
+        remember_session_kind(metadata, kind)
     for candidate in (record.get("cwd"), data.get("cwd")):
         if isinstance(candidate, str):
             metadata.setdefault("cwd", candidate)

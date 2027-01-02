@@ -22,14 +22,11 @@ from finance.augur.sim.property import Housing, Parcel, PropertyStatement, Sched
 from finance.augur.sim.property_tax import PropertyTaxAuthority, PropertyTaxPolicy
 from finance.augur.sim.situs import SitusLaw, compile_situs
 from finance.augur.sim.world import World
+from finance.augur.testing.money import dollars
 
 OWNER, COUNTY = AgentId("test-owner"), AgentId("test-county")
 HOME = PropertyId("test-home")
 SAN_FRANCISCO = compile_situs(load_jurisdiction(JurisdictionId("san_francisco")), currency=USD)
-
-
-def dollars(amount: Decimal | int | str) -> int:
-    return USD.quanta(Decimal(amount))
 
 
 def cents(amount: Decimal) -> int:

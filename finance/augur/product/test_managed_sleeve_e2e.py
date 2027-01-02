@@ -36,6 +36,7 @@ from finance.augur.product.wire import (
 from finance.augur.sim.events import TlhOperation
 from finance.augur.sim.ids import AccountId, PortfolioId
 from finance.augur.sim.testing.tlh import NO_HARVEST
+from finance.augur.testing.money import usd_quanta
 
 VOO = SecuritySymbol("VOO")
 
@@ -75,10 +76,6 @@ def _rollout(product: ProductService, *sleeves: SleeveWeight) -> RolloutResponse
     return product.rollout(RolloutRequest(scenario=scenario, seed=7))
 
 
-def _usd_quanta(value: int) -> str:
-    return str(value * 100)
-
-
 def _redemptions(detail: RolloutResponse) -> list[TlhFinancialEffectEvent]:
     return [
         event
@@ -107,7 +104,7 @@ def test_a_managed_sleeve_funds_the_band_in_money_from_its_portfolio(
     )
 
     assert detail.rollout.failed is False
-    assert detail.rollout.monthly_metrics["cash_quanta"] == [_usd_quanta(250_000), _usd_quanta(280_000)]
+    assert detail.rollout.monthly_metrics["cash_quanta"] == [usd_quanta(250_000), usd_quanta(280_000)]
     assert _sales(detail) == []
     withdrawal = one(_redemptions(detail))
     assert (withdrawal.portfolio_id, withdrawal.account_id, withdrawal.cash_account_id) == (
@@ -116,7 +113,7 @@ def test_a_managed_sleeve_funds_the_band_in_money_from_its_portfolio(
         "checking",
     )
     assert withdrawal.cause_id.startswith("product_funding_sale")
-    assert withdrawal.amount_quanta == _usd_quanta(29_125)
+    assert withdrawal.amount_quanta == usd_quanta(29_125)
 
 
 @pytest.mark.parametrize(
@@ -142,7 +139,7 @@ def test_lots_of_an_index_and_a_portfolio_pegged_to_it_stay_separate_sleeves(
     detail = _rollout(_product(augur_config, catalog, index="VOO", account_id=_ACCOUNT_ID), *sleeves)
 
     assert detail.rollout.failed is False
-    assert detail.rollout.ending_metrics.cash_quanta == _usd_quanta(280_000)
+    assert detail.rollout.ending_metrics.cash_quanta == usd_quanta(280_000)
     assert [sale.asset for sale in _sales(detail)] == ([SecurityKey(symbol=VOO)] if sells_lots else [])
     assert [event.portfolio_id for event in _redemptions(detail)] == ([_PORTFOLIO_ID] if redeems else [])
 

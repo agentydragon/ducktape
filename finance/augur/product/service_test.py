@@ -23,10 +23,10 @@ from finance.augur.product.service_fixtures import (
     make_scenario_key,
     quanta_int,
     rollout_request,
-    usd_quanta,
 )
 from finance.augur.product.testing import TEST_CONFIG_LEVEL_PLACEHOLDERS
 from finance.augur.product.wire import MetricName, ProductProjectionRequest, ScenarioKey
+from finance.augur.testing.money import usd_quanta
 from finance.augur.x.models.independent import IndependentProviderConfig
 
 # Shared fixtures are registered per module rather than in conftest (STYLE.md Testing).

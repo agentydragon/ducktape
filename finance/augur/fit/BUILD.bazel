@@ -80,7 +80,7 @@ py_test(
         "//finance/augur:conftest",
         "//finance/augur/model:conditioning",
         "//finance/augur/model:series",
-        "//finance/evidence:loading",
+        "//finance/augur/testing:source_reads",
         "//finance/evidence:sources",
         "@pypi//numpy",
         "@pypi//pytest",

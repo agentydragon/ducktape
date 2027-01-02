@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from functools import partial
 
 import pytest
@@ -44,12 +44,6 @@ def counting_model(augur_config: Config) -> CountingModel:
 def product(counting_model: CountingModel, make_product_service: MakeProductService) -> service.ProductService:
     """ProductService over the fixture deployment driven by the `counting_model`."""
     return make_product_service(counting_model)
-
-
-def usd_quanta(value: float | int) -> str:
-    """Expected USD values at the public integer-quantum boundary."""
-
-    return str(int((Decimal(str(value)) / Decimal("0.01")).to_integral_value(rounding=ROUND_HALF_UP)))
 
 
 def quanta_int(value: object) -> int:
