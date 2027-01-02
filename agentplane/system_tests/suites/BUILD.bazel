@@ -658,6 +658,7 @@ image_manifest(
         label: BACKEND_SERVICE_IMAGES[label]
         for label in [
             "//agentplane/action_service:service_image",
+            "//agentplane/docs:service_image",
             "//agentplane/egress/cmd:image",
             "//agentplane/egress:sidecar_image",
             "//agentplane/runtime_gateway:image",
@@ -665,7 +666,6 @@ image_manifest(
             "//agentplane/policy:image",
             "//agentplane/controlplane/cmd:image",
             "@postgres_18_minimal_linux_amd64",
-            "@nginx_unprivileged_linux_amd64",
         ]
     } | {
         "//agentplane/system_tests/deployment:environment_tools_no_harness_image": ENVIRONMENT_TOOLS_REFERENCE,

@@ -115,6 +115,7 @@ def environment_chart(
             *exposed_services.proxy_passthrough_services(env.namespace),
             llm_ingress.service(env.namespace),
             docs.tls_service(env.namespace),
+            docs.grpc_service(env.namespace),
         ],
     ).add_platform_resources()
     workload_pod.add_tool_config(chart, env)

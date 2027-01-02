@@ -6,6 +6,7 @@ Environment descriptors and exercise the real controller and proxy.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import suppress
 
@@ -61,16 +62,40 @@ async def test_a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy
 async def test_pod_cli_reaches_sessions_and_environments(cluster: Cluster, native_trust_pod: Borrow) -> None:
     async with native_trust_pod() as view:
         pod = view.kubernetes_diagnostics.pod.name
-        args = ("exec", pod, "-c", "environment-runtime", "--", CLI)
-        await cluster.kubectl(*args, "rpc", "sessions", "ListSessions", '{"limit":1}')
-        await cluster.kubectl(*args, "rpc", "environments", "ListEnvironments", '{"limit":1}')
+        args = ("exec", pod, "-c", "environment-runtime", "--")
+        await cluster.kubectl(*args, CLI, "rpc", "sessions", "ListSessions", '{"limit":1}')
+        await cluster.kubectl(*args, CLI, "rpc", "environments", "ListEnvironments", '{"limit":1}')
         try:
-            guide = await cluster.kubectl(*args, "guide", "/actions/index.md")
+            guide = await cluster.kubectl(*args, CLI, "guide", "/actions/index.md")
             assert "# Agentplane Actions" in guide
-            guide = await cluster.kubectl(*args, "guide", "/egress/credentials.md")
+            guide = await cluster.kubectl(*args, CLI, "guide", "/egress/credentials.md")
             assert "# Use credentials through the proxy" in guide
-            guide = await cluster.kubectl(*args, "guide", "/notifications/index.md")
+            guide = await cluster.kubectl(*args, CLI, "guide", "/notifications/index.md")
             assert "# Agentplane notifications" in guide
+            # The installed CLI still reads legacy HTTP. Use its generic RPC
+            # command to exercise the new route before moving the guide command.
+            port = await cluster.kubectl(
+                "get", "service", "docs", "-o", "jsonpath={.spec.ports[?(@.name=='grpc')].port}"
+            )
+            rpc = json.dumps(
+                {
+                    "services": [
+                        {
+                            "name": "test-guides",
+                            "service": "agentplane.docs.DocsService",
+                            "url": f"http://docs.{cluster.namespace}.svc.cluster.local:{port}",
+                        }
+                    ]
+                }
+            )
+            response = json.loads(
+                await cluster.kubectl(
+                    *args, "env", f"AGENTPLANE_RPC_SERVICES={rpc}", CLI, "rpc", "test-guides", "GetGuide", "{}"
+                )
+            )
+            index = await cluster.kubectl(*args, CLI, "guide", "/index.md")
+            assert response["path"] == "/index.md"
+            assert response["markdown"].strip() == index
         except Exception:
             for name, target, container in (
                 ("sidecar", pod, "egress-sidecar"),
