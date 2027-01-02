@@ -2982,6 +2982,8 @@ flowchart LR
     APP_TYPED_SESSION_OVERRIDES[In flight: typed Session overrides in the App's CreateSession]
     SESSION_ENVIRONMENT_SETUP_DESIGN -. may drop setup_script .-> APP_TYPED_SESSION_OVERRIDES
     WEB_PUSH_SERVICE[Decision, unscheduled: Web Push as its own sender]
+    SESSION_FEATURE_SETTINGS[Unscheduled direction: typed per-Session settings that gate feature trials]
+    SESSION_FEATURE_SETTINGS -. first field: reviewer opt-in .-> AUTO_APPROVAL_DESIGN
 ```
 
 ### `APP_TYPED_SESSION_OVERRIDES` — typed Session overrides in the App's CreateSession
@@ -2995,6 +2997,17 @@ grace are gone (the `CLEANUP` in [`app_service.proto`](../app/api/app_service.pr
 If `SESSION_ENVIRONMENT_SETUP_DESIGN` drops Session setup scripts, the setup override goes with them.
 
 **Exit.** The browser sends only `overrides`, and the old fields are reserved.
+
+### `SESSION_FEATURE_SETTINGS` — typed per-Session settings that gate feature trials
+
+**Unscheduled direction, not a build go.** Operator, 2027-01-02 00:29 UTC: "Btw I guess this "per session
+setting" mechanism would be useful to build in a way that's good enough to keep it around indefinitely, it's
+generally useful for guarding testing of features and stuff".
+[#30111](https://github.com/agentydragon/ducktape/pull/30111) sketches it in the
+[auto-approval plan](auto_approval_judge.md): a typed settings message on the Dispatcher's Session record, with one
+typed field per feature. The launch preset sets it, one update RPC with a field mask changes it, and
+`WatchSessions` streams it. The reviewer opt-in would be its first field, but another trial may need the mechanism
+sooner.
 
 ### `WEB_PUSH_SERVICE` — Web Push as its own sender
 
