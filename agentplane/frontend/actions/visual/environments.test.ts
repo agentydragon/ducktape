@@ -7,7 +7,8 @@ import {
   ResumeOutcome,
 } from "../../../controlplane/environments/api/environment_service_pb";
 import { VolumeLayout, VolumePurpose } from "../../../proto/volume_pb";
-import { presentations, rpcExample } from "./presentation_cases";
+import { visual } from "../../../../testing/frontend_visual/visual_page";
+import { mountExample, presentations, rpcExample } from "./presentation_cases";
 
 const methods = EnvironmentService.method;
 const readyPod = {
@@ -26,6 +27,55 @@ const pendingWorkspaceVolume = {
 };
 const workspaceVolumePreview =
   "A 20.0 GiB workspace volume for example- in storage pool test-pool. Layout: DIRECTORY_TREE.";
+const workspaceStoragePool = {
+  uid: "b8ea2c90-5a01-4e87-91c6-d64b69b9a8e5",
+  name: "test-workspace-pool",
+  spec: {
+    backend: { case: "kubernetes", value: { storageClass: "test-storage" } },
+    ceilingBytes: 107374182400n,
+  },
+  requestedBytes: 21474836480n,
+} as const;
+const pendingStoragePoolLookup = rpcExample(methods.getStoragePool, {
+  copy: { title: "Check workspace capacity", description: "Read the workspace pool before allocating a volume." },
+  scopedRead: true,
+  compact: ["test-workspace-pool"],
+  arguments: { name: workspaceStoragePool.name },
+  result: { pool: workspaceStoragePool },
+  resultText: "Requested 20.0 GiB. Ceiling 100.0 GiB.",
+  compactCardExpands: false,
+});
+const pendingStoragePoolInventory = rpcExample(methods.listStoragePools, {
+  copy: { title: "Find a pool for the build", description: "Read the available storage pools." },
+  scopedRead: true,
+  compact: ["All storage pools"],
+  arguments: { afterUid: "3320bbe9-5aa7-4feb-92f1-bbb451f8a38f" },
+  result: { pools: [workspaceStoragePool] },
+  resultText: "test-workspace-pool",
+  compactCardExpands: false,
+});
+
+for (const fixture of [pendingStoragePoolLookup, pendingStoragePoolInventory]) {
+  visual(`test_storage_pool_recorded_arguments[${fixture.name}]`, "both", async (page, capture, viewport) => {
+    // Without a registered renderer, the same request uses the generic card.
+    await mountExample(
+      page,
+      viewport.width,
+      "environments",
+      fixture.name,
+      fixture.arguments,
+      fixture.result,
+      null,
+      "",
+      undefined,
+      fixture.copy
+    );
+    const card = page.locator("[data-action-visual=sidebar]");
+    await expect(card.getByRole("button", { name: /^Expand / })).toBeVisible();
+    await expect(card.getByRole("button", { name: /^Approve / })).toHaveCount(0);
+    await capture({ target: card, label: `environments.${fixture.name} · recorded-arguments card` });
+  });
+}
 
 presentations("environments", [
   rpcExample(methods.listEnvironments, {
@@ -80,6 +130,8 @@ presentations("environments", [
     resultText: "1 harness process",
     compactCardExpands: false,
   }),
+  pendingStoragePoolLookup,
+  pendingStoragePoolInventory,
   rpcExample(methods.listVolumes, {
     scopedRead: true,
     compact: ["All retained volumes"],

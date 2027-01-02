@@ -47,3 +47,15 @@ export const getVolumeRead: NativeRead<typeof EnvironmentService.method.getVolum
   { uid: true },
   ({ uid }) => `Volume ${uid}`
 );
+
+export const getStoragePoolRead: NativeRead<typeof EnvironmentService.method.getStoragePool> = nativeRead(
+  EnvironmentService.method.getStoragePool,
+  { name: true, createIdempotencyKey: false },
+  ({ name }) => `Storage pool ${name}`
+);
+
+export const listStoragePoolsRead: NativeRead<typeof EnvironmentService.method.listStoragePools> = nativeRead(
+  EnvironmentService.method.listStoragePools,
+  { afterUid: true },
+  () => "All storage pools"
+);

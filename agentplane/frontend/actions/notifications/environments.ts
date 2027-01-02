@@ -8,6 +8,8 @@ import {
   getRuntimeDiagnosticsRead,
   getVolumeRead,
   listEnvironmentsRead,
+  getStoragePoolRead,
+  listStoragePoolsRead,
   listVolumesRead,
 } from "../reads/environments";
 import { rpcEntry } from "../rpc";
@@ -45,6 +47,8 @@ export const environmentNotificationFormatters: ReadonlyMap<string, ActionNotifi
     async ({ environmentUid }, records) => `Delete ${await environmentReference(environmentUid, records)}`
   ),
   rpcNotification(methods.listVolumes, () => "List volumes"),
+  rpcNotification(methods.getStoragePool, ({ name }) => `Inspect storage pool ${name}`),
+  rpcNotification(methods.listStoragePools, () => "List storage pools"),
   rpcNotification(methods.getVolume, async ({ uid }, records) => `Inspect ${await volumeReference(uid, records)}`),
   rpcNotification(
     methods.createVolume,
@@ -71,6 +75,8 @@ const reads = [
   getRuntimeDiagnosticsRead,
   listVolumesRead,
   getVolumeRead,
+  getStoragePoolRead,
+  listStoragePoolsRead,
 ];
 
 export function environmentReadDecision(name: string, input: unknown): ActionReadDecision {
