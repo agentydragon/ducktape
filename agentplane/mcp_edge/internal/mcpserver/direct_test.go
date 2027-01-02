@@ -233,10 +233,12 @@ func TestADirectListingTheCoreFailsStillListsTheGenericTools(t *testing.T) {
 	if err := json.Unmarshal(toolsJSON, &generic); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Tools) != len(generic) || slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool {
+	if len(listed.Tools) != len(generic)+1 || !slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool {
+		return tool.Name == waitForActionName
+	}) || slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool {
 		return strings.Contains(tool.Name, directSeparator)
 	}) {
-		t.Errorf("listed %d tools, want the %d generic ones", len(listed.Tools), len(generic))
+		t.Errorf("listed %d tools, want the %d legacy tools and %s", len(listed.Tools), len(generic), waitForActionName)
 	}
 }
 
@@ -478,5 +480,70 @@ func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	}
 	if got := text(t, result); !strings.Contains(got, "thread_id") {
 		t.Errorf("mistyped write answered %q, want the refused field", got)
+	}
+}
+
+func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
+	catalog := proto.CloneOf(directCatalog)
+	schema, err := structpb.NewStruct(map[string]any{
+		"type": "object",
+		"properties": map[string]any{"first": map[string]any{
+			"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "boolean"}},
+		}, "second": map[string]any{"type": "string"}},
+		"oneOf": []any{map[string]any{"required": []any{"first"}}, map[string]any{"required": []any{"second"}}},
+		"anyOf": []any{map[string]any{"required": []any{"first"}}, map[string]any{"required": []any{"second"}}},
+		"allOf": []any{map[string]any{"type": "object"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog.ActionGroups[0].Actions[0].InputSchema = schema
+	session := newReflectedActionHarness(t, (&recordingCore{}).core(map[string]proto.Message{
+		"ListActionGroups": catalog,
+		"GetActionPolicy": &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{
+			AutoApprovalCandidates: []*pb.AutoApprovalCandidate{{Group: "test-mcp", Name: "alpha"}},
+		}},
+	}, noWatch), Options{MaxWaitSeconds: 2.5}).connect(t, callerToken)
+	var cursor string
+	seen := map[string]bool{}
+	for {
+		listed, err := session.ListTools(t.Context(), &mcp.ListToolsParams{Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range listed.Tools {
+			seen[tool.Name] = true
+			schema := decoded(t, tool.InputSchema)
+			if schema["type"] != "object" {
+				t.Errorf("%s schema has type %v, want object", tool.Name, schema["type"])
+			}
+			for _, key := range []string{"oneOf", "anyOf", "allOf"} {
+				if _, present := schema[key]; present {
+					t.Errorf("%s schema advertises top-level %s", tool.Name, key)
+				}
+			}
+			switch tool.Name {
+			case waitForActionName:
+				properties := decoded(t, schema["properties"])
+				waitSeconds := decoded(t, properties["wait_seconds"])
+				if waitSeconds["maximum"] != json.Number("2.5") {
+					t.Errorf("wait_seconds maximum = %v, want the instance cap of 2.5", waitSeconds["maximum"])
+				}
+			case "test-mcp__alpha":
+				properties := decoded(t, schema["properties"])
+				if decoded(t, properties["first"])["anyOf"] == nil {
+					t.Error("nested anyOf was removed")
+				}
+			}
+		}
+		cursor = listed.NextCursor
+		if cursor == "" {
+			break
+		}
+	}
+	for _, name := range []string{waitForActionName, "get_action_request", "test_actions__SubmitActionRequest", "test-mcp__alpha"} {
+		if !seen[name] {
+			t.Errorf("listing did not cover %s", name)
+		}
 	}
 }
