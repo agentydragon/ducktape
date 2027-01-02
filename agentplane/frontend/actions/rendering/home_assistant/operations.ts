@@ -13,7 +13,8 @@ export const homeAssistantOperationsRenderers: readonly [string, ActionPresentat
   [
     "ha_get_app",
     {
-      target: ["slug"],
+      compactRead: ["include_stats"],
+      target: ["source", "repository", "slug", "query"],
       fields: ["include_stats", "query", "repository", "slug", "source"],
       result: {
         fields: ["name", "version", "state", "source"],
@@ -26,6 +27,7 @@ export const homeAssistantOperationsRenderers: readonly [string, ActionPresentat
   [
     "ha_get_blueprint",
     {
+      compactRead: [],
       target: ["domain", "path"],
       fields: ["domain", "path"],
       result: {
@@ -40,7 +42,8 @@ export const homeAssistantOperationsRenderers: readonly [string, ActionPresentat
   [
     "ha_get_hacs_info",
     {
-      target: ["query", "repository_id"],
+      compactRead: ["category", "installed_only", "max_results", "offset"],
+      target: ["action", "query", "repository_id"],
       fields: ["action", "category", "installed_only", "max_results", "offset", "query", "repository_id"],
       required: ["action"],
       result: {
@@ -54,6 +57,7 @@ export const homeAssistantOperationsRenderers: readonly [string, ActionPresentat
   [
     "ha_get_skill_guide",
     {
+      compactRead: [],
       target: ["skill", "file"],
       fields: ["file", "skill"],
       result: { fields: ["degraded", "description", "how_to_use"], rows: ["skills", "files"], text: ["content"] },

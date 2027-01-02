@@ -11,6 +11,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_app",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { source: "installed", query: "weather" },
     result: {
       success: true,
@@ -21,6 +23,7 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_blueprint",
+    approval: "compact",
     arguments: { domain: "automation" },
     result: {
       success: true,
@@ -31,6 +34,8 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_hacs_info",
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { action: "search", query: "study", installed_only: false },
     result: {
       success: true,
@@ -50,6 +55,7 @@ presentations("home_assistant", [
   },
   {
     name: "ha_get_skill_guide",
+    approval: "compact",
     arguments: { skill: "home-assistant-best-practices", file: "SKILL.md" },
     result: {
       success: true,
