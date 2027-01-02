@@ -367,7 +367,7 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
                 cell_max_run_time=cell.run_time,
                 max_event_bytes=1 << 20,
                 max_output_batch_bytes=1 << 20,
-                cell_lease_duration=duration(seconds=24),
+                cell_lease_duration=duration(seconds=30),
                 cell_renew_interval=duration(seconds=4),
                 rescan_interval=duration(nanos=100_000_000),
                 db_operation_timeout=duration(seconds=5),
