@@ -50,12 +50,13 @@ function StorageSettings(): JSX.Element {
           {snapshot.cache === "error" ? (
             <Text role="alert">Could not read cache usage.</Text>
           ) : snapshot.cache === null ? (
-            <Text>This browser keeps Session history in memory only.</Text>
+            <Text>This browser keeps Session and Thread history in memory only.</Text>
           ) : (
             <div>
               <Text fw={600}>{formatBytes(snapshot.cache.bytes)} of saved history</Text>
               <Text size="sm">
-                {snapshot.cache.sessions.toLocaleString()} {snapshot.cache.sessions === 1 ? "session" : "sessions"}
+                {snapshot.cache.sessions.toLocaleString()}{" "}
+                {snapshot.cache.sessions === 1 ? "saved history" : "saved histories"}
               </Text>
               <Text c="dimmed" size="sm">
                 Cleared on sign-out.

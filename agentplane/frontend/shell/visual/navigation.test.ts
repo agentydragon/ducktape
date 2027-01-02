@@ -123,7 +123,7 @@ visual("test_storage_settings_preserve_saved_session_totals_on_upgrade", desktop
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("tab", { name: "Storage", exact: true }).click();
   const storage = page.getByRole("tabpanel", { name: "Storage", exact: true });
-  await expect(storage.getByText("2 sessions", { exact: true })).toBeVisible();
+  await expect(storage.getByText("2 saved histories", { exact: true })).toBeVisible();
   await expect(storage.getByText("1.5 KiB of saved history", { exact: true })).toBeVisible();
   await expect(storage.getByText("1.5 MiB of 4.0 GiB used (estimated)", { exact: true })).toBeVisible();
   await page.evaluate(() => {
