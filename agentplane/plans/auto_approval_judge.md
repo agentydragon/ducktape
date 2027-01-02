@@ -87,6 +87,14 @@ for the verdict.
 
 **Source.** Authorization comes from the human's own messages, whichever agent is acting.
 
+- **How agents talk.** Current catalog models use [multi-agent V2][ma-models]; V1's `send_input` is deprecated.
+  Agents are addressed by path (`/root`, `/root/worker`). [`send_message` queues without starting a turn;
+  `followup_task` starts one if the target is idle][ma-tools], and `wait` returns on mailbox updates or a worker's
+  final status. The receiver gets no user message but an `agent_message` item with `author` and `recipient`,
+  [rendered][ma-render] as `Message Type: MESSAGE` (or `NEW_TASK` when it starts a turn), `Task name`, `Sender`,
+  then `Payload`. The tools' `message` parameter is [marked encrypted][ma-encrypted], a Responses-only marker, so a
+  model-sent payload reaches Codex as an opaque blob forwarded after that header
+  ([delivery][ma-delivery]); only Code Mode and direct sends carry plaintext.
 - **Agent mail is evidence.** A typed agent message enters the reviewer's transcript as untrusted assistant
   context, `Agent message from {author}`; an assistant-role message carrying inter-agent JSON loses the protected
   status of the agent's own final answers ([transcript][agent-message]). A compaction summary sent with the user
@@ -462,6 +470,11 @@ Ranked; Rai answers one at a time.
 [turn-reviewer]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/src/protocol/v2/turn.rs#L54-L57
 [reviewer-default]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/config_types.rs#L195-L201
 [agent-message]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/guardian-context/src/transcript.rs#L245-L299
+[ma-models]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/models-manager/models.json
+[ma-tools]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/tools/handlers/multi_agents_spec.rs#L213-L266
+[ma-render]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/protocol.rs#L1063-L1104
+[ma-encrypted]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tools/src/json_schema/types.rs#L50-L52
+[ma-delivery]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/agent/control/delivery.rs#L11-L45
 [root-evidence]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/agent/control/user_authorization.rs#L1-L10
 [gv3-shadow]: https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/guardian/shadow.rs#L1-L2
 [claude-auto]: https://code.claude.com/docs/en/permission-modes#which-mode-a-session-starts-in
