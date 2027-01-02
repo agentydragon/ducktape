@@ -727,22 +727,12 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 // own deadline expires first, as behind a table lock, the work stays durable for the next claim:
 // failing the execution instead would block a Session whose only open work is a provider request.
 func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.Owner, encoding protocol.ExecEncoding) (bool, error) {
-	if r.poolRead != nil {
-		// A pending observation of a durable cell is recovered by the pool.
-		observation, err := r.store.PendingPoolObservation(ctx, owner)
-		if err != nil || observation != nil {
-			return false, err
-		}
+	// A pending observation of a durable cell is recovered by the pool.
+	observation, err := r.store.PendingPoolObservation(ctx, owner)
+	if err != nil || observation != nil {
+		return false, err
 	}
-	instance := sessionstore.RetiredCodeHostInstanceID
-	// CLEANUP(added 2027-01-02): Remove the stdio fallback after #30532 and
-	// after migrating the fake-stdio newDrainFixture in runtime_lifecycle_test.go
-	// to the pool. Verify that every Driver.Drive caller, including drivers
-	// started by the resident runtime, supplies a pool reader.
-	if r.poolRead == nil {
-		instance = r.codeHost.InstanceID()
-	}
-	changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, instance, encoding)
+	changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, sessionstore.RetiredCodeHostInstanceID, encoding)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return false, &deferredError{cause: err}
 	}
