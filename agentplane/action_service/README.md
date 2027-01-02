@@ -214,7 +214,6 @@ settings. See the edge's [Go OAuth configuration](../mcp_edge/cmd/config.go), th
 | Tool                               | Use                                                                                                    |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `actions__ListActionGroups`        | Discover groups, their Actions, and availability.                                                      |
-| `actions__GetActionGroup`          | Read one group's definition, including the state of its upstream MCP connection when present.          |
 | `actions__GetAction`               | Read one definition by `group_key` and `action_key`, including its input schema and allowed profiles.  |
 | `actions__ListExecutionProfiles`   | Discover profile IDs and non-secret descriptions.                                                      |
 | `actions__GetExecutionProfile`     | Read one profile's mode, description, and support for named approval.                                  |
@@ -229,9 +228,10 @@ names. Neither the catalog nor the submit tool has extra MCP-only arguments.
 
 `wait_for_action` follows `WatchActionRequest`, the server stream of committed changes. It accepts
 `until` (`WATCH_UNTIL_DECISION` or `WATCH_UNTIL_TERMINAL`, default terminal) and `wait_seconds` (zero reads once; positive
-values are capped by the Edge's `max_wait` setting). It returns the full `action_request` receipt,
-including any stored `execution.result`. For an Action that ran an MCP tool, it relays the native
-content blocks and error flag when available. The stored result remains in the receipt.
+values are capped by the Edge's `max_wait` setting). For a result with native MCP blocks, it returns
+those blocks and the backend error flag, then a receipt JSON text block without `execution.result`.
+Otherwise it returns the full structured `action_request` receipt, including any stored result.
+Use `actions__GetActionRequest` to read the full stored receipt by ID.
 
 Exceeding the wait time returns the latest receipt. Ending the wait or disconnecting does not cancel
 the Action. A lost response is a reason to recover with the same ID or key, not to resubmit. Only

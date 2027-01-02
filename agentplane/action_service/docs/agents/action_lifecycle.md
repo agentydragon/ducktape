@@ -114,9 +114,11 @@ In MCP, call `wait_for_action` with exactly one of `request_id` or `idempotency_
 Pass `until: "WATCH_UNTIL_DECISION"` to stop after the decision or
 `until: "WATCH_UNTIL_TERMINAL"` to follow execution
 (the default). `wait_seconds: 0` reads once; a positive value waits up to the tool's advertised cap.
-A timeout returns the latest receipt. Check `action_request.state` and
-`action_request.execution.result`. For Actions that run MCP tools, the wait also relays native
-content blocks and error flag when available.
+A timeout returns the latest receipt. Check its `state` before starting dependent work.
+If the result has native MCP blocks, those blocks and the backend error flag are relayed, and
+the last text block is receipt JSON without `execution.result`. Otherwise read the full receipt,
+including any `execution.result`, under `action_request`. Use `actions__GetActionRequest` if you
+need the full stored receipt by ID.
 
 `decision_pending` means waiting for an operator. An allow decision is not execution success.
 Read the current decision, execution, and result, page through events, or list matching requests:
