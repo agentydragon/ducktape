@@ -58,7 +58,7 @@ py_test(
     deps = [
         ":status_handler",
         "//:conftest",
-        "//x/wt/server:conftest",
+        "//x/wt:conftest",
         "//x/wt/server:rpc",
         "//x/wt/server:worktree_index",
         "//x/wt/shared:protocol",

@@ -1,14 +1,6 @@
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_test")
 
 package(default_testonly = True)
-
-py_library(
-    name = "conftest",
-    testonly = True,
-    srcs = ["conftest.py"],
-    visibility = ["//x/wt:__subpackages__"],
-    deps = ["//x/wt/testing:conftest"],
-)
 
 py_test(
     name = "test_copy_dirty_state",
@@ -20,8 +12,8 @@ py_test(
     ],
     env = {"RSYNC_CLOSURE": "$(rlocationpath @wt_shell_test//:flat)"},
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/shared:git_utils",
         "//x/wt/testing:git_helpers",
         "@pypi//pygit2",
@@ -39,8 +31,8 @@ py_test(
         "//x/wt:wt_cli",
     ],
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/shared:fixtures",
         "//x/wt/shared:github_models",
         "//x/wt/testing:asserts",
@@ -57,8 +49,8 @@ py_test(
         "//x/wt:wt_cli",
     ],
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -71,8 +63,8 @@ py_test(
         "//x/wt:wt_cli",
     ],
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/testing:data",
         "//x/wt/testing:git_helpers",
         "//x/wt/testing:utils",
@@ -90,8 +82,8 @@ py_test(
         "//x/wt/testing:post_create",
     ],
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/testing:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -107,8 +99,8 @@ py_test(
         "//x/wt:wt_cli",
     ],
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -122,8 +114,8 @@ py_test(
         "//x/wt:wt_cli",
     ],
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/testing:git_helpers",
         "@pypi//pytest_bazel",
     ],
@@ -137,8 +129,8 @@ py_test(
         "//x/wt:wt_cli",
     ],
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/testing:utils",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -153,8 +145,8 @@ py_test(
         "//x/wt:wt_cli",
     ],
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/testing:asserts",
         "//x/wt/testing:utils",
         "@pypi//pytest_bazel",
@@ -169,8 +161,8 @@ py_test(
         "//x/wt:wt_cli",
     ],
     deps = [
-        ":conftest",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/testing:git_helpers",
         "@pypi//pygit2",
         "@pypi//pytest_bazel",
