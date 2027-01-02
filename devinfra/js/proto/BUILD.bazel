@@ -1,6 +1,6 @@
-load("@aspect_bazel_lib//lib:directory_path.bzl", "directory_path")
 load("@aspect_rules_js//js:defs.bzl", "js_binary")
 load("@aspect_rules_js//js:proto.bzl", "js_proto_toolchain")
+load("@bazel_lib//lib:directory_path.bzl", "directory_path")
 
 directory_path(
     name = "protoc_gen_es_entry",

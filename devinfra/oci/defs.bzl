@@ -1,6 +1,6 @@
 """OCI build helpers for this repository."""
 
-load("@aspect_bazel_lib//lib:paths.bzl", "to_rlocation_path")
+load("@bazel_lib//lib:paths.bzl", "to_rlocation_path")
 load("//devinfra/python:defs.bzl", "py_library")
 
 _LAYOUT_MODULE = """\"\"\"Auto-generated OCI layout runfiles path (do not edit).\"\"\"

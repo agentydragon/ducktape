@@ -272,7 +272,8 @@ register_toolchains("@tf_toolchains//:all")
 include("//devinfra/bazel:oci.MODULE.bazel")
 
 # JavaScript/TypeScript (Node.js frontends)
-bazel_dep(name = "aspect_bazel_lib", version = "2.22.5")
+bazel_dep(name = "bazel_lib", version = "3.9.0")
+bazel_dep(name = "jq.bzl", version = "0.8.0")
 bazel_dep(name = "aspect_rules_js", version = "3.6.1")
 
 # rules_js's JS proto aspect and rules_ts's ts_proto_library pass -I for every dependency's root

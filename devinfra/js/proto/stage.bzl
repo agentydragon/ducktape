@@ -6,9 +6,9 @@ wrap these files in js_library and set their local generator's rewrite_imports t
 package prefix. Only generated JS and declarations are staged; proto sources remain upstream.
 """
 
-load("@aspect_bazel_lib//lib:copy_file.bzl", "COPY_FILE_TOOLCHAINS", "copy_file_action")
 load("@aspect_rules_js//js:providers.bzl", "JsInfo")
 load("@aspect_rules_js//js/private:proto.bzl", "js_proto_aspect")
+load("@bazel_lib//lib:copy_file.bzl", "COPY_FILE_TOOLCHAINS", "copy_file_action")
 load("@protobuf//bazel/common:proto_info.bzl", "ProtoInfo")
 
 def _stage_protobuf_es_impl(ctx):

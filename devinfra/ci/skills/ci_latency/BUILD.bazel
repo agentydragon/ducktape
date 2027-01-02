@@ -1,5 +1,5 @@
-load("@aspect_bazel_lib//lib:jq.bzl", "jq")
 load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
+load("@jq.bzl//jq:jq.bzl", "jq")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//skills:defs.bzl", "skill_mapping", "skill_package")
 

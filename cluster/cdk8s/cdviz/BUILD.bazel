@@ -1,5 +1,5 @@
 # gazelle:alias_kind grafana_dashboard py_library
-load("@aspect_bazel_lib//lib:copy_file.bzl", "copy_file")
+load("@bazel_lib//lib:copy_file.bzl", "copy_file")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//grafana:dashboard.bzl", "grafana_dashboard")
 
