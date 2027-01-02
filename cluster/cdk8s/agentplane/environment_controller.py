@@ -258,6 +258,23 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
         scope, "role-binding", metadata=ApiObjectMetadata(name=role_name, namespace=namespace), role=role
     ).add_subjects(service_account)
 
+    placement_role = k8s.KubeClusterRole(
+        scope,
+        "placement-role",
+        metadata=k8s.ObjectMeta(name=f"{namespace}-{role_name}-placement"),
+        rules=[
+            k8s.PolicyRule(api_groups=[""], resources=["persistentvolumes"], verbs=["get"]),
+            k8s.PolicyRule(api_groups=[""], resources=["nodes"], verbs=["list"]),
+        ],
+    )
+    k8s.KubeClusterRoleBinding(
+        scope,
+        "placement-role-binding",
+        metadata=k8s.ObjectMeta(name=placement_role.name),
+        role_ref=k8s.RoleRef(api_group="rbac.authorization.k8s.io", kind=placement_role.kind, name=placement_role.name),
+        subjects=[k8s.Subject(kind="ServiceAccount", name=service_account.name, namespace=namespace)],
+    )
+
 
 def platform_authority(env: Environment) -> EnvironmentServiceAuthority:
     return environment_service_authority(
@@ -374,6 +391,7 @@ def mount_settings(
         quiesce_timeout=env.quiesce_timeout,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
         pod_setup_config_map=environment_pod.POD_SETUP_NAME,
+        pod_node_selector_allowlist=config_pb2.PodNodeSelectorAllowlist(),
         vm_setup_config_map=environment_vm.SETUP_NAME if env.vm_environments else None,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )

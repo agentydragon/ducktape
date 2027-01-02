@@ -165,7 +165,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	startReplica := func(records *recordstore.Store) *replica {
 		t.Helper()
 		identities := policyFixture.View()
-		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, environmentclaims.Disabled(), nil, records, nil)
+		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, environmentclaims.Disabled(), nil, records, nil, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -513,7 +513,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		EnvironmentWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
 		PolicyNamespace:              proto.String(servingTestNamespace),
-	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, environmentclaims.Disabled(), nil, rows, nil)
+	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, environmentclaims.Disabled(), nil, rows, nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -871,7 +871,7 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 			Readers:           []string{peertls.AppURI},
 			ControllerCallers: []string{peertls.EnvironmentControllerURI},
 		},
-	}, servingTestNamespace, kube.Config, testscheme.New(t), policy.Policy(), policy.View(), environmentclaims.Disabled(), nil, rows, nil)
+	}, servingTestNamespace, kube.Config, testscheme.New(t), policy.Policy(), policy.View(), environmentclaims.Disabled(), nil, rows, nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

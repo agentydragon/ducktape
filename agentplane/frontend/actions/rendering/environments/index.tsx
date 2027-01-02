@@ -94,6 +94,9 @@ function resourceText({ cpu, memory, ephemeralStorage }: KubernetesResources): s
 
 function NewEnvironment({ args }: { args: CreateEnvironmentRequest }): ReactNode {
   const backend = args.spec?.backend;
+  const nodeSelector = Object.entries(backend?.case === "kubernetesPod" ? backend.value.nodeSelector : {}).sort(
+    ([a], [b]) => a.localeCompare(b)
+  );
   const workspace = args.spec?.workspace?.source;
   const harnessStore = args.spec?.harnessStoreUid;
   const idle = args.idleSuspendAfter && durationLabel(Number(args.idleSuspendAfter.seconds));
@@ -112,6 +115,11 @@ function NewEnvironment({ args }: { args: CreateEnvironmentRequest }): ReactNode
         )}
         .
       </Text>
+      {nodeSelector.length > 0 && (
+        <Text size="sm">
+          It runs on a node matching {conjunction.format(nodeSelector.map(([key, value]) => `${key}=${value}`))}.
+        </Text>
+      )}
       {workspace?.case === "volumeUid" && (
         <Text size="sm">
           Its workspace is <VolumeLabel uid={workspace.value} />.

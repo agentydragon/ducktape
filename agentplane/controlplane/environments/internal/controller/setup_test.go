@@ -1,9 +1,12 @@
 package controller
 
 import (
+	"maps"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -100,6 +103,25 @@ func TestKubernetesPodCombinesTheSetupWithTheSpec(t *testing.T) {
 	}
 	if reason := runningReason(t, r); reason == "SetupInvalid" {
 		t.Fatal("a running Environment needs the setup")
+	}
+}
+
+func TestPodCarriesCallerAndSetupNodeSelectors(t *testing.T) {
+	t.Parallel()
+	setup := podSetupConfigMap("example.invalid/tools:one")
+	setup.Data["pod.json"] = strings.Replace(setup.Data["pod.json"], `"spec": {`, `"spec": {"nodeSelector":{"test.example/zone":"test-zone"},`, 1)
+	r, c := newReconciler(t, true, setup)
+	environment := getEnvironment(t, r)
+	environment.Spec.Backend.KubernetesPod.NodeSelector = map[string]string{"test.example/node": "test-node"}
+	recordstoretesting.Record(t, recordDatabase(t, r), environment)
+	reconcileOnce(t, r)
+	pod := getPod(t, c)
+	if pod == nil {
+		t.Fatal(getEnvironment(t, r).Status)
+	}
+	want := map[string]string{"test.example/zone": "test-zone", "test.example/node": "test-node"}
+	if !maps.Equal(pod.Spec.NodeSelector, want) {
+		t.Fatalf("Pod node selector = %v, want %v", pod.Spec.NodeSelector, want)
 	}
 }
 

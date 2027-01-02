@@ -42,6 +42,10 @@ func (r *Reconciler) podSetup(ctx context.Context, namespace string, chosen *env
 	}) {
 		return nil, setupInvalid("no container of the Pod setup mounts the workspace"), nil
 	}
+	pod.Spec.NodeSelector, err = kubernetessetup.MergeNodeSelector(pod.Spec.NodeSelector, chosen.NodeSelector)
+	if err != nil {
+		return nil, setupInvalid(err.Error()), nil
+	}
 	containers[executor].Resources = *chosen.Resources.DeepCopy()
 	return pod, nil, nil
 }
