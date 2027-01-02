@@ -26,6 +26,38 @@ func closedSessionFixture(t *testing.T, sessionID string) *Store {
 	return store
 }
 
+// A Session with no Environment has no Environment in its placement row either, and every admission change must
+// still return the placement generation.
+func TestAdmissionChangesOnASessionWithoutAnEnvironment(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 8)
+	const id = "session-without-environment"
+	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{
+		Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}},
+	}}
+	if _, err := createSession(store, ctx, id, "", spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name             string
+		change           func(context.Context, string, Caller) (*Session, error)
+		closed, archived bool
+	}{
+		{"close", store.CloseSession, true, false},
+		{"reopen", store.ReopenSession, false, false},
+		{"archive", store.ArchiveSession, true, true},
+		{"unarchive", store.UnarchiveSession, true, false},
+	} {
+		session, err := step.change(ctx, id, testStoreCaller())
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if (session.ClosedAt != nil) != step.closed || (session.ArchivedAt != nil) != step.archived || session.PlacementGeneration != 1 {
+			t.Fatalf("%s: closed_at=%v archived_at=%v placement_generation=%d", step.name, session.ClosedAt, session.ArchivedAt, session.PlacementGeneration)
+		}
+	}
+}
+
 func TestClosingASessionHoldsItsQueuedCommandsAndReopeningResumesThemInOrder(t *testing.T) {
 	ctx := t.Context()
 	store := closedSessionFixture(t, "session-closed-queue")
