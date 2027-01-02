@@ -159,7 +159,8 @@ async def register_client(server: str, redirect_uri: str) -> None:
         _require(client.response_types == metadata.response_types, "Registration changed response_types")
         _require(client.token_endpoint_auth_method == "none", "Registration changed public-client authentication")
         _require(client.client_secret is None, "Public-client registration unexpectedly issued a secret")
-        _require(client.scope == metadata.scope, "Registration changed discovered scopes")
+        # The provider writes the scopes it discovers to its own copy of metadata.
+        _require(client.scope == auth.context.client_metadata.scope, "Registration changed discovered scopes")
         _require(wire.registrations == 1, "SDK did not complete exactly one real registration")
         authorization = httpx2.URL(url)
         assert wire.metadata is not None
