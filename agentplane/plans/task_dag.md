@@ -445,7 +445,6 @@ flowchart LR
     SUBSCRIPTION_AUTHORIZATION_DESIGN[Deferred: subscription authorization]
     SUBSCRIPTION_AUTHORIZATION[Blocked: enforce reviewed creation and continuing source grants]
     SUBSCRIPTION_AUTHORIZATION_DESIGN --> SUBSCRIPTION_AUTHORIZATION
-    GITHUB_SUBSCRIBE_COMMENT_REMINDER[Unscheduled: remind agents to read existing PR feedback]
 ```
 
 ### `SUBSCRIPTION_AUTHORIZATION_DESIGN` — auto-allow and operator-approved subscriptions
@@ -463,12 +462,6 @@ Dispatcher owns subscriptions and delivery. Enforce verified scope on every entr
 renewal and update. Test automatic and pending approval, denial, destination restrictions,
 escalation, expiry and revocation. Include a bounded deployed check. Keep Kubernetes sources
 frozen until enforcement works. Ordinary authorized reads and cancellation can proceed.
-
-### `GITHUB_SUBSCRIBE_COMMENT_REMINDER` — remind agents to read existing PR feedback
-
-**Unscheduled, 2026-12-10.** After subscribing, prompt CLI users to read existing conversation
-comments, inline comments and reviews on the named PR. [Earlier comments are not replayed](../subscriptions/docs/agents/github.md).
-Leave the machine-readable receipt and matching unchanged.
 
 ## 3. Multiagent decisions before implementations
 
