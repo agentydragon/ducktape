@@ -6,6 +6,12 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 package(default_testonly = True)
 
 py_library(
+    name = "jwt_fixture",
+    srcs = ["jwt_fixture.py"],
+    visibility = ["//visibility:public"],
+)
+
+py_library(
     name = "otel_tracing",
     testonly = True,
     srcs = ["otel_tracing.py"],

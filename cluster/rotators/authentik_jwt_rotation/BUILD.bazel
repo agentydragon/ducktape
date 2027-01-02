@@ -34,6 +34,7 @@ py_test(
         ":config",
         ":rotate",
         "//:conftest",
+        "//testing:jwt_fixture",
         "@pypi//httpx",
         "@pypi//pydantic",
         "@pypi//pytest",

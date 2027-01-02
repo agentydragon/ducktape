@@ -25,13 +25,9 @@ from cluster.rotators.attic_jwt_rotation.rotate import (
     mint_attic_token,
     rotate_one,
 )
+from testing.jwt_fixture import stub_jwt
 
 UPSTREAM = ["cache.nixos.org-1"]
-
-
-def _make_jwt(claims: dict) -> str:
-    body = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
-    return f"header.{body}.sig"
 
 
 class _Completed:
@@ -143,7 +139,7 @@ def test_config_rejects_missing_or_wrong_destination_fields(destination: dict[st
 
 
 def _kubernetes_jwt(valid_for: timedelta) -> str:
-    return _make_jwt({"sub": "test-subject", "exp": int((datetime.now(UTC) + valid_for).timestamp())})
+    return stub_jwt({"sub": "test-subject", "exp": int((datetime.now(UTC) + valid_for).timestamp())})
 
 
 @pytest.mark.parametrize(
@@ -186,7 +182,7 @@ def test_mint_attic_token_builds_kubectl_exec_atticadm_argv(monkeypatch):
         destination=SopsDestination(sops_file=Path("secrets/ci/attic-main-writer.sops.yaml")),
     )
     expires = datetime(2030, 1, 1, tzinfo=UTC)
-    jwt = _make_jwt({"sub": token.sub, "exp": int(expires.timestamp())})
+    jwt = stub_jwt({"sub": token.sub, "exp": int(expires.timestamp())})
     fake = _FakeRun(jwt=jwt)
     monkeypatch.setattr(rotate.subprocess, "run", fake)
     assert mint_attic_token(token, Config(tokens=[])) == (jwt, expires)
@@ -251,7 +247,7 @@ def test_fresh_sops_rotation_requires_matching_scope(
         push=["main", "public"],
         destination=SopsDestination(sops_file=sops_file),
     )
-    fake = _FakeRun(jwt=_make_jwt({"sub": "x", "exp": int((expires + timedelta(days=65)).timestamp())}))
+    fake = _FakeRun(jwt=stub_jwt({"sub": "x", "exp": int((expires + timedelta(days=65)).timestamp())}))
     monkeypatch.setattr(rotate.subprocess, "run", fake)
     monkeypatch.setattr(sops, "prettier_format_yaml_in_place", lambda _: None)
 
@@ -265,7 +261,7 @@ def test_fresh_sops_rotation_requires_matching_scope(
 
 def test_rotate_one_mints_and_writes_when_absent(monkeypatch, tmp_path: Path):
     sops_file = tmp_path / "sub" / "t.yaml"
-    jwt = _make_jwt({"sub": "x", "exp": 1_800_000_000})
+    jwt = stub_jwt({"sub": "x", "exp": 1_800_000_000})
     token = Token(
         name="x", sub="x", validity="1 year", pull=["main"], push=[], destination=SopsDestination(sops_file=sops_file)
     )
@@ -288,7 +284,7 @@ def test_wrong_subject_preserves_existing_sops_file(monkeypatch, tmp_path: Path)
     token = Token(
         name="reader", sub="reader", validity="1 year", pull=["main"], destination=SopsDestination(sops_file=path)
     )
-    monkeypatch.setattr(rotate.subprocess, "run", _FakeRun(jwt=_make_jwt({"sub": "other", "exp": 1_800_000_000})))
+    monkeypatch.setattr(rotate.subprocess, "run", _FakeRun(jwt=stub_jwt({"sub": "other", "exp": 1_800_000_000})))
     with pytest.raises(RuntimeError, match="subject differs"):
         rotate_one(token, Config(tokens=[token]))
     assert path.read_text() == existing

@@ -1,4 +1,3 @@
-import base64
 import json
 import re
 from datetime import UTC, date, datetime, timedelta
@@ -39,17 +38,14 @@ from dashboard.aiquota.providers.codex import (
     _to_success,
     _UsageResponse,
 )
+from testing.jwt_fixture import stub_jwt
 
 if __name__ == "__main__":
     pytest_bazel.main()
 
 
 def _jwt(exp: datetime) -> str:
-    def enc(value: dict[str, Any]) -> str:
-        raw = json.dumps(value, separators=(",", ":")).encode()
-        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
-
-    return f"{enc({'alg': 'none'})}.{enc({'exp': int(exp.timestamp())})}.sig"
+    return stub_jwt({"exp": int(exp.timestamp())})
 
 
 def _auth(

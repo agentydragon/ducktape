@@ -37,6 +37,7 @@ py_test(
         ":rotate",
         "//:conftest",
         "//cluster/rotators:sops",
+        "//testing:jwt_fixture",
         "@pypi//certifi",
         "@pypi//httpx",
         "@pypi//pydantic",

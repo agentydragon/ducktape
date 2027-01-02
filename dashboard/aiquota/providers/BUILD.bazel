@@ -196,6 +196,7 @@ py_test(
         "//:conftest",
         "//dashboard/aiquota:config",
         "//dashboard/aiquota:models",
+        "//testing:jwt_fixture",
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
