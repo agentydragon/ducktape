@@ -853,11 +853,11 @@ browser on desktop and phone.
   Coverage excludes context entries. Paging back from the latest range joins ranges when the
   intervening messages have been read.
 - **Local storage is disposable.** Saved history is plain IndexedDB data, scoped to the operator's
-  account and Session. Opening a Session requires History's turn listing. Explicit sign-out removes
-  the profile’s Session history bucket, including copies held on disk by other tabs. Browsers without
+  account and Session or authored Thread. Opening a Session requires History's turn listing.
+  Explicit sign-out removes the profile’s history bucket, including copies held on disk by other tabs. Browsers without
   named storage buckets keep history in memory. Storage pressure sheds the least recently opened
-  Sessions. Settings → Storage reports saved bytes and Sessions, and the browser’s estimate of
-  whole-site usage and quota. Refresh takes a new snapshot.
+  histories. Settings → Storage reports bytes and the combined count of saved Session and Thread
+  histories, and the browser’s estimate of whole-site usage and quota. Refresh takes a new snapshot.
   Unavailable storage falls back to live reads; drafts and pending input are outside this cache.
 - **An appended message, reader at the bottom**: the view follows it into view. "At the bottom"
   tolerates a small amount of slack — a reader a few pixels off the exact bottom (scroll momentum,
