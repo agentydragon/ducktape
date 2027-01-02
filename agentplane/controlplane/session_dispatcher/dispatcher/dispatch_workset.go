@@ -44,7 +44,7 @@ func (s *Service) watchDispatchWorkset(
 		}
 		workset, through, err := s.Store.ReadDispatchWorkset(leaseCtx, sessionID, caller, after, active, recent)
 		if err != nil {
-			return watchEnd(ctx, leaseCtx, apiError(err))
+			return watchEnd(ctx, leaseCtx, apiError(ctx, err))
 		}
 		if !s.Hub.Connected() || generation != s.Hub.Generation() {
 			return status.Error(codes.Unavailable, "dispatcher workset updates disconnected")

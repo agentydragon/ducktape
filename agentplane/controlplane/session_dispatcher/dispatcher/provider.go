@@ -108,7 +108,7 @@ func (s *Service) DecideProviderSubscription(ctx context.Context, request *dispa
 		return nil, status.Error(codes.NotFound, "subscription not found")
 	}
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	var decision store.SubscriptionDecision
 	event, ok := entry.Content.(store.MailboxEvent)
@@ -149,7 +149,7 @@ func (s *Service) DeliverProviderObservation(ctx context.Context, request *dispa
 		Batchable: request.GetBatchingClass() == dispatcherpb.BatchingClass_BATCHING_CLASS_BATCHABLE,
 	}, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, apiError(ctx, err)
 	}
 	return &dispatcherpb.DeliverProviderObservationResponse{Deliveries: deliveries}, nil
 }
@@ -197,7 +197,7 @@ watch:
 					if lease.Err() != nil && providerWatchReadCanceled(err) {
 						break watch
 					}
-					return apiError(err)
+					return apiError(ctx, err)
 				}
 				for _, row := range rows {
 					if lease.Err() != nil {

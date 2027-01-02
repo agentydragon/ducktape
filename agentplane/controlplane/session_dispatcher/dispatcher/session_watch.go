@@ -119,7 +119,7 @@ func (w currentRecordWatch[Row, Frame]) run(s *Service, token string, stream grp
 	defer endLease()
 	high, err := w.highVersion(leaseCtx)
 	if err != nil {
-		return watchEnd(ctx, leaseCtx, apiError(err))
+		return watchEnd(ctx, leaseCtx, apiError(ctx, err))
 	}
 	if last > high {
 		return status.Error(codes.InvalidArgument, "watch resume version is ahead of stored records")
@@ -140,12 +140,12 @@ func (w currentRecordWatch[Row, Frame]) run(s *Service, token string, stream grp
 		if s.Hub.Connected() {
 			rows, err := w.rows(leaseCtx, last)
 			if err != nil {
-				return watchEnd(ctx, leaseCtx, apiError(err))
+				return watchEnd(ctx, leaseCtx, apiError(ctx, err))
 			}
 			for _, row := range rows {
 				frame, version, err := w.rowFrame(row)
 				if err != nil {
-					return apiError(err)
+					return apiError(ctx, err)
 				}
 				last = version
 				if err := send(leaseCtx, frame); err != nil {

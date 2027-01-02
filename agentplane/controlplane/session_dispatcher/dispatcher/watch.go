@@ -122,7 +122,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 		generation := s.Hub.Generation()
 		batch, err := s.Store.ReadDispatchChanges(leaseCtx, filter, caller, last)
 		if err != nil {
-			return watchEnd(ctx, leaseCtx, apiError(err))
+			return watchEnd(ctx, leaseCtx, apiError(ctx, err))
 		}
 		for _, change := range batch.Changes {
 			if err := s.sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
