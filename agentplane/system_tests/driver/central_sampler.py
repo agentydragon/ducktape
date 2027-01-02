@@ -91,7 +91,12 @@ async def _address(cluster: Cluster, core: k8s.CoreV1Api, service: str, port: in
 
 @asynccontextmanager
 async def _owned_native_environment(
-    cluster: Cluster, environment: EnvironmentServiceClient, name: str, backend: Backend
+    cluster: Cluster,
+    environment: EnvironmentServiceClient,
+    name: str,
+    backend: Backend,
+    *,
+    retain_identity_for_sessions: bool = False,
 ) -> AsyncIterator[tuple[EnvironmentTarget, Identity]]:
     """Own the acknowledged native Environment before readiness work and release its Identity last.
 
@@ -131,7 +136,10 @@ async def _owned_native_environment(
 
         # Register only after create returned the exact Environment UID. An unknown create outcome
         # leaves the Identity for recovery because that Environment may already reference it.
-        cleanup.push_async_exit(delete_identity)
+        # Environmentless Sessions can reopen after the Environment is deleted, so their
+        # Identity claims survive closure. Keep those test Identities until stack teardown.
+        if not retain_identity_for_sessions:
+            cleanup.push_async_exit(delete_identity)
         cleanup.push_async_exit(release_owned)
         yield target, identity_ref(identity)
 
@@ -214,7 +222,9 @@ async def capture_sampler_diagnostics(cluster: Cluster, core: k8s.CoreV1Api | No
 
 
 @asynccontextmanager
-async def central_stack(cluster: Cluster, *, backend: Backend) -> AsyncIterator[CentralStack]:
+async def central_stack(
+    cluster: Cluster, *, backend: Backend, retain_identity_for_sessions: bool = False
+) -> AsyncIterator[CentralStack]:
     async with AsyncExitStack() as cleanup, AsyncExitStack() as stack:
         with tracer.start_as_current_span(
             "system_test.central_sampler.setup", record_exception=False, set_status_on_exception=False
@@ -225,7 +235,13 @@ async def central_stack(cluster: Cluster, *, backend: Backend) -> AsyncIterator[
             environment_name = "systest-central-" + uuid4().hex[:8]
             environment = await cleanup.enter_async_context(native_environment_client(cluster))
             environment_target, environment_identity = await cleanup.enter_async_context(
-                _owned_native_environment(cluster, environment, environment_name, backend)
+                _owned_native_environment(
+                    cluster,
+                    environment,
+                    environment_name,
+                    backend,
+                    retain_identity_for_sessions=retain_identity_for_sessions,
+                )
             )
             environment_name, uid = environment_target.name, environment_target.uid
             with tracer.start_as_current_span(

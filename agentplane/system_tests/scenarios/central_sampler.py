@@ -207,7 +207,10 @@ async def session_without_environment_uses_process_tools(
     cluster: Cluster, scripted: ScriptedUpstream, model_id: str
 ) -> None:
     session_id, first_id, process_id = (str(uuid4()) for _ in range(3))
-    async with central_stack(cluster, backend=POD) as deployed, AsyncExitStack() as session_cleanup:
+    async with (
+        central_stack(cluster, backend=POD, retain_identity_for_sessions=True) as deployed,
+        AsyncExitStack() as session_cleanup,
+    ):
         created = await deployed.dispatcher.CreateSession(
             session_dispatcher_pb2.CreateSessionRequest(
                 session_id=session_id,
