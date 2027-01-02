@@ -665,24 +665,37 @@ func (s *Store) finishNested(ctx context.Context, owner Owner, intentID string, 
 		if err != nil {
 			return err
 		}
-		intent, err := intentFor(ctx, tx, intentID)
+		wire, err := proto.Marshal(result)
 		if err != nil {
 			return err
 		}
-		if intent.Generation != owner.Generation || intent.ConversationID != owner.ConversationID {
-			return &LostOwnershipError{Reason: "nested intent belongs to another owner generation"}
-		}
-		if intent.Kind != kind {
-			return protocol.ErrInvalid
-		}
-		if err := settleProtoIntent(ctx, tx, intentID, kind, result); err != nil {
+		count, err := sqlcdb.New(tx).SettleOwnedNestedIntent(ctx, sqlcdb.SettleOwnedNestedIntentParams{
+			IntentID: intentID, ConversationID: conversation.ID, OwnerGeneration: int32(owner.Generation),
+			Kind: string(kind), Wire: wire,
+		})
+		if err != nil {
 			return err
+		}
+		if count == 0 {
+			// Keep the distinction between missing, stale, wrong-kind and already
+			// settled intents without rereading a successful write.
+			intent, err := intentFor(ctx, tx, intentID)
+			if err != nil {
+				return err
+			}
+			if intent.Generation != owner.Generation || intent.ConversationID != owner.ConversationID {
+				return &LostOwnershipError{Reason: "nested intent belongs to another owner generation"}
+			}
+			if intent.Kind != kind {
+				return protocol.ErrInvalid
+			}
+			return protocol.ErrPrecondition
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
 		if err != nil {
 			return err
 		}
-		return s.recordEvidence(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_RESULT, result)
+		return s.recordEvidence(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_RESULT, result)
 	})
 }
 

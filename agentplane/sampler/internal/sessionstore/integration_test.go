@@ -117,6 +117,35 @@ var fixtureProcessStart = &executorintent.Request{
 	Operation: &executorintent.Request_StartProcess{StartProcess: &executorpb.StartProcessRequest{ProcessId: "fixture-process"}},
 }
 
+func TestFinishExecutorIntentFencesConversationKindAndDuplicate(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	ctx := t.Context()
+	intent, err := store.RecordExecutorIntent(ctx, owner, &executorintent.Request{
+		Operation: &executorintent.Request_ReadProcess{ReadProcess: &executorpb.ReadProcessRequest{ProcessId: "fixture-target"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := claim(t, store, openSessionForStore(t, store, ""))
+	result := &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_COMPLETED}
+	var lost *LostOwnershipError
+	if err := store.FinishExecutorIntent(ctx, other, intent, result); !errors.As(err, &lost) {
+		t.Fatalf("foreign owner settled executor intent: %v", err)
+	}
+	if err := store.FinishExecutorIntent(ctx, owner, uuid.NewString(), result); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("missing executor intent: %v", err)
+	}
+	if err := store.FinishProcessInterruptIntent(ctx, owner, intent, &intentrecord.ProcessInterruptResult{}); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("wrong operation settled executor intent: %v", err)
+	}
+	if err := store.FinishExecutorIntent(ctx, owner, intent, result); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishExecutorIntent(ctx, owner, intent, result); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("duplicate settlement: %v", err)
+	}
+}
+
 func TestFinishNestedCancellationNamesTransactionAndAttemptedLock(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	session := openSessionForStore(t, store, "")

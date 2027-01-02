@@ -80,6 +80,20 @@ WHERE e.session_id = sqlc.arg(session_id) AND e.cell_id = sqlc.arg(cell_id) AND 
     AND e.kind = 'call'
 FOR UPDATE OF c;
 
+-- name: LockCodeModeToolSettlement :one
+-- Read the linked evidence under the same owner and cell fence used to write the reply.
+SELECT COALESCE(l.intent_id::text, '')::text AS linked_intent_id,
+    COALESCE(i.conversation_id = sqlc.arg(conversation_id) AND i.effect_kind = 'tool', false)::bool AS valid_intent,
+    i.result_proto AS previous_evidence,
+    (c.finished_at IS NOT NULL)::bool AS finished
+FROM code_mode_cell_event e
+JOIN code_mode_cell c ON (c.session_id, c.cell_id) = (e.session_id, e.cell_id)
+LEFT JOIN code_mode_call_intent l ON (l.session_id, l.cell_id, l.seq) = (e.session_id, e.cell_id, e.seq)
+LEFT JOIN sampler_intent i ON i.id = l.intent_id
+WHERE e.session_id = sqlc.arg(session_id) AND e.cell_id = sqlc.arg(cell_id) AND e.seq = sqlc.arg(seq)
+    AND e.kind = 'call'
+FOR UPDATE OF c;
+
 -- name: LinkCodeModeToolIntent :exec
 INSERT INTO code_mode_call_intent (session_id, cell_id, seq, intent_id) VALUES ($1, $2, $3, $4);
 

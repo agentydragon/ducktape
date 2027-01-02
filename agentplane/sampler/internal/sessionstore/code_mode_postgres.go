@@ -395,26 +395,21 @@ func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled
 			return err
 		}
 		q := sqlcdb.New(tx)
-		call, err := q.LockCodeModeToolCall(ctx, session.ID, settled.CellID, settled.Seq)
+		call, err := q.LockCodeModeToolSettlement(ctx, sqlcdb.LockCodeModeToolSettlementParams{
+			SessionID: session.ID, CellID: settled.CellID, Seq: settled.Seq, ConversationID: conversation.ID,
+		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
 		if err != nil {
 			return err
 		}
-		if call.IntentID != settled.IntentID {
+		if call.LinkedIntentID != settled.IntentID || !call.ValidIntent {
 			return protocol.ErrPrecondition
 		}
-		intent, err := intentFor(ctx, tx, settled.IntentID)
-		if err != nil {
-			return err
-		}
-		if intent.Kind != IntentTool || intent.ConversationID != conversation.ID {
-			return protocol.ErrPrecondition
-		}
-		if intent.resultProto != nil {
+		if call.PreviousEvidence != nil {
 			var previous intentrecord.ToolResult
-			if err := proto.Unmarshal(intent.resultProto, &previous); err != nil {
+			if err := proto.Unmarshal(call.PreviousEvidence, &previous); err != nil {
 				return fmt.Errorf("decode Code Mode tool evidence: %w", err)
 			}
 			if !proto.Equal(settled.Evidence, &previous) {
@@ -449,7 +444,7 @@ func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled
 				return err
 			}
 		}
-		if intent.resultProto != nil {
+		if call.PreviousEvidence != nil {
 			return nil
 		}
 		if err := settleProtoIntent(ctx, tx, settled.IntentID, IntentTool, settled.Evidence); err != nil {
