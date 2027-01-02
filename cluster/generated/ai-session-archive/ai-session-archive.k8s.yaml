@@ -335,6 +335,7 @@ spec:
                     - ALL
           nodeSelector:
             topology.kubernetes.io/zone: hil-ovh
+            storage.allegedly.works/tier: ssd
           restartPolicy: Never
           securityContext:
             fsGroup: 1000
@@ -343,6 +344,10 @@ spec:
             runAsUser: 1000
             seccompProfile:
               type: RuntimeDefault
+          tolerations:
+            - effect: NoSchedule
+              key: node-role.kubernetes.io/control-plane
+              operator: Exists
           volumes:
             - name: restic-credentials
               secret:
@@ -448,6 +453,7 @@ spec:
                     - ALL
           nodeSelector:
             topology.kubernetes.io/zone: hil-ovh
+            storage.allegedly.works/tier: ssd
           restartPolicy: Never
           securityContext:
             fsGroup: 1000
@@ -456,6 +462,10 @@ spec:
             runAsUser: 1000
             seccompProfile:
               type: RuntimeDefault
+          tolerations:
+            - effect: NoSchedule
+              key: node-role.kubernetes.io/control-plane
+              operator: Exists
           volumes:
             - name: restic-credentials
               secret:
@@ -561,6 +571,7 @@ spec:
                     - ALL
           nodeSelector:
             topology.kubernetes.io/zone: hil-ovh
+            storage.allegedly.works/tier: ssd
           restartPolicy: Never
           securityContext:
             fsGroup: 1000
@@ -569,6 +580,10 @@ spec:
             runAsUser: 1000
             seccompProfile:
               type: RuntimeDefault
+          tolerations:
+            - effect: NoSchedule
+              key: node-role.kubernetes.io/control-plane
+              operator: Exists
           volumes:
             - name: restic-credentials
               secret:
