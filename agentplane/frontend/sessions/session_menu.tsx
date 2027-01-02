@@ -8,7 +8,7 @@ import { useFrontendConfig } from "../app_config/frontend_config";
 import { langfuseEnvironmentTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useIdentityResolution } from "../references/directory";
-import { EnvironmentLink, SessionLink } from "../references/links";
+import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
 import { displayableError } from "../transport/client";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { harnessBehavior } from "./harness_behavior";
@@ -55,6 +55,15 @@ function SessionDetailMenuItems({ onOptions, onExecutorEnvironments }: SessionDe
   );
 }
 
+function SessionIdentityLabel({ sessionItem }: { sessionItem: SessionListItem }): JSX.Element | null {
+  const identity = sessionItem.session?.identity;
+  return identity?.uid ? (
+    <Menu.Label>
+      Identity: <IdentityLink uid={identity.uid} recordedName={identity.name} />
+    </Menu.Label>
+  ) : null;
+}
+
 /** A Session's Dispatcher controls do not depend on its History window. */
 export function SessionMenuFallback({
   sessionItem,
@@ -63,6 +72,7 @@ export function SessionMenuFallback({
   return (
     <TopbarActions>
       <SessionMenu>
+        <SessionIdentityLabel sessionItem={sessionItem} />
         <SessionDetailMenuItems {...details} />
         <SessionArchiveMenuItem sessionItem={sessionItem} />
       </SessionMenu>
@@ -159,6 +169,7 @@ export function SessionMenuItems({
           <Menu.Label>
             Environment: {environmentUid ? <EnvironmentLink uid={environmentUid} /> : "Unavailable"}
           </Menu.Label>
+          <SessionIdentityLabel sessionItem={sessionItem} />
           <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
         </>
       )}

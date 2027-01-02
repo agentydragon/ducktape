@@ -526,7 +526,8 @@ placement UID, including a central sampler's executor UID when present. Without 
 they show the short UID. A central sampler Session with no placement UID appears under **No
 Environment**. Its composer does not depend on the Environment watch; input still goes to Dispatcher
 by Session ID. Session search and the notification drawer resolve Environment names from inventory.
-A Session never links to a same-name replacement of its Environment.
+A Session never links to a same-name replacement of its Environment. **More** also links to the
+Identity recorded on the Session, by UID, even when there is no Environment.
 
 An Environment's Sessions tab combines exact-UID live placement with the Sessions History reports
 for that UID. Load more pages History on demand. Dispatcher and Environment watches still supply
