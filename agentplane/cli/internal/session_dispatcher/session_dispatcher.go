@@ -17,7 +17,7 @@ import (
 )
 
 const dispatcherHelp = `Calls the SessionDispatcherService entry in AGENTPLANE_RPC_SERVICES.
-These commands operate on existing Environments and use the Dispatcher's caller authorization.
+These commands use the Dispatcher's caller authorization.
 For combined Dispatcher and History reads, use agentplane guide /actions/session_delegation.md.`
 
 func (a *commands) dispatcherCommand() *cobra.Command {
@@ -34,16 +34,18 @@ func (a *commands) createSessionCommand() *cobra.Command {
 	var setupScriptSet bool
 	command := &cobra.Command{
 		Use:   "create SESSION_ID [--environment NAME | --environment-uid UID] --spec JSON|@FILE|- --identity-uid UID [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
-		Short: "Create a Session in an existing Environment",
+		Short: "Create a Session",
 		Long: `Calls SessionDispatcherService.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
---spec is a SessionSpec in ProtoJSON and chooses the placement kind. Pin the Environment UID in the
-placement or with --environment-uid. Use --environment NAME only for discovery without a UID.
+--spec is a SessionSpec in ProtoJSON and chooses the placement kind. To create a Sampler Session
+without an Environment, use {"placement":{"centralSamplerV1":{}}} and omit cwd, --setup-script and
+both Environment flags. For a Session with an Environment, pin its UID in the placement or with
+--environment-uid. Use --environment NAME only for discovery without a UID.
 Always pass --identity-uid UID, even for your own Identity.
-The Dispatcher checks both UIDs under the current caller's authority.
+The Dispatcher checks the supplied UIDs under the current caller's authority.
 --additional-instructions appends standing context to spec.instructions, separated by a blank line.
 Send model input separately with submit-input. A setup script may execute during materialization.
 After an unknown outcome, use the sessions/GetSession Action with the same SESSION_ID. Use the
-exact Environment and Identity UIDs from the original request if a retry is needed.
+original placement and Identity UID if a retry is needed.
 The command prints the Session resource and materialization status reported by Dispatcher.`,
 		Args: cobra.ExactArgs(1),
 		PreRunE: func(cmd *cobra.Command, args []string) error {
@@ -88,7 +90,8 @@ The command prints the Session resource and materialization status reported by D
 			if environment != "" && uid != "" {
 				return invocation.UsageFailure("omit --environment when specifying an Environment UID")
 			}
-			if environment == "" && uid == "" {
+			withoutEnvironment := environment == "" && uid == ""
+			if withoutEnvironment && !sessionplacement.HasNoExecutor(placement) {
 				return invocation.UsageFailure("Environment UID or name is required")
 			}
 			if setupScriptSet {
@@ -98,7 +101,7 @@ The command prints the Session resource and materialization status reported by D
 				}
 				request.SetupScript = new(string(contents))
 			}
-			discovered := uid == ""
+			discovered := environment != ""
 			if discovered {
 				uid, err = a.discoverEnvironmentUID(ctx, environment, identityUID)
 				if err != nil {
@@ -107,7 +110,7 @@ The command prints the Session resource and materialization status reported by D
 			}
 			if hosted := placement.GetEnvironmentHosted(); hosted != nil {
 				hosted.EnvironmentUid = uid
-			} else {
+			} else if !withoutEnvironment {
 				placement.GetCentralSamplerV1().ExecutorEnvironmentUid = &uid
 			}
 			response, err := client.CreateSession(ctx, request)
