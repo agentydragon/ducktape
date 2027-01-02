@@ -34,6 +34,7 @@ type Session struct {
 	WakeFromIncarnation  *string
 	WakeRequestedAt      *time.Time
 	Spec                 *sessionpb.SessionSpec
+	Options              *dispatcherpb.SessionOptions
 	SetupScript          *string
 	State                dispatcherpb.SessionStatus_Materialization
 	Reason               string
@@ -93,6 +94,10 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	}
 	o.Spec, err = storedSpec(r.Spec)
 	if err != nil {
+		return nil, err
+	}
+	o.Options = &dispatcherpb.SessionOptions{}
+	if err := proto.Unmarshal(r.Options, o.Options); err != nil {
 		return nil, err
 	}
 	o.Placement = placement.PlacementOf(o.Spec)
@@ -161,7 +166,7 @@ func lockSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, cal
 
 // CreateSessionWithAdmissionCheck stores the immutable execution Identity separately from the verified
 // caller attribution. Retrying a concurrently inserted session requires retained read authority.
-func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, environmentUID string, placement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
+func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, environmentUID string, placement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, options *dispatcherpb.SessionOptions, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
 	if callerAttribution(caller) == nil {
 		return nil, errors.New("creator identity is required")
 	}
@@ -171,7 +176,7 @@ func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, 
 	if identity := execution.Identity; identity != nil && identity.GetUid() == "" {
 		return nil, errors.New("execution identity requires a UID")
 	}
-	return s.openSession(ctx, sessionID, environmentUID, placement, spec, setupScript, execution, caller, check)
+	return s.openSession(ctx, sessionID, environmentUID, placement, spec, setupScript, options, execution, caller, check)
 }
 
 // AuthorizeCreateRetry adds exact creator recovery for Identity-created Sessions. It is used only
@@ -208,7 +213,7 @@ func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
 	return spec, nil
 }
 
-func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID string, spec *sessionpb.SessionSpec, setupScript *string) error {
+func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID string, spec *sessionpb.SessionSpec, setupScript *string, options *dispatcherpb.SessionOptions) error {
 	if spec == nil || identityUID == "" || o.ExecutionIdentity.GetUid() != identityUID || o.Placement != placement || !ptr.Equal(o.SetupScript, setupScript) {
 		return ErrSessionConflict
 	}
@@ -225,13 +230,20 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID
 	if sessionplacement.TargetUID(spec.Placement) == "" {
 		return ErrSessionConflict
 	}
-	if !proto.Equal(original, spec) {
+	if !proto.Equal(original, spec) || !proto.Equal(o.Options, normalizedOptions(options)) {
 		return ErrSessionConflict
 	}
 	return nil
 }
 
-func (s *Store) openSession(ctx context.Context, sessionID, environmentUID string, sessionPlacement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
+func normalizedOptions(options *dispatcherpb.SessionOptions) *dispatcherpb.SessionOptions {
+	if options == nil {
+		return &dispatcherpb.SessionOptions{}
+	}
+	return options
+}
+
+func (s *Store) openSession(ctx context.Context, sessionID, environmentUID string, sessionPlacement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, options *dispatcherpb.SessionOptions, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
 	if sessionID == "" || spec == nil {
 		return nil, errors.New("session_id and spec are required")
 	}
@@ -248,6 +260,10 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 		return nil, errors.New("Session placement does not match executor projection")
 	}
 	data, err := Wire(spec)
+	if err != nil {
+		return nil, err
+	}
+	optionsData, err := Wire(normalizedOptions(options))
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +284,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 			if err := existing.AuthorizeCreateRetry(caller); err != nil {
 				return err
 			}
-			if err := existing.MatchRequest(sessionPlacement, execution.Identity.GetUid(), spec, setupScript); err != nil {
+			if err := existing.MatchRequest(sessionPlacement, execution.Identity.GetUid(), spec, setupScript, options); err != nil {
 				return err
 			}
 			result = existing
@@ -287,7 +303,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 			return err
 		}
 		err = q.InsertSession(ctx, sqlcdb.InsertSessionParams{
-			SessionID: sessionID, EnvironmentUID: environmentUID, Spec: data,
+			SessionID: sessionID, EnvironmentUID: environmentUID, Spec: data, Options: optionsData,
 			SetupScript: ptrString(setupScript), StateValue: int32(SessionWaitingState),
 			Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
 			ExecutionIdentityUID: execution.Identity.GetUid(), CreatorIdentityUID: attribution.identityUID,

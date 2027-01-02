@@ -16,6 +16,7 @@ import "agentplane/proto/session.proto";
 import "agentplane/proto/browser_access.proto";
 import "google/protobuf/timestamp.proto";
 import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
 
 // One RPC per command, mirroring the runner's. Each stores the command durably and answers with its
 // `Dispatch` in `DELIVERY_STATE_QUEUED_IN_DISPATCHER`, or fail `NOT_FOUND` for an Environment that does not exist;
@@ -137,6 +138,10 @@ service SessionDispatcherService {
       effect: EFFECT_WRITE
       description: "Attach a detached Session to an Environment by UID. Retry only the same generation and UID after an uncertain result."
     };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Operator only. Applies just the named mutable options; an empty mask makes no change.
+  rpc UpdateSessionOptions(UpdateSessionOptionsRequest) returns (UpdateSessionOptionsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
@@ -566,7 +571,12 @@ message CreateSessionRequest {
     },
     (agentplane.proto.agent_field_description) = "Required. Supply the execution Identity UID even for yourself."
   ];
+  // Only the operator may explicitly supply initial options.
+  SessionOptions options = 11 [(agentplane.proto.action_omit) = true];
 }
+
+// Typed options on the Dispatcher Session record. Each feature adds its own field.
+message SessionOptions {}
 
 // The current materialization of a Session by its placement owner. Acceptance is durable owner
 // admission, not proof of harness readiness or completion.
@@ -667,6 +677,7 @@ message Session {
   // Durable native handoff reservation for the current placement generation.
   // While present, retries are pinned to this destination until completion.
   SessionHandoff handoff = 18;
+  SessionOptions options = 19;
 }
 
 message SessionHandoff {
@@ -725,6 +736,16 @@ message AttachSessionRequest {
 }
 
 message AttachSessionResponse {
+  Session session = 1;
+}
+
+message UpdateSessionOptionsRequest {
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  SessionOptions options = 2 [(buf.validate.field).required = true];
+  google.protobuf.FieldMask update_mask = 3 [(buf.validate.field).required = true];
+}
+
+message UpdateSessionOptionsResponse {
   Session session = 1;
 }
 

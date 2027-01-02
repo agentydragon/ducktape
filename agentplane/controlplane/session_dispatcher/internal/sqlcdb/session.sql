@@ -91,10 +91,10 @@ ORDER BY session_record.session_id FOR UPDATE OF session_record;
 
 -- name: InsertSession :exec
 INSERT INTO session_record
-    (session_id, environment_uid, spec, setup_script, state_value, traceparent, created_at, updated_at, wake_assessment,
+    (session_id, environment_uid, spec, options, setup_script, state_value, traceparent, created_at, updated_at, wake_assessment,
      execution_identity_uid, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
      service_spiffe_id, delegated_identity_uid, action_request_id, action_execution_id)
-VALUES (sqlc.arg(session_id), sqlc.arg(environment_uid), sqlc.arg(spec), sqlc.narg(setup_script),
+VALUES (sqlc.arg(session_id), sqlc.arg(environment_uid), sqlc.arg(spec), COALESCE(sqlc.arg(options)::bytea, ''::bytea), sqlc.narg(setup_script),
     sqlc.arg(state_value), sqlc.arg(traceparent), now(), now(), sqlc.arg(wake_assessment),
     sqlc.arg(execution_identity_uid)::uuid,
     sqlc.narg(creator_identity_uid), sqlc.narg(creator_identity_pod_name), sqlc.narg(creator_identity_pod_uid),

@@ -44,7 +44,7 @@ func testStoreCaller() store.ServiceCaller { return store.ServiceCaller{SPIFFEID
 
 func createSessionForCaller(s *store.Store, ctx context.Context, sessionID, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller store.Caller) (*store.Session, error) {
 	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentUID, testPlacement(spec, environmentUID),
-		spec, setupScript, store.SessionExecution{Identity: executionIdentity}, caller, nil)
+		spec, setupScript, nil, store.SessionExecution{Identity: executionIdentity}, caller, nil)
 }
 
 func expireSessionLease(t *testing.T, queueStore *store.Store, owner store.SessionOwner) {

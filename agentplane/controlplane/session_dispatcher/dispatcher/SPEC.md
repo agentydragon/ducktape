@@ -212,7 +212,7 @@ providers retry their appends. Reads stay available.
   Identity creator can recover its receipt only when the retained creator Identity UID matches. An
   unauthorized caller gets `NOT_FOUND` without conflict details. The comparison is shared with
   transactional creation and includes the original Environment UID, named Identity, deterministic spec
-  bytes and optional setup bytes. Dispatcher requires direct placement UIDs and rejects the retired nested
+  bytes, optional setup bytes, and initial Session options. Dispatcher requires direct placement UIDs and rejects the retired nested
   target even when a matching UID is present. A handoff retains the original creation bytes.
   Matching retries do not consult live environment inventory or change materialization,
   attribution or wake state. Delegated calls still pass middleware's current
@@ -269,6 +269,18 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
   repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
   (a bind holds a shared gate from register to commit, a sync the exclusive one), so a sync never sweeps a claim whose
   Session has not committed yet. Another replica's uncommitted claim can be swept and is restored by the next sync.
+
+## Session options
+
+`SessionOptions` is a typed protobuf message on the Dispatcher Session record, stored as binary protobuf
+in PostgreSQL. `GetSession`, `ListSessions`, and `WatchSessions` return it in the authorized Session
+projection. Omission at creation is equivalent to the default empty message.
+
+Only the App acting for its authenticated operator may explicitly set options in `CreateSession`
+or call `UpdateSessionOptions`. Execution ownership, Session grants and approved Sessions admin
+Actions do not confer that authority. The update requires options and an explicit field mask;
+paths not in the schema or not declared mutable fail `INVALID_ARGUMENT`. The initial message has no fields.
+An empty mask returns the current record without incrementing its version or publishing a change.
 
 ## LLM route grants
 

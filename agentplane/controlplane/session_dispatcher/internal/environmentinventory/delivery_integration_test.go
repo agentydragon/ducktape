@@ -195,7 +195,7 @@ func (f *deliveryFixture) create(t *testing.T) string {
 	t.Helper()
 	id := uuid.NewString()
 	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, f.environment.GetUid())}
-	_, err := f.queueStore.CreateSessionWithAdmissionCheck(f.ctx, id, f.environment.GetUid(), placement.PlacementOf(spec), spec, nil, store.SessionExecution{Identity: f.identity}, store.ServiceCaller{SPIFFEID: peertls.AppURI}, nil)
+	_, err := f.queueStore.CreateSessionWithAdmissionCheck(f.ctx, id, f.environment.GetUid(), placement.PlacementOf(spec), spec, nil, nil, store.SessionExecution{Identity: f.identity}, store.ServiceCaller{SPIFFEID: peertls.AppURI}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,6 +22,7 @@ proto_library(
         "//agentplane/proto:session_proto",
         "//agentplane/subscriptions/api:notifications_proto",
         "@protobuf//:empty_proto",
+        "@protobuf//:field_mask_proto",
         "@protobuf//:timestamp_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
