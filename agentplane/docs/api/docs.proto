@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package agentplane.docs;
+
+import "agentplane/proto/action.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/docs/api/docspb";
+
+service DocsService {
+  rpc GetGuide(GetGuideRequest) returns (GetGuideResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read a published Agentplane workflow guide as Markdown. Omit path for /index.md and copy any path listed in the index to read that guide. For current permissions and operations, consult the service that owns them."
+    };
+  }
+}
+
+message GetGuideRequest {
+  string path = 1 [
+    (buf.validate.field).string = {max_len: 256, pattern: "^($|(/[a-z][a-z0-9_]*)+\\.md$)"},
+    (agentplane.proto.agent_field_description) = "Absolute Markdown path exactly as listed in the index, or empty for /index.md."
+  ];
+}
+
+message GetGuideResponse {
+  // The resolved path, including /index.md when omitted.
+  string path = 1;
+  string markdown = 2;
+}

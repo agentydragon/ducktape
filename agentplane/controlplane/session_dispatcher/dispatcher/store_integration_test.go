@@ -1113,6 +1113,77 @@ func TestSamplerSessionWithoutEnvironmentDeliversMailboxNotice(t *testing.T) {
 	}
 }
 
+func TestSamplerSessionWithoutEnvironmentRejectsDeletedIdentity(t *testing.T) {
+	ctx := admitted(t)
+	queueStore := testStore(t, 3)
+	identity := testExecutionIdentity()
+	names := identityNames(identity)
+	lookup := func(uid string) (auth.Identity, bool, error) { return names(uid) }
+	service, err := NewService(&Service{
+		IdentityNames: lookup, Store: queueStore, DispatcherServices: sets.New(peertls.AppURI),
+		CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("test-sampler")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() string {
+		t.Helper()
+		request := &dispatcherpb.CreateSessionRequest{
+			SessionId: uuid.NewString(), IdentityUid: new(identity.GetUid()),
+			Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{
+				Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}},
+			}},
+		}
+		if _, err := service.CreateSession(ctx, request); err != nil {
+			t.Fatal(err)
+		}
+		return request.SessionId
+	}
+	materialized, waiting := open(), open()
+	runtime := &acceptingRuntime{calls: make(chan string, 3)}
+	worker, err := NewDeliveryWorker(&DeliveryWorker{Store: queueStore, IdentityNames: lookup, Delivery: runtime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker.init()
+	defer worker.queue.ShutDown()
+	if err := worker.processSession(ctx, materialized); err != nil {
+		t.Fatal(err)
+	}
+	if len(runtime.calls) != 1 || <-runtime.calls != "opening:"+materialized {
+		t.Fatal("live Identity did not reach the Sampler for opening")
+	}
+	queued := &dispatcherpb.SubmitInputRequest{SessionId: materialized, CommandId: uuid.NewString(), Text: "keep this queued"}
+	if _, err := service.SubmitInput(ctx, queued); err != nil {
+		t.Fatal(err)
+	}
+
+	names = identityNames()
+	refused := &dispatcherpb.SubmitInputRequest{SessionId: materialized, CommandId: uuid.NewString(), Text: "refuse this input"}
+	if _, err := service.SubmitInput(ctx, refused); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("enqueue after Identity deletion: %v, want FailedPrecondition", err)
+	}
+	if _, err := queueStore.GetDispatch(ctx, refused.GetCommandId()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("refused command was recorded: %v", err)
+	}
+	for _, id := range []string{materialized, waiting} {
+		if err := worker.processSession(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dispatch, err := queueStore.GetDispatch(ctx, queued.GetCommandId())
+	if err != nil || dispatch.State != store.FailedState || dispatch.Reason != "execution_identity_deleted" {
+		t.Fatalf("queued dispatch = %+v, %v; want failure for deleted Identity", dispatch, err)
+	}
+	session, err := queueStore.GetSession(ctx, waiting)
+	if err != nil || session.State != store.SessionFailedState || session.Reason != "execution_identity_deleted" {
+		t.Fatalf("queued opening = %+v, %v; want failure for deleted Identity", session, err)
+	}
+	if len(runtime.calls) != 0 {
+		t.Fatal("work reached the Sampler after Identity deletion")
+	}
+}
+
 func TestCreateSessionRejectsNonCanonicalUUIDBeforeRecording(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)

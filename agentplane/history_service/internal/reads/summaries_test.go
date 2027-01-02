@@ -76,14 +76,20 @@ func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 	f := newFixture(t)
 	sessionID := f.session(t, f.history, uniqueEnvironmentUID("columns-"))
+	firstExecutor, secondExecutor := uuid.New(), uuid.New()
 	moment := func(seconds int) time.Time { return testOrigin.Add(time.Duration(seconds) * time.Second) }
 	if _, err := f.db.Exec(`UPDATE session_history_summary SET first_event_at = $2, last_event_at = $3,
-		last_model_activity_at = $4, idle_since = $5, last_turn_status = $6 WHERE session_id = $1`,
-		sessionID, moment(1), moment(2), moment(3), moment(4), int32(eventpb.TurnStatus_TURN_STATUS_COMPLETED)); err != nil {
+		last_model_activity_at = $4, idle_since = $5, last_turn_status = $6,
+		executor_environment_uids = ARRAY[$7::uuid, $8::uuid] WHERE session_id = $1`,
+		sessionID, moment(1), moment(2), moment(3), moment(4), int32(eventpb.TurnStatus_TURN_STATUS_COMPLETED), firstExecutor, secondExecutor); err != nil {
 		t.Fatal(err)
 	}
 
 	got := batch(t, f, sessionID.String())[sessionID.String()]
+
+	if want := idsOf(firstExecutor, secondExecutor); !slices.Equal(got.GetExecutorEnvironmentUids(), want) {
+		t.Fatalf("executor Environment UIDs = %v, want %v", got.GetExecutorEnvironmentUids(), want)
+	}
 
 	times := []time.Time{got.FirstEventAt.AsTime(), got.LastEventAt.AsTime(), got.LastModelActivityAt.AsTime(), got.IdleSince.AsTime()}
 	if want := []time.Time{moment(1), moment(2), moment(3), moment(4)}; !slices.EqualFunc(times, want, time.Time.Equal) {
@@ -249,6 +255,72 @@ func TestFindingSessionsNeedsAnEnvironmentUID(t *testing.T) {
 	f := newFixture(t)
 	if _, err := f.reader.FindSessions(t.Context(), &historypb.FindSessionsRequest{Limit: 1}); !errors.Is(err, storage.ErrInvalidArgument) {
 		t.Errorf("no environment UID: %v, want ErrInvalidArgument", err)
+	}
+}
+
+func TestFindSessionsJoinsExecutorTargetsWithLegacyAttribution(t *testing.T) {
+	f := newFixture(t)
+	targetUID, otherUID := uuid.NewString(), uuid.NewString()
+	owner, foreignOwner := storage.Identity{UID: uuid.NewString()}, storage.Identity{UID: uuid.NewString()}
+	ids := idsOf(uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New())
+	slices.Sort(ids)
+	for i, row := range []struct {
+		owner    storage.Identity
+		legacy   *string
+		executor *string
+	}{
+		{owner: owner, legacy: &targetUID},
+		{owner: foreignOwner, legacy: &targetUID, executor: &targetUID},
+		{owner: owner, executor: &targetUID},
+		{owner: owner, legacy: &targetUID, executor: &targetUID},
+		{owner: owner, legacy: &otherUID, executor: &otherUID},
+	} {
+		if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history
+ (id, last_cursor, environment_uid, execution_identity_uid) VALUES ($1, 0, $2, $3)`,
+			ids[i], row.legacy, row.owner.UID); err != nil {
+			t.Fatal(err)
+		}
+		if row.executor != nil {
+			if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history_summary
+ (session_id, executor_environment_uids) VALUES ($1, ARRAY[$2::uuid])`, ids[i], *row.executor); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	reader := f.reader.WithReadScope(storage.OwnedByIdentity(owner))
+	checkPage := func(after string, wantIDs []string, wantNext string) {
+		t.Helper()
+		page, err := reader.FindSessions(t.Context(), &historypb.FindSessionsRequest{
+			EnvironmentUid: targetUID, AfterSessionId: after, Limit: 2,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gotIDs []string
+		for _, found := range page.Sessions {
+			if found.GetEnvironmentUid() != targetUID {
+				t.Errorf("Session %s matched UID %q, want %q", found.SessionId, found.GetEnvironmentUid(), targetUID)
+			}
+			gotIDs = append(gotIDs, found.SessionId)
+		}
+		if !slices.Equal(gotIDs, wantIDs) || page.NextAfterSessionId != wantNext {
+			t.Errorf("after %q: IDs %v, next %q; want %v, next %q", after, gotIDs, page.NextAfterSessionId, wantIDs, wantNext)
+		}
+	}
+	checkPage("", []string{ids[0], ids[2]}, ids[2])
+	checkPage(ids[2], []string{ids[3]}, "")
+
+	alias := "urn:uuid:" + targetUID
+	if _, err := f.db.ExecContext(t.Context(), `UPDATE session_history SET environment_uid = $2 WHERE id = $1`, ids[0], alias); err != nil {
+		t.Fatal(err)
+	}
+	page, err := reader.FindSessions(t.Context(), &historypb.FindSessionsRequest{EnvironmentUid: alias, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Sessions) != 1 || page.Sessions[0].GetSessionId() != ids[0] || page.Sessions[0].GetEnvironmentUid() != alias {
+		t.Errorf("noncanonical UID %q matched %v, want only the exact legacy UID on Session %s", alias, page.Sessions, ids[0])
 	}
 }
 

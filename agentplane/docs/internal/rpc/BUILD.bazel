@@ -1,0 +1,41 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "rpc",
+    srcs = [
+        "legacy_http.go",
+        "service.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/docs/internal/rpc",
+    visibility = ["//agentplane/docs:__subpackages__"],
+    deps = [
+        "//agentplane/docs/api:docs_go_proto",
+        "//agentplane/grpc/discovery",
+        "//agentplane/identity/auth",
+        "//agentplane/identity/auth:delegation_go_proto",
+        "//agentplane/net/peertls",
+        "@build_buf_go_protovalidate//:protovalidate",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "rpc_test",
+    srcs = ["service_test.go"],
+    embed = [":rpc"],
+    deps = [
+        "//agentplane/docs/api:docs_go_proto",
+        "//agentplane/grpc/requestvalidation",
+        "//agentplane/identity/auth",
+        "//agentplane/identity/auth:delegation_go_proto",
+        "//agentplane/net/peertls",
+        "//agentplane/proto:delegation_go_proto",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/testing/grpcmethods",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//metadata",
+        "@org_golang_google_grpc//status",
+    ],
+)
