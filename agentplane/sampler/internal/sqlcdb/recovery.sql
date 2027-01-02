@@ -126,6 +126,7 @@ SELECT EXISTS (
 -- Work scans select on durable pending work only. The conversation's `stopped` flag stays set after a rejected
 -- turn until the next command is processed, so filtering on it hid queued input whose direct wake reached a
 -- retiring driver or another replica. RecoverableSessions and OwnedWork share this work predicate.
+-- Keep the pool branches in sync with HasCodeModeWork; separate branches match the partial indexes.
 --
 -- A settleable block holds for a blocked Session that nothing outside the Sampler can still change: setup
 -- finished, no cell or process is live, and every unresolved intent is a provider sampling request, which is
@@ -141,12 +142,13 @@ WHERE (c.owner IS NULL OR c.lease_until IS NULL OR c.lease_until <= clock_timest
             OR EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live')
             OR EXISTS (SELECT 1 FROM sampler_process proc
                 WHERE proc.conversation_id = c.id AND proc.status NOT IN ('exited', 'exited_unread', 'abandoned'))
-            OR EXISTS (SELECT 1 FROM code_mode_cell cell WHERE cell.session_id = ss.id AND (
-                cell.finished_at IS NULL OR EXISTS (
-                    SELECT 1 FROM code_mode_cell_event e
-                    WHERE e.session_id = cell.session_id AND e.cell_id = cell.cell_id AND e.kind = 'call'
-                        AND NOT EXISTS (SELECT 1 FROM code_mode_call_result a
-                            WHERE a.session_id = e.session_id AND a.cell_id = e.cell_id AND a.seq = e.seq))))
+            OR EXISTS (SELECT 1 FROM code_mode_cell cell
+                WHERE cell.session_id = ss.id AND cell.claimed_at IS NOT NULL AND cell.finished_at IS NULL)
+            OR EXISTS (SELECT 1 FROM code_mode_cell cell
+                WHERE cell.session_id = ss.id AND cell.claimed_at IS NULL AND cell.finished_at IS NULL)
+            OR EXISTS (SELECT 1 FROM code_mode_cell_event e WHERE e.session_id = ss.id AND e.kind = 'call'
+                AND NOT EXISTS (SELECT 1 FROM code_mode_call_result a
+                    WHERE a.session_id = e.session_id AND a.cell_id = e.cell_id AND a.seq = e.seq))
             OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL))
         OR (ss.blocked AND ss.setup_state = ANY(sqlc.arg(settled_setup_states)::integer[])
             AND NOT EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL
@@ -165,11 +167,12 @@ WHERE ss.blocked = FALSE AND c.owner = ANY(sqlc.arg(tokens)::uuid[]) AND c.lease
         OR EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live')
         OR EXISTS (SELECT 1 FROM sampler_process proc
             WHERE proc.conversation_id = c.id AND proc.status NOT IN ('exited', 'exited_unread', 'abandoned'))
-        OR EXISTS (SELECT 1 FROM code_mode_cell cell WHERE cell.session_id = ss.id AND (
-                cell.finished_at IS NULL OR EXISTS (
-                    SELECT 1 FROM code_mode_cell_event e
-                    WHERE e.session_id = cell.session_id AND e.cell_id = cell.cell_id AND e.kind = 'call'
-                        AND NOT EXISTS (SELECT 1 FROM code_mode_call_result a
-                            WHERE a.session_id = e.session_id AND a.cell_id = e.cell_id AND a.seq = e.seq))))
-            OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL))
+        OR EXISTS (SELECT 1 FROM code_mode_cell cell
+            WHERE cell.session_id = ss.id AND cell.claimed_at IS NOT NULL AND cell.finished_at IS NULL)
+        OR EXISTS (SELECT 1 FROM code_mode_cell cell
+            WHERE cell.session_id = ss.id AND cell.claimed_at IS NULL AND cell.finished_at IS NULL)
+        OR EXISTS (SELECT 1 FROM code_mode_cell_event e WHERE e.session_id = ss.id AND e.kind = 'call'
+            AND NOT EXISTS (SELECT 1 FROM code_mode_call_result a
+                WHERE a.session_id = e.session_id AND a.cell_id = e.cell_id AND a.seq = e.seq))
+        OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL))
 ORDER BY ss.id;
