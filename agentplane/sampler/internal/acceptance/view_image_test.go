@@ -43,12 +43,12 @@ func TestViewImageReadsExecutorFileAndPreparesCellImage(t *testing.T) {
 	}
 	sessionID := h.createSession(t, cwd)
 	h.submitInput(t, sessionID, "view-image", "Look at the image.")
-	h.provider.next(t).respond(customToolCall("view-image", "exec", `const viewed = await tools.view_image({path: "oversized.png"});
+	h.provider.next(t).respond(customToolCall("view-image", "exec", `const viewed = await tools.view_image({environment_uid: "test-environment-uid", path: "oversized.png"});
 text(viewed.detail);
 image(viewed);
 for (const path of ["missing.png", "notes.txt"]) {
   try {
-    await tools.view_image({path});
+    await tools.view_image({environment_uid: "test-environment-uid", path});
   } catch {
     text(`+"`rejected ${path}`"+`);
   }

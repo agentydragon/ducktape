@@ -93,7 +93,7 @@ func TestExecutorContinuesAfterSameEnvironmentResumes(t *testing.T) {
 				}
 				executor := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{samplerSessionID: request.SessionId, environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original"}})
 				executor.environment = map[string]string{}
-				if _, err := executor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo resumed"}`)); err != nil {
+				if _, err := executor.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo resumed"}`)); err != nil {
 					t.Fatal(err)
 				}
 				if commands != 1 || opens != 2 {
@@ -120,7 +120,7 @@ func TestExecutorContinuesAfterSameEnvironmentResumes(t *testing.T) {
 						t.Fatalf("lost old evidence: %+v", process)
 					}
 					before := opens
-					if _, err := executor.Invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":1234,"chars":"x"}`)); err == nil {
+					if _, err := executor.invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":1234,"chars":"x"}`)); err == nil {
 						t.Fatal("old stdin handle was accepted")
 					}
 					if opens != before {
@@ -200,7 +200,7 @@ func TestExecCommandExpectedIncarnationRejectsBeforeWorkspaceSetup(t *testing.T)
 	}
 	executor := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{samplerSessionID: request.SessionId, environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original"}})
 	executor.workspacePrepared.Store(false)
-	_, err := executor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"touch should-not-run","expected_incarnation_uid":"stale-incarnation"}`))
+	_, err := executor.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"touch should-not-run","expected_incarnation_uid":"stale-incarnation"}`))
 	var outcome *ToolOutcomeError
 	if !errors.As(err, &outcome) {
 		t.Fatalf("exec error=%v, want structured stale-incarnation tool rejection", err)
@@ -303,7 +303,7 @@ func TestExecCommandExpectedIncarnationKeepsMatchingRetainedSession(t *testing.T
 		t.Fatal(err)
 	}
 	ready = true
-	if _, err := executor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo retained","expected_incarnation_uid":"original"}`)); err != nil {
+	if _, err := executor.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo retained","expected_incarnation_uid":"original"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if opens != 0 || starts != 1 {
@@ -340,7 +340,7 @@ func TestExecCommandExpectedIncarnationReadFenceAbandonsWithoutReplay(t *testing
 	}
 	executor := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{samplerSessionID: request.SessionId, environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original"}})
 	executor.environment = map[string]string{}
-	_, err := executor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo started once","expected_incarnation_uid":"original"}`))
+	_, err := executor.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo started once","expected_incarnation_uid":"original"}`))
 	var outcome *ToolOutcomeError
 	if !errors.As(err, &outcome) {
 		t.Fatalf("exec error=%v, want structured process/read fence", err)
@@ -435,7 +435,7 @@ func TestExecCommandExpectedIncarnationRebindsOnlyAfterAuthenticatedOpen(t *test
 	executor := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{samplerSessionID: request.SessionId, environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original"}})
 	executor.environment = map[string]string{}
 	executor.workspacePrepared.Store(false)
-	if _, err := executor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo exactly-once","expected_incarnation_uid":"current-incarnation"}`)); err != nil {
+	if _, err := executor.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo exactly-once","expected_incarnation_uid":"current-incarnation"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if starts != 2 || reads != 2 {
@@ -527,7 +527,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	}
 	firstExecutor := newFakeExecutor(t, store, owner, firstClient, fakeExecutorConfig{samplerSessionID: request.SessionId, environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original"}})
 	firstExecutor.workspacePrepared.Store(false)
-	_, err := firstExecutor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo exactly once","expected_incarnation_uid":"candidate"}`))
+	_, err := firstExecutor.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo exactly once","expected_incarnation_uid":"candidate"}`))
 	if err == nil || !strings.Contains(err.Error(), "record verified execution Environment incarnation change") {
 		t.Fatalf("first fenced call error=%v, want failure between acknowledged empty open and durable rebind", err)
 	}
@@ -599,7 +599,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	secondExecutor := newFakeExecutor(t, store, owner, secondClient, fakeExecutorConfig{samplerSessionID: request.SessionId, environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original"}})
 	secondExecutor.environment = map[string]string{}
 	secondExecutor.workspacePrepared.Store(false)
-	if _, err := secondExecutor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo exactly once","expected_incarnation_uid":"candidate"}`)); err != nil {
+	if _, err := secondExecutor.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo exactly once","expected_incarnation_uid":"candidate"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if secondOpens != 1 || secondStarts != 2 || secondReads != 2 {
@@ -617,7 +617,7 @@ func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t 
 		return nil, status.Error(codes.PermissionDenied, "target authorization denied")
 	}}
 	executor := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{samplerSessionID: request.SessionId, environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original"}})
-	_, err := executor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"touch should-not-run","expected_incarnation_uid":"candidate"}`))
+	_, err := executor.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"touch should-not-run","expected_incarnation_uid":"candidate"}`))
 	var outcome *ToolOutcomeError
 	if !errors.As(err, &outcome) || strings.Contains(outcome.Error(), "current_incarnation_uid") || strings.Contains(outcome.Error(), "candidate") {
 		t.Fatalf("authorization failure leaked or accepted incarnation UID: %v", err)

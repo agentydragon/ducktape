@@ -46,7 +46,7 @@ func TestWaitStdinSteeringCompactionAndRestart(t *testing.T) {
 	// Only a TTY process keeps stdin open.
 	sample().respond(
 		responses.Item{Type: responses.ItemReasoning, EncryptedContent: "wait-stdin-opaque-reasoning", Summary: json.RawMessage(`[{"type":"summary_text","text":"Start the terminal."}]`)},
-		customToolCall("start", "exec", `text(await tools.exec_command({cmd: "read line; printf received:%s \"$line\"", tty: true, yield_time_ms: 1}));`),
+		customToolCall("start", "exec", `text(await tools.exec_command({environment_uid: "test-environment-uid", cmd: "read line; printf received:%s \"$line\"", tty: true, yield_time_ms: 1}));`),
 	)
 	exchange := sample()
 	var reasoning []string
@@ -68,9 +68,9 @@ func TestWaitStdinSteeringCompactionAndRestart(t *testing.T) {
 	// An exit code can arrive before the PTY closes. Empty writes drain the remaining output and release the
 	// model-facing handle.
 	exchange.respond(customToolCall("stdin", "exec", fmt.Sprintf(`yield_control();
-let result = await tools.write_stdin({session_id: %d, chars: "hello\n", yield_time_ms: 1000});
+let result = await tools.write_stdin({environment_uid: "test-environment-uid", session_id: %d, chars: "hello\n", yield_time_ms: 1000});
 for (let polls = 0; polls < 3 && result.session_id !== undefined; polls++) {
-  const next = await tools.write_stdin({session_id: result.session_id, chars: "", yield_time_ms: 5000});
+  const next = await tools.write_stdin({environment_uid: "test-environment-uid", session_id: result.session_id, chars: "", yield_time_ms: 5000});
   result = {...next, output: result.output + next.output};
 }
 text(result);`, *process)))

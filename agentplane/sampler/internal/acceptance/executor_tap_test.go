@@ -16,13 +16,14 @@ import (
 // executorTap sits in front of the native executor. It records the sessions the Sampler opens and the processes it
 // starts and reads, and can lose a completed reply, as a dropped connection would after the executor acted.
 type executorTap struct {
-	mu       sync.Mutex
-	sessions []openedSession
-	starts   []*executorpb.StartProcessRequest
-	reads    []*executorpb.ReadProcessRequest
-	lost     []proto.Message
-	lose     func(request, response proto.Message) bool
-	losses   int
+	workspaceRoot string
+	mu            sync.Mutex
+	sessions      []openedSession
+	starts        []*executorpb.StartProcessRequest
+	reads         []*executorpb.ReadProcessRequest
+	lost          []proto.Message
+	lose          func(request, response proto.Message) bool
+	losses        int
 }
 
 // openedSession is an OpenSession request and the status response that answered it.
@@ -91,6 +92,7 @@ func (s *tappedStream) RecvMsg(message any) error {
 func (s *tappedStream) SendMsg(message any) error {
 	if response, ok := message.(*executorpb.OpenSessionResponse); ok && response.GetStatus() != nil {
 		s.tap.mu.Lock()
+		response.WorkspaceRoot = s.tap.workspaceRoot
 		s.tap.sessions = append(s.tap.sessions, openedSession{request: s.request, status: proto.CloneOf(response)})
 		s.tap.mu.Unlock()
 	}

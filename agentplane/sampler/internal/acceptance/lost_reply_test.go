@@ -129,7 +129,7 @@ func TestLostProcessReadReplyResumesTheSameProcessAndCursor(t *testing.T) {
 	sessionID := h.createSession(t, cwd)
 	conversationID := h.conversationID(t, sessionID)
 	h.submitInput(t, sessionID, "read-recovery", "Run one command.")
-	h.provider.next(t).respond(customToolCall("read-recovery", "exec", `text(await tools.exec_command({cmd: "printf x >> fault-marker && printf `+output+`"}));`))
+	h.provider.next(t).respond(customToolCall("read-recovery", "exec", `text(await tools.exec_command({environment_uid: "test-environment-uid", cmd: "printf x >> fault-marker && printf `+output+`"}));`))
 	exchange := h.provider.next(t)
 	if !exchange.inputContains(output) {
 		t.Fatal("the output whose read reply was lost did not reach the model")
@@ -189,7 +189,7 @@ func TestLostReadAfterObservedOutputIsCatchableWithoutReplay(t *testing.T) {
 	conversationID := h.conversationID(t, sessionID)
 	h.submitInput(t, sessionID, "observed-read-fault", "Run one command.")
 	command := "printf x >> fault-marker; printf " + observed + "; while [ ! -e release-fault-page ]; do sleep 0.05; done; printf " + lostOutput
-	h.provider.next(t).respond(customToolCall("observed-read-fault", "exec", `try { await tools.exec_command({cmd: `+string(wiretest.MustMarshalJSON(t, command))+`, yield_time_ms: 10000}); } catch (error) {
+	h.provider.next(t).respond(customToolCall("observed-read-fault", "exec", `try { await tools.exec_command({environment_uid: "test-environment-uid", cmd: `+string(wiretest.MustMarshalJSON(t, command))+`, yield_time_ms: 10000}); } catch (error) {
   const failure = JSON.parse(error.message);
   text(JSON.stringify(failure));
 }`))
@@ -227,7 +227,7 @@ func TestLostReadAfterObservedOutputIsCatchableWithoutReplay(t *testing.T) {
 		failure.RemoteOutcome != "OUTCOME_UNKNOWN" || failure.AutomaticReplay == nil || *failure.AutomaticReplay {
 		t.Fatalf("caught failure = %+v, want the observed output, an unknown outcome and no replay", failure)
 	}
-	exchange.respond(customToolCall("follow-up-after-read-fault", "exec", `text(await tools.exec_command({cmd: "printf y >> continued-marker"}));`))
+	exchange.respond(customToolCall("follow-up-after-read-fault", "exec", `text(await tools.exec_command({environment_uid: "test-environment-uid", cmd: "printf y >> continued-marker"}));`))
 	exchange = h.provider.next(t)
 	exchange.toolOutput(t, "follow-up-after-read-fault")
 	exchange.respond(message(t, "continued after observed read fault"))
@@ -284,8 +284,8 @@ func TestLostProcessStartAckRejectsTheToolAndTheCaughtCallContinues(t *testing.T
 	conversationID := h.conversationID(t, sessionID)
 	h.submitInput(t, sessionID, "start-ack-lost", "Run one command.")
 	h.provider.next(t).respond(customToolCall("start-ack-lost", "exec", `await store("sentinel", "before");
-try { await tools.exec_command({cmd: "printf x >> fault-marker && printf `+marker+`"}); } catch (error) { await store("lost-start-error", error.message); }
-await tools.exec_command({cmd: "printf y >> continued-marker"});
+try { await tools.exec_command({environment_uid: "test-environment-uid", cmd: "printf x >> fault-marker && printf `+marker+`"}); } catch (error) { await store("lost-start-error", error.message); }
+await tools.exec_command({environment_uid: "test-environment-uid", cmd: "printf y >> continued-marker"});
 text(await load("sentinel"));
 text(await load("lost-start-error"));`))
 	exchange := h.provider.next(t)
@@ -313,13 +313,13 @@ func TestUncaughtLostApplyPatchAckReachesTheModelAndTheTurnContinues(t *testing.
 	conversationID := h.conversationID(t, sessionID)
 	h.submitInput(t, sessionID, "uncaught-patch", "Apply one patch.")
 	patch := "*** Begin Patch\n*** Add File: applied.txt\n+" + marker + "\n*** End Patch"
-	h.provider.next(t).respond(customToolCall("uncaught-patch", "exec", `await store("uncaught-sentinel", "persisted"); await tools.apply_patch(`+string(wiretest.MustMarshalJSON(t, patch))+`);`))
+	h.provider.next(t).respond(customToolCall("uncaught-patch", "exec", `await store("uncaught-sentinel", "persisted"); await tools.apply_patch({environment_uid: "test-environment-uid", patch: `+string(wiretest.MustMarshalJSON(t, patch))+`});`))
 	exchange := h.provider.next(t)
 	failed := strings.Join(exchange.toolOutput(t, "uncaught-patch").parts, "\n")
 	if !strings.Contains(failed, "Script failed") || !strings.Contains(failed, "command may have started") {
 		t.Fatalf("cell output %q, want the lost start's failure", failed)
 	}
-	exchange.respond(customToolCall("after-uncaught", "exec", `text(await load("uncaught-sentinel")); await tools.exec_command({cmd: "printf continued >> continued-marker"});`))
+	exchange.respond(customToolCall("after-uncaught", "exec", `text(await load("uncaught-sentinel")); await tools.exec_command({environment_uid: "test-environment-uid", cmd: "printf continued >> continued-marker"});`))
 	exchange = h.provider.next(t)
 	if output := exchange.toolOutput(t, "after-uncaught"); !slices.Contains(output.parts, "persisted") {
 		t.Fatalf("cell output %q, want the stored value", output.parts)

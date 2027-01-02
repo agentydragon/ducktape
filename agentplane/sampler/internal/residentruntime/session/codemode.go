@@ -24,8 +24,7 @@ import (
 )
 
 type CodeMode struct {
-	perCommandEnvironment bool
-	budgets               samplersettings.ToolBudgets
+	budgets samplersettings.ToolBudgets
 	*codemode.Session
 	store            *sessionstore.Store
 	owner            sessionstore.Owner

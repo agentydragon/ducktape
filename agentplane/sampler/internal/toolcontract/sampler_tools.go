@@ -7,6 +7,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
+const environmentUIDDoc = "Environment UID from ListEnvironments. For a process, use the UID where it started."
+
 const outputTokenBudgetPropertyDoc = "Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."
 
 func schemaString(description string) protocol.JSONSchema {
@@ -37,7 +39,7 @@ func execOutputSchema() *protocol.JSONSchema {
 }
 
 // ExecCommandDefinition is upstream's Linux exec_command for Agentplane's wrapped-Codex
-// configuration: one remote environment (no environment_id), login shells allowed (default
+// configuration: the caller supplies environment_uid, login shells allowed (default
 // allow_login_shell, so `login` is offered) and unified_exec_tty on.
 // Deviation: upstream always offers the approval parameters `sandbox_permissions`, `justification`
 // and `prefix_rule`; they are omitted because Agentplane's Environment, egress and Action Service own
@@ -49,11 +51,12 @@ func ExecCommandDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 		Name: "exec_command", ToolName: protocol.ToolName{Name: "exec_command"},
 		Description: "Runs a command in the Environment using pipes by default or a PTY when requested. Returns output and a session ID if more interaction is available.", Kind: "function",
 		InputSchema: &protocol.JSONSchema{
-			Type: "object", Required: []string{"cmd"}, AdditionalProperties: &closed,
+			Type: "object", Required: []string{"cmd", "environment_uid"}, AdditionalProperties: &closed,
 			Properties: map[string]protocol.JSONSchema{
+				"environment_uid":          schemaString(environmentUIDDoc),
 				"cmd":                      schemaString("Shell command to execute."),
 				"expected_incarnation_uid": schemaString("Optional execution Environment incarnation UID from authorized environment inspection. Rejects this command if the target has changed incarnation."),
-				"workdir":                  schemaString("Working directory for the command. Defaults to the turn cwd."),
+				"workdir":                  schemaString("Working directory for the command. Defaults to the Environment's workspace root."),
 				"tty":                      schemaBoolean("True allocates a PTY for the command; false or omitted uses plain pipes."),
 				"yield_time_ms":            schemaNumber(fmt.Sprintf("Wait before yielding output. Defaults to %d ms; effective range is 250-%d ms.", min(10_000, b.ForegroundYieldMS), b.ForegroundYieldMS)),
 				"max_output_tokens":        schemaNumber(outputTokenBudgetPropertyDoc),
@@ -72,8 +75,9 @@ func WriteStdinDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 		Name: "write_stdin", ToolName: protocol.ToolName{Name: "write_stdin"},
 		Description: "Writes characters to an existing unified exec session and returns recent output.", Kind: "function",
 		InputSchema: &protocol.JSONSchema{
-			Type: "object", Required: []string{"session_id"}, AdditionalProperties: &closed,
+			Type: "object", Required: []string{"session_id", "environment_uid"}, AdditionalProperties: &closed,
 			Properties: map[string]protocol.JSONSchema{
+				"environment_uid":   schemaString(environmentUIDDoc),
 				"session_id":        schemaNumber("Identifier of the unified exec session, including one with output still open after exit."),
 				"chars":             schemaString("Bytes to write to stdin. Defaults to empty, which polls without writing."),
 				"yield_time_ms":     schemaNumber(fmt.Sprintf("Wait before yielding output. Non-empty writes default to 250 ms and cap at %d ms; empty polls wait 5000-%d ms.", b.ForegroundYieldMS, b.BackgroundYieldMS)),
@@ -95,8 +99,10 @@ func ViewImageDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 		Description: fmt.Sprintf("View a local image file from the filesystem when visual inspection is needed. File limit: %d bytes. Images emitted to the prompt are limited to %d base64 bytes each.", b.ViewImageBytes, b.PromptImageInputBytes),
 		Kind:        "function",
 		InputSchema: &protocol.JSONSchema{
-			Type: "object", Required: []string{"path"}, AdditionalProperties: &closed,
-			Properties: map[string]protocol.JSONSchema{"path": schemaString("Local filesystem path to an image file.")},
+			Type: "object", Required: []string{"path", "environment_uid"}, AdditionalProperties: &closed,
+			Properties: map[string]protocol.JSONSchema{
+				"environment_uid": schemaString(environmentUIDDoc), "path": schemaString("Local filesystem path to an image file."),
+			},
 		},
 		OutputSchema: &protocol.JSONSchema{
 			Type: "object", Required: []string{"image_url", "detail"}, AdditionalProperties: &closed,
@@ -106,38 +112,29 @@ func ViewImageDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 }
 
 // Definitions builds the sampler's native provider tool definitions.
-func Definitions(b settings.ToolBudgets, perCommandEnvironment bool) []protocol.CodeToolDefinition {
-	definitions := []protocol.CodeToolDefinition{
+func Definitions(b settings.ToolBudgets) []protocol.CodeToolDefinition {
+	closed := false
+	return []protocol.CodeToolDefinition{
 		ExecCommandDefinition(b), WriteStdinDefinition(b),
-		{Name: "apply_patch", ToolName: protocol.ToolName{Name: "apply_patch"}, Description: "Apply a Codex *** Begin Patch / *** End Patch patch through upstream apply-patch.", Kind: "freeform"},
+		{
+			Name: "apply_patch", ToolName: protocol.ToolName{Name: "apply_patch"}, Kind: "function",
+			Description: "Apply a Codex *** Begin Patch / *** End Patch patch through upstream apply-patch.",
+			InputSchema: &protocol.JSONSchema{
+				Type: "object", Required: []string{"patch", "environment_uid"}, AdditionalProperties: &closed,
+				Properties: map[string]protocol.JSONSchema{
+					"environment_uid": schemaString(environmentUIDDoc),
+					"patch":           schemaString("The complete patch text."),
+				},
+			},
+		},
 		ViewImageDefinition(b),
 		// TODO: update_plan, which Codex also nests. Action tools come from the live catalog.
 	}
-	if !perCommandEnvironment {
-		return definitions
-	}
-	closed := false
-	for i := range definitions {
-		tool := &definitions[i]
-		switch tool.Name {
-		case "apply_patch":
-			tool.Kind = "function"
-			tool.InputSchema = &protocol.JSONSchema{
-				Type: "object", Required: []string{"patch"}, AdditionalProperties: &closed,
-				Properties: map[string]protocol.JSONSchema{"patch": schemaString("The complete patch text.")},
-			}
-		case "exec_command":
-			tool.InputSchema.Properties["workdir"] = schemaString("Working directory for this command. Defaults to the Environment's workspace root.")
-		}
-		tool.InputSchema.Properties["environment_uid"] = schemaString("Environment UID from ListEnvironments. For a process, use the UID where it started.")
-		tool.InputSchema.Required = append(tool.InputSchema.Required, "environment_uid")
-	}
-	return definitions
 }
 
 // ModelSurface assembles and validates the provider-facing model surface from the native tools.
-func ModelSurface(encoding protocol.ExecEncoding, b settings.ToolBudgets, perCommandEnvironment bool) (protocol.ToolSurface, error) {
-	description, err := ExecToolDescription(Definitions(b, perCommandEnvironment), encoding, b.CodeModeDefaultOutputTokens, perCommandEnvironment)
+func ModelSurface(encoding protocol.ExecEncoding, b settings.ToolBudgets) (protocol.ToolSurface, error) {
+	description, err := ExecToolDescription(Definitions(b), encoding, b.CodeModeDefaultOutputTokens)
 	if err != nil {
 		return protocol.ToolSurface{}, err
 	}

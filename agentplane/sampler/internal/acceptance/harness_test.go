@@ -223,6 +223,10 @@ func sessionRequest(cwd string) *harnesshostpb.CreateSessionRequest {
 // open sends CreateSession, which also attaches to the Session it already made.
 func (h *harness) open(t *testing.T, request *harnesshostpb.CreateSessionRequest) *harnesshostpb.CreateSessionResponse {
 	t.Helper()
+	// The single test Environment uses the temporary workspace supplied by the fixture.
+	h.executor.mu.Lock()
+	h.executor.workspaceRoot = request.Spec.GetCwd()
+	h.executor.mu.Unlock()
 	response, err := h.replica.host.CreateSession(h.caller, request)
 	if err != nil {
 		t.Fatal(err)

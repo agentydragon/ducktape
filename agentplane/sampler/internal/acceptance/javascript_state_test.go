@@ -59,7 +59,7 @@ func TestUnknownCustomCallFailsAndKeepsLiveState(t *testing.T) {
 	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(cwd, "release"), nil, 0o600) })
 	h.submitInput(t, sessionID, "unknown-custom", "Continue after an unknown tool.")
 	// Open stdin lets the sibling reach the process with a short write; an empty write_stdin polls for 5 s.
-	command := wiretest.MustMarshalJSON(t, map[string]any{"cmd": "while [ ! -f release ]; do sleep 0.01; done; printf retained-output", "yield_time_ms": 1, "tty": true})
+	command := wiretest.MustMarshalJSON(t, map[string]any{"environment_uid": "test-environment-uid", "cmd": "while [ ! -f release ]; do sleep 0.01; done; printf retained-output", "yield_time_ms": 1, "tty": true})
 	h.provider.next(t).respond(customToolCall("start-process", "exec", `await store("unknown-tool-state", "kept");
 const started = await tools.exec_command(`+string(command)+`);
 await store("unknown-tool-process", String(started.session_id));
@@ -77,7 +77,7 @@ text(JSON.stringify(started));`))
 	exchange.respond(
 		customToolCall("missing-custom", "missing_custom_tool", "unused input"),
 		customToolCall("known-sibling", "exec", `if (await load("unknown-tool-state") !== "kept") throw new Error("JavaScript state was lost");
-const process = await tools.write_stdin({session_id: Number(await load("unknown-tool-process")), chars: "\n", yield_time_ms: 1});
+const process = await tools.write_stdin({environment_uid: "test-environment-uid", session_id: Number(await load("unknown-tool-process")), chars: "\n", yield_time_ms: 1});
 text(JSON.stringify({state: await load("unknown-tool-state"), process}));`),
 	)
 

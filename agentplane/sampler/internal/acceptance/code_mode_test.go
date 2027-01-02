@@ -49,7 +49,7 @@ func TestPoolCellRunsExecutorCallbackWithoutLegacyHost(t *testing.T) {
 	h := newHarness(t)
 	sessionID := h.createSession(t, t.TempDir())
 	h.submitInput(t, sessionID, "pool-only", "Run the fixture callback.")
-	h.provider.next(t).respond(customToolCall("pool-callback", "exec", `const result = await tools.exec_command({cmd: "printf fixture-pool-callback"});
+	h.provider.next(t).respond(customToolCall("pool-callback", "exec", `const result = await tools.exec_command({environment_uid: "test-environment-uid", cmd: "printf fixture-pool-callback"});
 text(result.output);
 await notify("fixture-pool-notification");`))
 
@@ -80,7 +80,7 @@ func TestNotifyOutputsFollowTheStepThatEmittedThem(t *testing.T) {
 	assertNotification(t, outputs[1], "completed", "progress")
 	// The cell outlasts its 10 ms yield until the test releases it.
 	exchange.respond(customToolCall("yielded", "exec", `// @exec: {"yield_time_ms": 10}
-await tools.exec_command({cmd: "while [ ! -e release-late ]; do sleep 0.05; done", yield_time_ms: 30000});
+await tools.exec_command({environment_uid: "test-environment-uid", cmd: "while [ ! -e release-late ]; do sleep 0.05; done", yield_time_ms: 30000});
 notify("late");
 text("done");`))
 
@@ -120,7 +120,7 @@ func TestRestartPreservesLiveCellAndSavedValues(t *testing.T) {
 	h.submitInput(t, sessionID, "yielded", "Retain a live JS cell")
 	h.provider.next(t).respond(customToolCall("live-cell", "exec", `// @exec: {"yield_time_ms": 1}
 await store("fixture-key", "retained");
-await tools.exec_command({cmd: "printf x >> cell-effect"});
+await tools.exec_command({environment_uid: "test-environment-uid", cmd: "printf x >> cell-effect"});
 await new Promise(() => {});`))
 
 	exchange := h.provider.next(t)

@@ -41,7 +41,7 @@ func TestJSONExecRunsShellResumesAndRecovers(t *testing.T) {
 			// The cell yields while its command waits for release.
 			exchange.respond(functionCall(t, "json-exec", "exec", map[string]any{"yield_time_ms": 100, "max_output_tokens": 1000, "code": `text("before shell");
 notify("shell notification");
-const result = await tools.exec_command({cmd: "while [ ! -f release ]; do sleep 0.01; done; printf json-shell-output", yield_time_ms: 30000});
+const result = await tools.exec_command({environment_uid: "test-environment-uid", cmd: "while [ ! -f release ]; do sleep 0.01; done; printf json-shell-output", yield_time_ms: 30000});
 text("quoted argument: \"value\"");
 text(result.output);`}))
 
@@ -74,7 +74,7 @@ text(result.output);`}))
 			if failed := strings.Join(exchange.toolOutput(t, "json-error").parts, "\n"); !strings.Contains(failed, "Script failed") || !strings.Contains(failed, "recoverable script error") {
 				t.Fatalf("failed cell output = %q, want the script's error", failed)
 			}
-			exchange.respond(functionCall(t, "json-image", "exec", map[string]any{"code": `const viewed = await tools.view_image({path: "small.png"}); image(viewed);`}))
+			exchange.respond(functionCall(t, "json-image", "exec", map[string]any{"code": `const viewed = await tools.view_image({environment_uid: "test-environment-uid", path: "small.png"}); image(viewed);`}))
 
 			exchange = h.provider.next(t)
 			if images := exchange.toolOutput(t, "json-image").images; len(images) != 1 {
@@ -104,7 +104,7 @@ func TestStaleJSONExecCellIDIsAToolErrorAndKeepsLiveState(t *testing.T) {
 	h.submitInput(t, sessionID, "stale-json-cell", "Start a process and continue.")
 	// A TTY keeps the process's stdin open, so a write reaches it without waiting out an empty poll's 5 s floor.
 	sample().respond(functionCall(t, "start-process", "exec", map[string]any{"code": `await store("validation-state", "preserved");
-const process = await tools.exec_command({cmd: "while [ ! -f release ]; do sleep 0.01; done; printf retained-output", tty: true, yield_time_ms: 1});
+const process = await tools.exec_command({environment_uid: "test-environment-uid", cmd: "while [ ! -f release ]; do sleep 0.01; done; printf retained-output", tty: true, yield_time_ms: 1});
 await store("validation-process", process.session_id);
 text("process=" + process.session_id);`}))
 
@@ -142,7 +142,7 @@ text("process=" + process.session_id);`}))
 	assertRunning()
 	exchange.respond(functionCall(t, "valid-after-stale", "exec", map[string]any{"code": `const saved = await load("validation-state");
 const processId = await load("validation-process");
-const current = await tools.write_stdin({session_id: processId, chars: "\n", yield_time_ms: 0});
+const current = await tools.write_stdin({environment_uid: "test-environment-uid", session_id: processId, chars: "\n", yield_time_ms: 0});
 if (saved !== "preserved" || current.session_id !== processId) throw new Error("live JavaScript or process handle was lost");
 text("state=" + saved + " process=" + current.session_id);`}))
 

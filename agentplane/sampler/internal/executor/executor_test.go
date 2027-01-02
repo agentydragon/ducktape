@@ -68,7 +68,7 @@ func TestExecutorRejectsMalformedInputBeforeDispatch(t *testing.T) {
 		{"missing session_id", "write_stdin", `{"chars":"x"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := executor.Invoke(context.Background(), tc.tool, json.RawMessage(tc.args))
+			_, err := executor.invoke(context.Background(), tc.tool, json.RawMessage(tc.args))
 			if !errors.As(err, new(*toolcontract.Rejection)) {
 				t.Fatalf("malformed input error=%v, want a tool error", err)
 			}
@@ -99,7 +99,7 @@ func TestOpenSessionEnvironmentFailureIsCatchableAndNotDispatched(t *testing.T) 
 	e := newFakeExecutor(t, store, owner, client)
 	e.environment = map[string]string{}
 
-	result, err := e.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo must not run"}`))
+	result, err := e.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo must not run"}`))
 	var outcome *ToolOutcomeError
 	if result != nil || !errors.As(err, &outcome) {
 		t.Fatalf("exec_command result=%v error=%v, want a catchable tool outcome", result, err)
@@ -120,7 +120,7 @@ func TestOpenSessionEnvironmentFailureIsCatchableAndNotDispatched(t *testing.T) 
 	if processes != 0 {
 		t.Fatalf("environment refusal before workspace setup registered %d processes, want none", processes)
 	}
-	if _, err := e.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo recovered","yield_time_ms":0}`)); err != nil {
+	if _, err := e.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo recovered","yield_time_ms":0}`)); err != nil {
 		t.Fatalf("later operation after catchable environment failure: %v", err)
 	}
 	if opens != 2 || starts != 1 {
@@ -140,7 +140,7 @@ func TestTypedStartEnvironmentFailureIsNotReplayed(t *testing.T) {
 	e := newFakeExecutor(t, store, owner, client)
 	e.environment = map[string]string{}
 
-	_, err := e.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"touch should-not-run"}`))
+	_, err := e.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"touch should-not-run"}`))
 	var outcome *ToolOutcomeError
 	if !errors.As(err, &outcome) {
 		t.Fatalf("exec_command error=%v, want catchable environment refusal", err)
@@ -177,7 +177,7 @@ func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T
 	}
 	e := newFakeExecutor(t, store, owner, client)
 
-	_, err := e.Invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":1400}`))
+	_, err := e.invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":1400}`))
 	var outcome *ToolOutcomeError
 	if !errors.As(err, &outcome) {
 		t.Fatalf("write_stdin error=%v, want catchable environment refusal", err)
@@ -301,7 +301,7 @@ func TestTypedWriteEnvironmentFailureDoesNotReplayInput(t *testing.T) {
 	}
 	e := newFakeExecutor(t, store, owner, client)
 
-	_, err := e.Invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":1401,"chars":"must not be sent"}`))
+	_, err := e.invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":1401,"chars":"must not be sent"}`))
 	var outcome *ToolOutcomeError
 	if !errors.As(err, &outcome) {
 		t.Fatalf("write_stdin error=%v, want catchable environment refusal", err)
@@ -332,7 +332,7 @@ func TestApplyPatchStartRejectionIsReturnedAsNestedToolFailure(t *testing.T) {
 	}
 	e := newFakeExecutor(t, store, owner, client)
 
-	_, err := e.Invoke(t.Context(), "apply_patch", json.RawMessage(`"*** Begin Patch\n*** End Patch"`))
+	_, err := e.invoke(t.Context(), "apply_patch", json.RawMessage(`"*** Begin Patch\n*** End Patch"`))
 	if !errors.As(err, new(*toolcontract.Rejection)) {
 		t.Fatalf("apply_patch error=%v, want a rejected nested tool promise", err)
 	}
@@ -378,7 +378,7 @@ func TestRejectedProcessReadDuringToolAbandonsOnlyThatHandle(t *testing.T) {
 	}
 	e := newFakeExecutor(t, store, owner, client)
 
-	_, err := e.Invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":1200}`))
+	_, err := e.invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":1200}`))
 	if !errors.As(err, new(*toolcontract.Rejection)) {
 		t.Fatalf("write_stdin error=%v, want a rejected nested tool promise", err)
 	}
@@ -462,7 +462,7 @@ func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.
 			return &executorpb.StartProcessResponse{Status: rejectedExecutionStatus("patch rejected")}, nil
 		}
 		e := newFakeExecutor(t, store, owner, client)
-		_, err = e.Invoke(t.Context(), "apply_patch", json.RawMessage(`"*** Begin Patch\n*** End Patch"`))
+		_, err = e.invoke(t.Context(), "apply_patch", json.RawMessage(`"*** Begin Patch\n*** End Patch"`))
 		assertRejectedSettlementFailedOperationally(t, err)
 		state, stateErr := store.ExecutionState(t.Context(), owner)
 		if stateErr != nil {
@@ -486,7 +486,7 @@ func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.
 		}
 		e := newFakeExecutor(t, store, owner, client)
 		e.environment = map[string]string{}
-		_, err = e.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"true"}`))
+		_, err = e.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"true"}`))
 		assertRejectedSettlementFailedOperationally(t, err)
 		state, stateErr := store.ExecutionState(t.Context(), owner)
 		if stateErr != nil {
@@ -995,14 +995,14 @@ func TestExecutorReplacesDefinitivelyLostSessionWithoutReplayingCurrentOperation
 	}
 	e := newFakeExecutor(t, store, owner, client)
 	e.environment = map[string]string{}
-	_, err := e.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo must not run","yield_time_ms":0}`))
+	_, err := e.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo must not run","yield_time_ms":0}`))
 	if err == nil || !strings.Contains(err.Error(), "fresh session was opened") || !strings.Contains(err.Error(), "not dispatched") {
 		t.Fatalf("first model-facing operation error=%v, want visible not-dispatched session-loss error", err)
 	}
 	if starts != 0 || reads != 0 || len(resumes) != 2 || resumes[0].GetResumeSessionId() != "retained-executor" || resumes[1].ResumeSessionId != nil {
 		t.Fatalf("session recovery unexpectedly replayed work: starts=%d reads=%d resumes=%+v", starts, reads, resumes)
 	}
-	if _, err := e.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"true","yield_time_ms":0}`)); err != nil {
+	if _, err := e.invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"true","yield_time_ms":0}`)); err != nil {
 		t.Fatal(err)
 	}
 	if starts != 1 || reads != 1 || startedWithSession != "fresh-executor" {
@@ -1511,7 +1511,7 @@ func TestRetainedTerminalOutputCanBeConsumedAfterTakeover(t *testing.T) {
 		t.Fatalf("successor changed old remote process state: %v", err)
 	}
 	executor := &Executor{budgets: storetest.Settings().Tools(), store: store, owner: successor, processLocks: map[string]*sync.Mutex{}, processChanges: &processChangeBroadcaster{}}
-	invoked, err := executor.Invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":4242}`))
+	invoked, err := executor.invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":4242}`))
 	result, _ := invoked.(*unifiedExecResult)
 	if err != nil || result == nil || result.Output != "retained-output" || result.ExitCode == nil || *result.ExitCode != 0 || result.SessionID != nil {
 		t.Fatalf("retained process result=%v err=%v", result, err)
@@ -1554,7 +1554,7 @@ func TestConfiguredYieldHonorsCancellation(t *testing.T) {
 	executor := newFakeExecutor(t, store, owner, client)
 	executor.environment = map[string]string{}
 	executor.budgets.ForegroundYieldMS = 625
-	_, err := executor.Invoke(ctx, "exec_command", json.RawMessage(`{"cmd":"sleep 100","yield_time_ms":99999}`))
+	_, err := executor.invoke(ctx, "exec_command", json.RawMessage(`{"cmd":"sleep 100","yield_time_ms":99999}`))
 	if !called.Load() || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled yield: %v", err)
 	}

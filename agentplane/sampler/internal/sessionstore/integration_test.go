@@ -293,7 +293,6 @@ func TestStoreRequiresDirectExecutorOnCreateAndRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct.PerCommandEnvironment = true
 	retry, err := create(direct)
 	if err != nil || !bytes.Equal(retry.Configuration, first.Configuration) {
 		t.Fatalf("direct retry changed durable admission: %v", err)

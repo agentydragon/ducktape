@@ -64,9 +64,6 @@ func (e *Executor) forEnvironment(ctx context.Context, uid string) (*Executor, e
 }
 
 func (e *Executor) commandTarget(ctx context.Context, name string, arguments json.RawMessage) (*Executor, json.RawMessage, error) {
-	if e.targets == nil {
-		return e, arguments, nil
-	}
 	var input struct {
 		EnvironmentUID string          `json:"environment_uid"`
 		Patch          json.RawMessage `json:"patch"`

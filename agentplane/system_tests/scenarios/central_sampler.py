@@ -60,7 +60,8 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
         assert request.native.client_metadata.session_id == session_id
         assert request.native.code_mode
         first_cell = (
-            'const started = await tools.exec_command({cmd: "echo before-resume >> incarnation.txt; sleep 120", '
+            f"const started = await tools.exec_command({{environment_uid: {json.dumps(deployed.environment_uid)}, "
+            'cmd: "echo before-resume >> incarnation.txt; sleep 120", '
             "yield_time_ms: 1000});\n"
             'if (started.session_id === undefined) throw new Error("expected a live process handle");\n'
             'await store("pre_resume_process", started.session_id);\n'
@@ -139,7 +140,8 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
         assert request.native.client_metadata.session_id == session_id
         assert "Run a new exec command" in "\n".join(request.user_texts)
         resumed_cell = (
-            'const result = await tools.exec_command({cmd: "echo after-resume >> incarnation.txt; sleep 2; cat incarnation.txt", '
+            f"const result = await tools.exec_command({{environment_uid: {json.dumps(deployed.environment_uid)}, "
+            'cmd: "echo after-resume >> incarnation.txt; sleep 2; cat incarnation.txt", '
             "yield_time_ms: 10000});\n"
             "text(JSON.stringify({exit_code: result.exit_code, output: result.output}));"
         )

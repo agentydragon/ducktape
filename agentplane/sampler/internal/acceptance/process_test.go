@@ -39,6 +39,7 @@ func execResult(t *testing.T, output toolOutput) processResult {
 // processCall is a cell that reports what one process tool returns.
 func processCall(t *testing.T, tool string, arguments map[string]any) string {
 	t.Helper()
+	arguments["environment_uid"] = "test-environment-uid"
 	return "text(await tools." + tool + "(" + string(wiretest.MustMarshalJSON(t, arguments)) + "));"
 }
 
@@ -53,7 +54,7 @@ func TestNestedCommandInheritsExecutorEnvironment(t *testing.T) {
 	h := newHarness(t)
 	sessionID := h.createSession(t, t.TempDir())
 	h.submitInput(t, sessionID, "env", "Show the environment.")
-	h.provider.next(t).respond(customToolCall("env", "exec", `text((await tools.exec_command({cmd: "env"})).output);`))
+	h.provider.next(t).respond(customToolCall("env", "exec", `text((await tools.exec_command({environment_uid: "test-environment-uid", cmd: "env"})).output);`))
 	exchange := h.provider.next(t)
 	variables := map[string]string{}
 	for _, part := range exchange.toolOutput(t, "env").parts {
