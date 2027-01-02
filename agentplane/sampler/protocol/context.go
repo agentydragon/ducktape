@@ -52,7 +52,7 @@ type Context interface {
 	// AddEnvironment places a rendered environment update in native context.
 	// afterCompaction is true only for a newly validated replacement.
 	AddEnvironment(parts []ContentPart, afterCompaction bool, origin RecordOrigin) error
-	AppendToolResult(ToolInvocation, []ContentPart, RecordOrigin) error
+	AppendToolResult(call ToolInvocation, parts []ContentPart, failed bool, origin RecordOrigin) error
 	// AppendArchivedOutput records an asynchronous result for a call that the caller
 	// verified was answered before the retained records. Only its ID, encoding and position are required.
 	AppendArchivedOutput(ToolInvocation, []ContentPart) error

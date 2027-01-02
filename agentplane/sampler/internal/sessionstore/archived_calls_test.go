@@ -40,7 +40,7 @@ func TestArchiveCalls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := native.AppendToolResult(call, nil, protocol.RecordOrigin{}); err != nil {
+			if err := native.AppendToolResult(call, nil, false, protocol.RecordOrigin{}); err != nil {
 				t.Fatal(err)
 			}
 		}

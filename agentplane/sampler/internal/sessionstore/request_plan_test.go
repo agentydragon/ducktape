@@ -207,7 +207,7 @@ func TestChatCompactionPreservesExecutionSnapshotObjectsAcrossRoots(t *testing.T
 	plan, err := original.PrepareCompaction(&samplerconfig.ChatCompaction{
 		KeepRecentTokens: proto.Int32(16),
 		Replacement:      &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum(), Template: proto.String("{{.Summary}}")},
-	})
+	}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -78,16 +78,16 @@ func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) 
 			}
 			forged := call
 			forged.SourceRecord++
-			if err := conversation.appendToolResult(forged, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, protocol.RecordOrigin{}); !errors.Is(err, protocol.ErrInvalid) {
+			if err := conversation.appendToolResult(forged, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, false, protocol.RecordOrigin{}); !errors.Is(err, protocol.ErrInvalid) {
 				t.Fatalf("incorrect source record was accepted: %v", err)
 			}
 			forged = call
 			forged.SourceRecord = 0
 			forged.Input = "changed"
-			if err := conversation.appendToolResult(forged, nil, protocol.RecordOrigin{}); !errors.Is(err, protocol.ErrInvalid) {
+			if err := conversation.appendToolResult(forged, nil, false, protocol.RecordOrigin{}); !errors.Is(err, protocol.ErrInvalid) {
 				t.Fatalf("changed input without a source record was accepted: %v", err)
 			}
-			if err := conversation.appendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, protocol.RecordOrigin{}); err != nil {
+			if err := conversation.appendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, false, protocol.RecordOrigin{}); err != nil {
 				t.Fatal(err)
 			}
 			for _, state := range []protocol.Context{transcript, active} {
@@ -301,7 +301,7 @@ func TestNativeContextCloneBranches(t *testing.T) {
 			left, right := base.Clone(), base.Clone()
 			finish := func(branch protocol.Context, text string) {
 				t.Helper()
-				if err := branch.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: text}}, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: text}); err != nil {
+				if err := branch.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: text}}, false, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: text}); err != nil {
 					t.Fatal(err)
 				}
 				if err := branch.CheckSettled(); err != nil {

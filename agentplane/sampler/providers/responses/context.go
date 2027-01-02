@@ -185,7 +185,7 @@ func messageFromParts(role Role, parts []protocol.ContentPart) (Item, error) {
 
 func (*Context) ChangeEffort(string) error { return nil }
 
-func (state *Context) AppendToolResult(call protocol.ToolInvocation, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+func (state *Context) AppendToolResult(call protocol.ToolInvocation, parts []protocol.ContentPart, _ bool, origin protocol.RecordOrigin) error {
 	if !call.HasValidShape() {
 		return fmt.Errorf("invalid tool invocation: %w", protocol.ErrInvalid)
 	}

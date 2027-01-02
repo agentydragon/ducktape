@@ -15,6 +15,63 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestChatToolResultImagesUseRouteProjectionAfterReload(t *testing.T) {
+	textRoute := &samplerconfig.Model{Api: proto.String("chat_completions")}
+	imageRoute := proto.CloneOf(textRoute)
+	imageRoute.ChatToolResultImages = proto.Bool(true)
+	if ProjectionFor(textRoute) == ProjectionFor(imageRoute) {
+		t.Fatal("image and text routes would share cached projected history")
+	}
+	native, err := For(protocol.APIStyleChatCompletions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := native.NewContext()
+	assistant := json.RawMessage(`{"role":"assistant","tool_calls":[{"id":"fixture-image-call","type":"function","function":{"name":"exec","arguments":"{}"}}]}`)
+	if err := c.AppendRecords([]json.RawMessage{assistant}); err != nil {
+		t.Fatal(err)
+	}
+	call, err := c.FindCall("fixture-image-call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []protocol.ContentPart
+	if err := json.Unmarshal([]byte(`[{"type":"input_text","text":"fixture output"},{"type":"input_image","image_url":"data:image/png;base64,AQID"}]`), &parts); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.AppendToolResult(call, parts, false, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := c.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded := native.NewContext()
+	if err := reloaded.AppendRecords(records); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		model *samplerconfig.Model
+		want  string
+	}{
+		{textRoute, `"Tool returned content that this text-only Chat Completions route cannot display."`},
+		{imageRoute, `[{"type":"text","text":"fixture output"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AQID"}}]`},
+	} {
+		projected, err := native.ProjectRecords(reloaded, tc.model, 1)
+		if err != nil || len(projected) != 1 {
+			t.Fatalf("projected records=%s, err=%v", projected, err)
+		}
+		var wire map[string]json.RawMessage
+		if err := json.Unmarshal(projected[0], &wire); err != nil {
+			t.Fatal(err)
+		}
+		if string(wire["role"]) != `"tool"` || string(wire["tool_call_id"]) != `"fixture-image-call"` ||
+			string(wire["content"]) != tc.want || wire["sampler_tool_content"] != nil {
+			t.Fatalf("unexpected tool result: %s", projected[0])
+		}
+	}
+}
+
 func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
 	configs := []*samplerconfig.Model{
 		{Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()},

@@ -158,7 +158,7 @@ func (c *Context) AddEnvironment(parts []protocol.ContentPart, _ bool, origin pr
 	return c.AppendNotice(parts, origin)
 }
 
-func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protocol.ContentPart, failed bool, origin protocol.RecordOrigin) error {
 	if c == nil {
 		return errors.New("nil Anthropic context")
 	}
@@ -180,7 +180,7 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 	if answeredAt != 0 {
 		return c.appendAsyncOutput(call.CallID, blocks, origin)
 	}
-	return c.appendInput(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks)}}, origin)
+	return c.appendInput(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks, failed)}}, origin)
 }
 
 func (c *Context) AppendArchivedOutput(call protocol.ToolInvocation, parts []protocol.ContentPart) error {

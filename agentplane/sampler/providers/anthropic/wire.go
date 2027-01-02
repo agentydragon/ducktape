@@ -97,6 +97,7 @@ type base64ImageSource struct {
 }
 
 type toolResultBlock struct {
+	IsError   bool         `json:"is_error,omitempty"`
 	Content   []inputBlock `json:"content"`
 	ToolUseID string       `json:"tool_use_id"`
 	Type      BlockType    `json:"type"`
@@ -112,8 +113,8 @@ func newImageBlock(mediaType, data string) imageBlock {
 	return imageBlock{Source: base64ImageSource{Data: data, MediaType: mediaType, Type: "base64"}, Type: BlockImage}
 }
 
-func newToolResultBlock(callID string, content []inputBlock) toolResultBlock {
-	return toolResultBlock{Content: content, ToolUseID: callID, Type: BlockToolResult}
+func newToolResultBlock(callID string, content []inputBlock, failed bool) toolResultBlock {
+	return toolResultBlock{Content: content, IsError: failed, ToolUseID: callID, Type: BlockToolResult}
 }
 
 // inputMessage is a message the sampler authors: user input or a system effort control.

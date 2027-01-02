@@ -122,7 +122,12 @@ func (anthropicNative) ProjectionKey(*samplerconfig.Model) ProjectionKey {
 	return anthropicProjectionKey
 }
 
-func (chatNative) ProjectionKey(*samplerconfig.Model) ProjectionKey { return chatProjectionKey }
+func (chatNative) ProjectionKey(config *samplerconfig.Model) ProjectionKey {
+	if config.GetChatToolResultImages() {
+		return chatProjectionKey + "/tool_result_images"
+	}
+	return chatProjectionKey
+}
 
 func (responsesNative) ProjectRecords(native protocol.Context, config *samplerconfig.Model, start int) ([]json.RawMessage, error) {
 	source, ok := native.(*responses.Context)
@@ -140,12 +145,12 @@ func (anthropicNative) ProjectRecords(native protocol.Context, _ *samplerconfig.
 	return source.ProjectRecords(start)
 }
 
-func (chatNative) ProjectRecords(native protocol.Context, _ *samplerconfig.Model, start int) ([]json.RawMessage, error) {
+func (chatNative) ProjectRecords(native protocol.Context, config *samplerconfig.Model, start int) ([]json.RawMessage, error) {
 	source, ok := native.(*chatcompletions.Context)
 	if !ok {
 		return nil, protocol.ErrInvalid
 	}
-	return source.ProjectRecords(start)
+	return source.ProjectRecords(start, config.GetChatToolResultImages())
 }
 
 func (responsesNative) Continuation(protocol.Context) (Continuation, error) { return nil, nil }

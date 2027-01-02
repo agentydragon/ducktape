@@ -108,7 +108,7 @@ func lostCellCallMessage(nested []lostIntent) string {
 // the call in model context and in the Session journal, in the recovery transaction.
 func (s *Store) failRecoveredCall(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, call protocol.ToolInvocation, message string) error {
 	output := []protocol.ContentPart{{Type: "input_text", Text: message}}
-	if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
+	if err := conversation.appendToolResult(call, output, true, protocol.RecordOrigin{}); err != nil {
 		return err
 	}
 	return s.appendToolCompletion(ctx, tx, session, call.CallID, output, false, nil)

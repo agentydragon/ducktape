@@ -43,6 +43,18 @@ type message struct {
 	Reasoning           string     `json:"reasoning_content,omitempty"`
 	ToolCalls           []toolCall `json:"tool_calls,omitempty"`
 	ToolID              string     `json:"tool_call_id,omitempty"`
+	// Native record metadata. Project it into content only on capable routes.
+	ToolContent []toolContentPart `json:"sampler_tool_content,omitempty"`
+}
+
+type toolContentPart struct {
+	Type     string     `json:"type"`
+	Text     *string    `json:"text,omitempty"`
+	ImageURL *toolImage `json:"image_url,omitempty"`
+}
+
+type toolImage struct {
+	URL string `json:"url"`
 }
 
 // Chat Completions requires content for system, user and tool messages, even when empty.
@@ -87,23 +99,34 @@ func (c *Context) Clone() protocol.Context {
 func (c *Context) Records() ([]json.RawMessage, error) { return c.RecordsFrom(0) }
 
 func (c *Context) RecordsFrom(start int) ([]json.RawMessage, error) {
-	return c.recordsFrom(start, false)
+	return c.recordsFrom(start, false, false)
 }
 
-func (c *Context) ProjectRecords(start int) ([]json.RawMessage, error) {
-	return c.recordsFrom(start, true)
+func (c *Context) ProjectRecords(start int, toolResultImages bool) ([]json.RawMessage, error) {
+	return c.recordsFrom(start, true, toolResultImages)
 }
 
-func (c *Context) recordsFrom(start int, project bool) ([]json.RawMessage, error) {
+func (c *Context) recordsFrom(start int, project, toolResultImages bool) ([]json.RawMessage, error) {
 	if start < 0 || start > len(c.messages) {
 		return nil, protocol.ErrInvalid
 	}
 	records := make([]json.RawMessage, 0, len(c.messages)-start)
 	for _, m := range c.messages[start:] {
+		var record any = m
 		if project {
+			parts := m.ToolContent
 			m.CompactionGenerated = false
+			m.ToolContent = nil
+			record = m
+			if toolResultImages && len(parts) != 0 {
+				type wire message
+				record = struct {
+					wire
+					Content []toolContentPart `json:"content"`
+				}{wire(m), parts}
+			}
 		}
-		raw, err := json.Marshal(m)
+		raw, err := json.Marshal(record)
 		if err != nil {
 			return nil, err
 		}
@@ -180,7 +203,7 @@ func textParts(parts []protocol.ContentPart) (string, error) {
 	return strings.Join(text, "\n"), nil
 }
 
-func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protocol.ContentPart, _ bool, origin protocol.RecordOrigin) error {
 	if c.invalid {
 		return protocol.ErrInvalid
 	}
@@ -195,8 +218,39 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 		return c.appendAsyncOutput(call.CallID, parts, origin)
 	}
 	c.calls.Answer(call.CallID, len(c.messages)+1)
-	c.messages = c.tail.Append(c.messages, message{Origin: origin, Role: RoleTool, ToolID: call.CallID, Content: toolResultText(parts)})
+	c.messages = c.tail.Append(c.messages, message{
+		Origin: origin, Role: RoleTool, ToolID: call.CallID,
+		Content: toolResultText(parts), ToolContent: toolResultImages(parts),
+	})
 	return nil
+}
+
+func toolResultImages(parts []protocol.ContentPart) []toolContentPart {
+	var image bool
+	for _, part := range parts {
+		image = image || part.Type == "input_image"
+	}
+	if !image {
+		return nil
+	}
+	out := make([]toolContentPart, 0, len(parts))
+	for _, part := range parts {
+		switch part.Type {
+		case "input_text":
+			out = append(out, toolContentPart{Type: "text", Text: new(part.Text)})
+		case "input_image":
+			var source struct {
+				URL string `json:"image_url"`
+			}
+			if json.Unmarshal(part.Raw, &source) != nil || !strings.HasPrefix(source.URL, "data:image/") {
+				return nil
+			}
+			out = append(out, toolContentPart{Type: "image_url", ImageURL: &toolImage{URL: source.URL}})
+		default:
+			return nil
+		}
+	}
+	return out
 }
 
 func (c *Context) AppendArchivedOutput(call protocol.ToolInvocation, parts []protocol.ContentPart) error {
@@ -265,7 +319,7 @@ func inspect(calls *protocol.CallIndex, messages []message, start, offset int) e
 	for i, m := range messages {
 		switch m.Role {
 		case RoleSystem, RoleUser, RoleAssistant:
-			if calls.HasPending() || m.ToolID != "" || m.Role != RoleAssistant && (len(m.ToolCalls) != 0 || m.Reasoning != "") {
+			if calls.HasPending() || m.ToolID != "" || len(m.ToolContent) != 0 || m.Role != RoleAssistant && (len(m.ToolCalls) != 0 || m.Reasoning != "") {
 				return protocol.ErrInvalid
 			}
 			for _, tool := range m.ToolCalls {

@@ -569,6 +569,11 @@ message Model {
     expression: "!has(this.chat_sampling) || this.api == 'chat_completions'"
   };
   option (buf.validate.message).cel = {
+    id: "model.chat_tool_result_images_api"
+    message: "chat_tool_result_images requires the chat_completions API"
+    expression: "!this.chat_tool_result_images || this.api == 'chat_completions'"
+  };
+  option (buf.validate.message).cel = {
     id: "model.responses_api"
     message: "responses settings are required for, and only valid with, the responses API"
     expression: "has(this.responses) == (this.api == 'responses')"
@@ -637,6 +642,8 @@ message Model {
     min_items: 1
     unique: true
   }];
+  // Enable only for an endpoint that accepts image_url parts in role:tool messages.
+  bool chat_tool_result_images = 15;
 }
 
 // How the model receives the exec tool.

@@ -184,7 +184,7 @@ func appendNotification(conversation *Conversation, archived map[string]protocol
 		if local.Encoding != call.Encoding {
 			return protocol.ErrInvalid
 		}
-		return conversation.ActiveContext.AppendToolResult(local, output, protocol.RecordOrigin{})
+		return conversation.ActiveContext.AppendToolResult(local, output, false, protocol.RecordOrigin{})
 	}
 	if err != nil {
 		return err
