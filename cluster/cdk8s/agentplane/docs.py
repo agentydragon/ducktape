@@ -114,6 +114,7 @@ class Docs(Construct):
         paths = {name: PathMapping(path=name) for name in pages}
         for family, directory in (
             ("actions", "action_service/docs/agents"),
+            ("code_mode", "guides/code_mode"),
             ("egress", "egress/docs/agents"),
             ("notifications", "subscriptions/docs/agents"),
             ("platform", "guides/platform"),

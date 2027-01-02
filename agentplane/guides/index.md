@@ -6,6 +6,7 @@ Live APIs describe current operations, permissions and deployment settings.
 
 - `/platform.md` — operating guidance and permissions.
   - `/platform/rpc_troubleshooting.md` — diagnose missing RPC routes and authentication failures.
+- `/code_mode/reference.md` — cell controls, media, timers, storage limits, and process execution.
 - `/actions/index.md` — discover Actions and check policy.
   - `/actions/action_lifecycle.md` — submit and follow an Action.
   - `/actions/recovery.md` — recover a submitted Action after a timeout or lost reply.

@@ -1,5 +1,6 @@
 exports_files(
     [
+        "code_mode/reference.md",
         "index.md",
         "platform.md",
         "platform/rpc_troubleshooting.md",

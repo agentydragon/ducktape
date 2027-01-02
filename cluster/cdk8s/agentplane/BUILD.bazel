@@ -919,6 +919,7 @@ py_library(
     data = [
         "//agentplane/action_service/docs:guide_files",
         "//agentplane/egress/docs:guide_files",
+        "//agentplane/guides:code_mode/reference.md",
         "//agentplane/guides:index.md",
         "//agentplane/guides:platform.md",
         "//agentplane/guides:platform/rpc_troubleshooting.md",
