@@ -2,21 +2,20 @@ package residentruntime
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-
-	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
-
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -30,6 +29,7 @@ import (
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )
@@ -76,11 +76,13 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	storetest.AdmitInput(t, store, session.ID, commandID, strings.Repeat("retain this task ", 64))
 
 	nestedGate := make(chan struct{})
+	unblockNested := sync.OnceFunc(func() { close(nestedGate) })
 	executor := grpc.NewServer()
 	executorpb.RegisterExecutorServer(executor, &drainExecutorServer{startGate: nestedGate})
 	executorTarget := grpcserver.Serve(t, executor)
 
 	compactionGate := make(chan struct{})
+	unblockCompaction := sync.OnceFunc(func() { close(compactionGate) })
 	handle := make(chan string, 1)
 	provider := newMockProviderServer(t, 4, func(w http.ResponseWriter, r *http.Request, request recordedProviderRequest) {
 		number := request.Number
@@ -119,20 +121,49 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	settings.Executor = &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
 		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)},
 	}
-	manager, peers := newFakeCodeModeManager(t)
-	runtime := New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil, true, settings.Tools()))
+	testsupport.WithCodeModePoolLimits(settings.Settings)
+	runtime := NewPool(store, settings, nil)
 	cancel, done := startRuntimeForTest(t, runtime)
-	t.Cleanup(func() { cancel(); waitRuntimeDone(t, done) })
+	t.Cleanup(func() {
+		unblockNested()
+		unblockCompaction()
+		cancel()
+		waitRuntimeDone(t, done)
+	})
 	runtime.Wake(session.ID)
 
 	_ = receiveProviderRequest(t, provider)
+	worker := codestore.New(store.DB())
+	var cell *codestore.Cell
+	incarnation := uuid.New()
 	eventually.Within(t, 3*time.Second, func() (bool, string) {
-		return len(peers()) == 1, "expected the Code Mode host to open"
+		var err error
+		cell, err = worker.Claim(t.Context(), incarnation, 1, 1, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cell != nil, "runtime did not schedule a Code Mode cell"
 	})
-	peer := peers()[0]
-	execute := runtimetesting.ReceiveCodeOperationRequest(t, peer, "", "session/execute")
-	codeSessionID := execute.Operation.SessionID
-	sendNestedExecCommand(t, peer, codeSessionID, 9001)
+	maxEventBytes := settings.GetCodeModeCellLimits().GetUnreadOutputBytes()
+	appendEvent := func(event *codemodepb.CellEvent) int64 {
+		t.Helper()
+		seq, err := worker.Append(t.Context(), cell, []*codemodepb.CellEvent{event}, maxEventBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seq[0]
+	}
+	queueCall := func(call *codemodepb.Call) int64 {
+		t.Helper()
+		return appendEvent(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: call}})
+	}
+	queueExec := func() int64 {
+		t.Helper()
+		return queueCall(&codemodepb.Call{Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
+			Name: "exec_command", ArgumentsJson: []byte(`{"cmd":"true","yield_time_ms":10}`),
+		}}})
+	}
+	firstCall := queueExec()
 	eventually.Within(t, 3*time.Second, func() (bool, string) {
 		unsettled := 0
 		for _, start := range storetest.MatchingExecutorIntents(t, store, session.ConversationID, isProcessStart) {
@@ -142,7 +173,7 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 		}
 		return unsettled == 1, "expected one unsettled process start from the running cell"
 	})
-	yieldCell(t, peer, execute.ID)
+	appendEvent(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_YieldSignal{YieldSignal: &codemodepb.Yield{}}})
 
 	compact := receiveProviderRequest(t, provider)
 	if !bytes.Contains(compact, []byte(`"type":"compaction_trigger"`)) {
@@ -151,21 +182,24 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	if bytes.Contains(compact, []byte("Active execution handles: ")) {
 		t.Fatalf("pre-compaction context contained an ordinary inventory: %s", compact)
 	}
-	close(nestedGate)
-	runtimetesting.ReceiveDelegateResponse(t, peer, 9001, "ok")
-	// The yielded cell can begin and settle a second effect during compaction.
-	sendNestedExecCommand(t, peer, codeSessionID, 9002)
-	runtimetesting.ReceiveDelegateResponse(t, peer, 9002, "ok")
-	if err := peer.Send(codemode.Frame{
-		Type: codemode.DelegateRequest, ID: new(int64(9003)), SessionID: codeSessionID,
-		Request: &codemode.Delegate{Type: "notification/send", CallID: "exec-call", CellID: "cell-1", Text: "nested work completed during compaction"},
-	}); err != nil {
-		t.Fatal(err)
+	unblockNested()
+	requireProcessResult := func(seq int64) {
+		t.Helper()
+		if reply := waitForPoolFixtureCall(t, worker, cell, seq); reply.GetToolResultJson() == nil {
+			t.Fatalf("process call %d returned %v, want a tool result", seq, reply)
+		}
 	}
-	runtimetesting.ReceiveDelegateResponse(t, peer, 9003, "ok")
-	close(compactionGate)
+	requireProcessResult(firstCall)
+	requireProcessResult(queueExec())
+	notification := queueCall(&codemodepb.Call{Request: &codemodepb.Call_Notify{
+		Notify: &codemodepb.Notify{Text: "nested work completed during compaction"},
+	}})
+	if reply := waitForPoolFixtureCall(t, worker, cell, notification); reply.GetCommitted() == nil {
+		t.Fatalf("notification returned %v, want committed", reply)
+	}
+	unblockCompaction()
 
-	cellID := codeSessionID + ":cell-1"
+	cellID := cell.ID
 	continuation := receiveProviderRequest(t, provider)
 	if !bytes.Contains(continuation, []byte("opaque-compact-summary")) ||
 		bytes.Count(continuation, []byte("Active execution handles: ")) != 1 ||
@@ -174,8 +208,12 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 		t.Fatalf("first continuation lost the summary, live handle, or notification: %s", continuation)
 	}
 	handle <- cellID
-	wait := runtimetesting.ReceiveCodeOperationRequest(t, peer, codeSessionID, "session/wait")
-	completeCell(t, peer, codeSessionID, wait.ID)
+	appendEvent(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
+		Content: &codemodepb.Output_Text{Text: "done"},
+	}}})
+	if err := worker.Finish(t.Context(), cell, &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, maxEventBytes); err != nil {
+		t.Fatal(err)
+	}
 
 	result := receiveProviderRequest(t, provider)
 	input := func(wire []byte) []json.RawMessage {
@@ -205,8 +243,29 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	}
 	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 	if starts := len(storetest.MatchingExecutorIntents(t, store, session.ConversationID, isProcessStart)); starts != 2 {
-		t.Fatalf("recorded process starts=%d, want one per delegate", starts)
+		t.Fatalf("recorded process starts=%d, want one per callback", starts)
 	}
+}
+
+func waitForPoolFixtureCall(t *testing.T, worker *codestore.Store, cell *codestore.Cell, seq int64) *codemodepb.CallResult {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	defer func() {
+		if t.Failed() {
+			integrationDatabase.DumpWaitSnapshot(t, "pool-compaction-callback")
+		}
+	}()
+	var reply *codemodepb.CallResult
+	eventually.Within(t, 3*time.Second, func() (bool, string) {
+		var err error
+		reply, err = worker.ReadCallResult(ctx, cell, seq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply != nil, fmt.Sprintf("Code Mode callback %d was not settled", seq)
+	})
+	return reply
 }
 
 func isProcessStart(request *executorintent.Request) bool { return request.GetStartProcess() != nil }
