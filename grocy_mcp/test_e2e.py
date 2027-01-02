@@ -179,15 +179,6 @@ async def test_products_edit_preserves_concurrent_shelf_life_change(
 async def test_products_edit_serializes_values_and_resolves_references(mcp_client: Client, ref_data: RefData) -> None:
     """Keep scalar assignments, omission, clearing, and reference resolution at the Grocy boundary."""
     product_id = ref_data.product_ids[0]
-    location_id = next(
-        row["id"] for row in await call_tool(mcp_client, "locations_list", {}) if row["name"] == ref_data.location
-    )
-    quantity_unit_id = next(
-        row["id"] for row in await call_tool(mcp_client, "quantity_units_list", {}) if row["name"] == ref_data.qu
-    )
-    product_group_id = next(
-        row["id"] for row in await call_tool(mcp_client, "product_groups_list", {}) if row["name"] == ref_data.group
-    )
 
     edit = await call_tool(
         mcp_client,
@@ -197,8 +188,8 @@ async def test_products_edit_serializes_values_and_resolves_references(mcp_clien
                 {
                     "product": product_id,
                     "stock_qu": ref_data.qu,
-                    "location": location_id,
-                    "purchase_qu": quantity_unit_id,
+                    "location": ref_data.location_id,
+                    "purchase_qu": ref_data.qu_id,
                     "consume_qu": ref_data.qu,
                     "parent_product": ref_data.product_ids[1],
                     "product_group": ref_data.group,
@@ -216,12 +207,12 @@ async def test_products_edit_serializes_values_and_resolves_references(mcp_clien
     assert float(product["min_stock_amount"]) == 0
     assert int(product["due_type"]) == 2
     assert product["description"] == "Edited product description"
-    assert int(product["qu_id_stock"]) == int(quantity_unit_id)
-    assert int(product["location_id"]) == int(location_id)
-    assert int(product["qu_id_purchase"]) == int(quantity_unit_id)
-    assert int(product["qu_id_consume"]) == int(quantity_unit_id)
+    assert int(product["qu_id_stock"]) == ref_data.qu_id
+    assert int(product["location_id"]) == ref_data.location_id
+    assert int(product["qu_id_purchase"]) == ref_data.qu_id
+    assert int(product["qu_id_consume"]) == ref_data.qu_id
     assert int(product["parent_product_id"]) == ref_data.product_ids[1]
-    assert int(product["product_group_id"]) == int(product_group_id)
+    assert int(product["product_group_id"]) == ref_data.group_id
 
     noop = await call_tool(mcp_client, "products_edit", {"items": [{"product": product_id}]})
     assert noop == [{"kind": "ok", "object_id": product_id}]
@@ -237,7 +228,7 @@ async def test_products_edit_serializes_values_and_resolves_references(mcp_clien
     product = next(row for row in products if int(row["id"]) == product_id)
     assert product["description"] == "Edited product description"
     assert float(product["min_stock_amount"]) == 0
-    assert int(product["product_group_id"]) == int(product_group_id)
+    assert int(product["product_group_id"]) == ref_data.group_id
 
     empty_description = await call_tool(
         mcp_client, "products_edit", {"items": [{"product": product_id, "description": ""}]}
@@ -506,8 +497,6 @@ async def test_stock_entry_edit_serializes_partial_updates(mcp_client: Client, r
     """Partial edits preserve stored values, serialize dates, and apply explicit clears last."""
     product = ref_data.products[0]
     location = ref_data.location
-    locations = await call_tool(mcp_client, "locations_list", {"detail": "full"})
-    location_id = next(row["id"] for row in locations if row["name"] == location)
     alternate_location = f"TestStockEdit-{ref_data.suffix}"
     alternate_result = await call_tool(mcp_client, "locations_create", {"items": [{"name": alternate_location}]})
     assert alternate_result[0]["kind"] == "ok", alternate_result
@@ -571,7 +560,7 @@ async def test_stock_entry_edit_serializes_partial_updates(mcp_client: Client, r
                         "entry_id": entry_id,
                         "best_before_date": "2036-08-09",
                         "price": 0,
-                        "location": location_id,
+                        "location": ref_data.location_id,
                         "open": False,
                     }
                 ]
@@ -587,7 +576,7 @@ async def test_stock_entry_edit_serializes_partial_updates(mcp_client: Client, r
     assert updated_entry["location_name"] == location
     assert updated_entry["open"] is False
     assert updated_entry["note"] == "known stock-entry baseline"
-    assert updated["changes"]["location_id"] == {"old": alternate_location_id, "new": location_id}
+    assert updated["changes"]["location_id"] == {"old": alternate_location_id, "new": ref_data.location_id}
 
     cleared = (
         await call_tool(
