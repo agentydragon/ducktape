@@ -246,6 +246,51 @@ func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, p
 	}
 }
 
+func TestSamplerIngressAcceptsOptionalExecutor(t *testing.T) {
+	legacyExecutor := &identitypb.EnvironmentDestination{
+		Target: &identitypb.EnvironmentTarget{Uid: uuid.NewString()},
+	}
+	for _, tc := range []struct {
+		name     string
+		executor *identitypb.EnvironmentDestination
+	}{
+		{name: "no executor"},
+		{name: "legacy attribution without a spec executor", executor: legacyExecutor},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSamplerExportFixture(t, newSamplerExportPlan(0, 0, false))
+			creds, err := f.tls.Credentials()
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn, err := grpc.NewClient(f.target, grpc.WithTransportCredentials(creds), grpc.WithNoProxy())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+			attached := &sessionpb.Attached{
+				SessionId: uuid.NewString(),
+				Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{
+					Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}},
+				}},
+			}
+			ingress := testIngress{history: f.history, client: session_ingresspb.NewSessionJournalIngressClient(conn)}
+			push := ingress.push(t, &session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_SamplerAnnounce{
+				SamplerAnnounce: &session_ingresspb.SamplerAnnouncement{Session: attached, Executor: tc.executor},
+			}})
+			push.acknowledged(0, false)
+			push.send(&session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Batch{
+				Batch: &session_ingresspb.EventBatch{Entries: []*eventlogpb.EventEntry{testEntry(1, "sampler output")}},
+			}})
+			push.acknowledged(1, false)
+			if err := push.stream.CloseSend(); err != nil {
+				t.Fatal(err)
+			}
+			push.drained()
+		})
+	}
+}
+
 func (f samplerExportFixture) openSession(t *testing.T) string {
 	t.Helper()
 	return f.openSessionExecutingAs(t, &identitypb.Identity{Name: f.identity.Identity.Name, Uid: string(f.identity.Identity.UID)})

@@ -34,6 +34,12 @@ func TargetUID(p *sessionpb.SessionPlacement) string {
 	return ""
 }
 
+// ValidHistoryAttachment accepts an absent placement on early snapshots and a central
+// Sampler placement without an executor. Hosted snapshots still need a direct UID.
+func ValidHistoryAttachment(p *sessionpb.SessionPlacement) bool {
+	return p == nil || TargetUID(p) != "" || HasNoExecutor(p)
+}
+
 // HasNoExecutor reports that central Sampler placement omits its fixed executor.
 func HasNoExecutor(p *sessionpb.SessionPlacement) bool {
 	central := p.GetCentralSamplerV1()
