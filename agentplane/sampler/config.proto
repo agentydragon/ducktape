@@ -341,14 +341,6 @@ message Settings {
   CodeModePoolCallLimits code_mode_pool_calls = 99;
 }
 
-// Retired with Settings.code_mode_backend.
-enum CodeModeBackend {
-  reserved 1;
-  reserved CODE_MODE_BACKEND_CODEX_STDIO;
-  CODE_MODE_BACKEND_UNSPECIFIED = 0;
-  CODE_MODE_BACKEND_POSTGRES_POOL = 2;
-}
-
 message CodeModePoolCallLimits {
   // Maximum callbacks the owning Sampler can handle concurrently across a Session's cells.
   int32 max_in_flight = 1 [

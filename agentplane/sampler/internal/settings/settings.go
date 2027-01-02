@@ -29,7 +29,6 @@ func DatabaseURL() (string, error) {
 // Settings wraps the typed settings file and exposes derived limits.
 type Settings struct {
 	*samplerconfig.Settings
-	poolOnly bool
 }
 
 // MaxJournalPageEntries is the store limit for a single Events call.
@@ -51,40 +50,43 @@ func (s Settings) ExportCoalesceEntries() int {
 	return int(s.GetHistoryExportCoalesceEntries())
 }
 
-// LoadSettings reads the settings file at path and checks it.
+// LoadSettings reads settings for maintenance commands that do not serve Code Mode.
 func LoadSettings(path string) (Settings, error) {
-	return loadSettings(path, false)
-}
-
-// LoadServiceSettings checks the pool limits before starting the Sampler.
-func LoadServiceSettings(path string) (Settings, error) {
-	return loadSettings(path, true)
-}
-
-func loadSettings(path string, poolOnly bool) (Settings, error) {
 	config := &samplerconfig.Settings{}
 	if err := protosettings.Decode(path, config); err != nil {
 		return Settings{}, err
 	}
-	return checkedSettings(config, poolOnly)
+	return checkedSettings(config)
 }
 
-// New validates an in-process configuration, including legacy test fixtures.
+// LoadServiceSettings reads the service's settings, including the required Code Mode limits.
+func LoadServiceSettings(path string) (Settings, error) {
+	config := &samplerconfig.Settings{}
+	if err := protosettings.Decode(path, config); err != nil {
+		return Settings{}, err
+	}
+	return New(config)
+}
+
+// New validates an in-process configuration for the serving Sampler.
 func New(config *samplerconfig.Settings) (Settings, error) {
-	return checkedSettings(config, false)
+	s, err := checkedSettings(config)
+	if err != nil {
+		return Settings{}, err
+	}
+	if s.GetCodeModePoolReader() == nil || s.GetCodeModeCellLimits() == nil || s.GetCodeModePoolCalls() == nil {
+		return Settings{}, invalidSetting("code_mode_pool_reader,code_mode_cell_limits,code_mode_pool_calls", "each is required to serve Code Mode")
+	}
+	return s, nil
 }
 
-func checkedSettings(config *samplerconfig.Settings, poolOnly bool) (Settings, error) {
+func checkedSettings(config *samplerconfig.Settings) (Settings, error) {
 	if err := protovalidate.Validate(config); err != nil {
 		return Settings{}, violations(err)
 	}
-	s := Settings{Settings: config, poolOnly: poolOnly}
+	s := Settings{Settings: config}
 	return s, s.validate()
 }
-
-// PoolOnly reports whether the serving binary disabled the legacy backend.
-// CLEANUP(added 2027-01-02): drop this switch with the legacy host implementation.
-func (s Settings) PoolOnly() bool { return s.poolOnly }
 
 // violations names a protovalidate failure's fields and rule IDs, never the values: a setting can be a credential.
 func violations(err error) error {

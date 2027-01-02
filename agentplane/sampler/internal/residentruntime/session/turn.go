@@ -273,14 +273,8 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 			}
 			return sessionstore.TurnCell, nil
 		}
-		if live == nil {
-			usesPool, err := r.modelCallUsesPool(ctx, owner, *call)
-			if err != nil {
-				return "", err
-			}
-			if !usesPool {
-				return "", &protocol.KnownFailureError{Message: "The pending code cell has no live host.", Evidence: &intentrecord.Failure{Reason: "pending code cell has no live host", Call: call.Proto()}}
-			}
+		if live == nil && r.poolRead == nil {
+			return "", &protocol.KnownFailureError{Message: "The pending code cell has no live host.", Evidence: &intentrecord.Failure{Reason: "pending code cell has no live host", Call: call.Proto()}}
 		}
 		intentID, _, err := r.store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: call}, nil, nil)
 		if err != nil {

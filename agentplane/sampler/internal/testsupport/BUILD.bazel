@@ -14,6 +14,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/postgres/background:runner_go_proto",
         "//agentplane/proto:backoff_go_proto",

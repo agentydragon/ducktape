@@ -46,7 +46,7 @@ func assertNotification(t *testing.T, output toolOutput, callID string, parts ..
 }
 
 func TestPoolCellRunsExecutorCallbackWithoutLegacyHost(t *testing.T) {
-	h := newHarnessWithLegacyHost(t, filepath.Join(t.TempDir(), "no-legacy-host"))
+	h := newHarness(t)
 	sessionID := h.createSession(t, t.TempDir())
 	h.submitInput(t, sessionID, "pool-only", "Run the fixture callback.")
 	h.provider.next(t).respond(customToolCall("pool-callback", "exec", `const result = await tools.exec_command({cmd: "printf fixture-pool-callback"});

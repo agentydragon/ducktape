@@ -39,7 +39,6 @@ go_test(
     ],
     embed = [":settings"],
     deps = [
-        "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/history_service:config_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",

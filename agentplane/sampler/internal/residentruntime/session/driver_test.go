@@ -99,7 +99,7 @@ func TestPoolOnlyReconcilesLegacyLiveCellWithoutHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver := New(Dependencies{Store: store, Settings: settings}, nil)
+	driver := New(Dependencies{Store: store, Settings: settings, CodeModePoolReader: &CodeModePoolReader{}}, nil)
 	if changed, err := driver.reconcileCodeHostLoss(ctx, owner, protocol.ExecEncodingFreeform); err != nil || !changed {
 		t.Fatalf("retire legacy cell without a host = %v, %v", changed, err)
 	}
