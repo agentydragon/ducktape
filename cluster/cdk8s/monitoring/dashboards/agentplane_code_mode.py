@@ -136,14 +136,20 @@ def build_dashboard() -> dashboard.Dashboard:
         ),
     )
     page.chart(
-        10,
-        "Queue wait · p95",
-        "s",
-        "Database schedule timestamp to committed claim, across supervisors.",
+        19,
+        "Callbacks by outcome",
+        "ops",
+        "Five-minute rate by callback operation and outcome, excluding ok. Limit refusals are broken out by reason.",
         (
-            f"histogram_quantile(0.95, sum by (le) (rate(code_mode_queue_wait_seconds_bucket{{{_SUPERVISOR}}}[5m])))",
-            "p95",
+            f'sum by (operation, outcome) (rate(code_mode_callbacks_total{{{_POOL},outcome!~"ok|limit"}}[5m]))',
+            "{{operation}} · {{outcome}}",
         ),
+        (
+            f'sum by (operation, limit_reason) (rate(code_mode_callbacks_total{{{_POOL},outcome="limit"}}[5m]))',
+            "{{operation}} · limit · {{limit_reason}}",
+        ),
+        stacked=True,
+        slot=10,
     )
     page.chart(
         11,
@@ -212,5 +218,16 @@ def build_dashboard() -> dashboard.Dashboard:
             "{{outcome}}",
         ),
         slot=18,
+    )
+    page.chart(
+        10,
+        "Queue wait · p95",
+        "s",
+        "Database schedule timestamp to committed claim, across supervisors.",
+        (
+            f"histogram_quantile(0.95, sum by (le) (rate(code_mode_queue_wait_seconds_bucket{{{_SUPERVISOR}}}[5m])))",
+            "p95",
+        ),
+        slot=19,
     )
     return page.build()
