@@ -204,3 +204,52 @@ kept reading for over 90 seconds, but received no terminal event or usage for th
 That leaves upstream cancellation and token usage unknown, including what happens when the
 Sampler closes its socket. The Sampler closes the socket on this error and sends full
 retained context on its next request; the probe did not send a replacement request.
+
+### Direct API and subscription WebSocket steer
+
+On January 2, 2027, at 07:36–07:39 UTC, the probe opened a fresh
+`/v1/responses` WebSocket through staging LLM ingress for each trial. Both
+ready ingress Pods ran `devel-20270102073201-76ee863`, built from
+[`76ee863`](https://github.com/agentydragon/ducktape/commit/76ee86367c9053cd8b9a34ceb443303eba1dd5b0),
+which contains the [steer relay](https://github.com/agentydragon/ducktape/pull/30249).
+LiteLLM ran `devel-20270102072505-76ee863` (1.116.0), and CLIProxyAPI ran
+`devel-20261230092531-d7f41a3` with `upstream.codex.response-steering` unset (off).
+
+Each trial sent `response.create` with a synthetic list task, then immediately
+sent `{"type":"response.steer","previous_response_id":ID,"input":[…]}` on
+`response.created`. The new input asked for an exact synthetic marker.
+The direct route was `openai/oai-responses/gpt-6-luna` with `store: true` and a
+384-token output cap; the subscription route was
+`chatgpt-sub/oai-responses/gpt-6-luna` with `store: false`. All sockets
+upgraded with HTTP 101. Times below are relative to sending steer; usage is
+input / output / total tokens.
+
+| Trial                   | Steer event                                                               | Original response                                                       | Continuation                                                            |
+| ----------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Direct 1, echoed ID     | `response.steer.failed`, `response_not_found` at +61 ms                   | `response.incomplete`, `max_output_tokens` at +3,868 ms; 36 / 384 / 420 | No continuation or usage observed                                       |
+| Direct 2, echoed ID     | `response.steer.failed`, `response_not_found` at +96 ms                   | `response.incomplete`, `max_output_tokens` at +3,464 ms; 36 / 384 / 420 | No continuation or usage observed                                       |
+| Direct 3, provider ID   | `response.steer.accepted` at +92 ms                                       | `response.incomplete`, `steered` at +1,777 ms; 36 / 20 / 56             | New response completed at +2,515 ms with the exact marker; 83 / 12 / 95 |
+| Subscription, echoed ID | `error` frame at +10,174 ms, status 400, `invalid_request_error`, no code | `response.completed` at +10,166 ms; 36 / 570 / 606                      | No continuation, usage, or close frame observed                         |
+
+On the direct route, both echoed IDs were LiteLLM wrappers. The third trial
+changed only the form of the target ID: it used the provider ID inside the
+wrapper returned for that trial's own response, on the same socket. The result
+isolates an ID translation gap: LiteLLM's
+[`_wrap_response_event`](https://github.com/BerriAI/litellm/blob/v1.116.0/litellm/responses/streaming_iterator.py#L3435-L3447)
+wraps the outgoing ID, while
+[`_mask_response_create`](https://github.com/BerriAI/litellm/blob/v1.116.0/litellm/responses/streaming_iterator.py#L3558-L3575)
+restores wrapped IDs only for `response.create` and forwards steer unchanged.
+OpenAI refused the wrapped ID with “The target response is not available on
+this connection.” It accepted the provider ID. None of the steer trials
+returned the interrupt probe's `unsupported_native_inflight_message`; the
+steer results do not attribute that earlier error. LiteLLM's
+[`_rust_responses_websocket_enabled`](https://github.com/BerriAI/litellm/blob/v1.116.0/litellm/llms/custom_httpx/llm_http_handler.py#L407-L415)
+consults the [route catalog](https://github.com/BerriAI/litellm/blob/v1.116.0/litellm/rust_bridge/catalog.py#L216-L217),
+which selects Python for Responses in both 1.114.2 and 1.116.0.
+
+With steering off, subscription CLIProxyAPI returned
+“unsupported websocket request type: response.steer” after finishing the
+original response. That matches the pinned
+[`response.steer` rejection test](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/sdk/api/handlers/openai/openai_responses_steering_test.go#L17-L36).
+The provider-ID control is probe evidence; it is not a proposed client
+contract. No Sampler or provider settings changed for the trials.
