@@ -793,3 +793,14 @@ py_library(
         "@pypi//sqlalchemy",
     ],
 )
+
+py_test(
+    name = "test_restic",
+    srcs = ["test_restic.py"],
+    deps = [
+        ":restic",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

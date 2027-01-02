@@ -157,6 +157,8 @@ TODO: Consider a separate recovery copy of the Restic repository if needed.
   three keys for its host and passes them to Restic via environment.
   REST credentials allow appends and reads. The server rejects prune and
   deletion. `session-backup-rest-server-auth` holds only `.htpasswd`.
+- Each import job keeps its Restic cache on a claim of its own, and empties it
+  when over 80% full. Losing one only makes the next run download it again.
 - GitLab pull secret for images, CNPG app Secret for SQL, reflected
   `ai-session-archive-oidc` for web. Authentik policy and the API's
   numeric subject check both restrict access to the owner.

@@ -1,14 +1,20 @@
 """Supported Restic JSON and extraction interfaces."""
 
 import json
+import logging
+import shutil
 import subprocess
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 
 from python.runfiles import Runfiles
+
+logger = logging.getLogger(__name__)
+
+CACHE_VOLUME_MAX_USED = 0.8
 
 
 class ResticOutputError(ValueError):
@@ -57,11 +63,24 @@ def find_pinned_restic_binary() -> str:
 
 
 class ResticRepository:
-    def __init__(self, *, binary: str, environment: Mapping[str, str]):
+    def __init__(self, *, binary: str, environment: Mapping[str, str], dedicated_cache_volume: bool = False):
+        """With `dedicated_cache_volume`, `RESTIC_CACHE_DIR` has its volume to itself and may be emptied."""
         self.binary = binary
         self.environment = dict(environment)
+        self._dedicated_cache = Path(self.environment["RESTIC_CACHE_DIR"]) if dedicated_cache_volume else None
+
+    def _make_cache_room(self) -> None:
+        # Restic never evicts files the repository still has, and on a full cache volume it retries for
+        # minutes instead of reading past the cache (seen with 0.19.1).
+        if self._dedicated_cache is None or not self._dedicated_cache.exists():
+            return
+        usage = shutil.disk_usage(self._dedicated_cache)
+        if usage.used > usage.total * CACHE_VOLUME_MAX_USED:
+            logger.warning(f"Emptying the Restic cache: {usage.used=} {usage.total=}")
+            shutil.rmtree(self._dedicated_cache)
 
     def _run(self, arguments: tuple[str, ...]) -> bytes:
+        self._make_cache_room()
         result = subprocess.run([self.binary, *arguments], env=self.environment, capture_output=True, check=False)
         if result.returncode != 0:
             raise ResticCommandError(arguments, result.returncode, result.stderr)
@@ -151,6 +170,7 @@ class ResticRepository:
 
     def dump_to(self, snapshot_id: str, path: str, destination: BinaryIO) -> None:
         arguments = ("dump", snapshot_id, "--", path)
+        self._make_cache_room()
         result = subprocess.run(
             [self.binary, *arguments], env=self.environment, stdout=destination, stderr=subprocess.PIPE, check=False
         )
