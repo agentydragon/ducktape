@@ -498,8 +498,8 @@ http_file(
 http_file(
     name = "external_secrets_crds_bundle",
     downloaded_file_path = "external-secrets-crds-bundle.yaml",
-    sha256 = "cbde8a1443d958c8a8c3fa76db1a72182440311ba0a3c40d2e07dcb5e78ce1f7",
-    urls = ["https://raw.githubusercontent.com/external-secrets/external-secrets/v2.15.0/deploy/crds/bundle.yaml"],
+    sha256 = "006bc6feedb21c95b75e83f5548f9977d4db7f9537a50945c2d9ac429944697b",
+    urls = ["https://raw.githubusercontent.com/external-secrets/external-secrets/v3.0.0/deploy/crds/bundle.yaml"],
 )
 
 # Match cluster/terraform/main/cilium.tf's local.cilium_version.
