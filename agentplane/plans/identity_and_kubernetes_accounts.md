@@ -31,7 +31,7 @@ Deployed: [Environments SPEC § Identity](../controlplane/environments/SPEC.md#i
 
 ## Central Sessions with no environment
 
-[Decide who can open a central Session](task_dag.md#central_session_creation_contract--opening-a-central-session-without-an-environment)
+[Decide who can open a central Session](task_dag.md#central-session-environment-independence)
 under an existing Identity without an executor (operator, 2026-11-10).
 [Creating an Identity for the Session](task_dag.md#session_identity_provisioning_design--session-scoped-identities)
 is separate. What replaces the [placement check](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)

@@ -47,8 +47,8 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
 
 **Executor and Environment wiring and agent RPCs in one consistent state.**
 
-- [Sampler Sessions without an Environment attachment](#environment-free-central-sessions): the Identity route
-  and per-call targets, then readers, writers and the contract.
+- [Sampler Sessions without an Environment attachment](#environment-free-central-sessions): per-call targets, then
+  readers, writers and the contract. The Sampler already reaches Executors through the Identity route.
 - The [MCP Pod milestone](#mcp-pod-milestone), including the `claude-ai` workflow. Process tools work over
   MCP; who owns a process is [deferred](#process_ownership_design--who-owns-a-processservice-process). The milestone
   is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
@@ -206,10 +206,9 @@ are superseded. The chain lives in [section 13](#13-delivery-boundaries-apis-and
 
 ```mermaid
 flowchart LR
-    SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open] --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Sessions use any Environment of their Identity]
+    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Ready: Sessions use any Environment of their Identity]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Readers: no Environment in the spec]
-    CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form] --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -- setup ownership --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[Writers stop sending it]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Retire the fixed executor]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS[Blocked: inboxes without an Environment]
@@ -2146,7 +2145,7 @@ Coordinate lost-state notices with `AGENT_RESUME_NOTICE`.
 **Decision, unscheduled.** For [#18311](https://github.com/agentydragon/ducktape/issues/18311),
 compare automatic wake and activity holds, explicit model controls and a combination.
 Map wake, busy and authorization owners. Without a fixed Environment, the question is per call
-(`SAMPLER_EXECUTOR_TARGET_DESIGN`). Cover suspended requests, long jobs, disconnects,
+(`SAMPLER_MULTI_ENVIRONMENT_EXECUTION`). Cover suspended requests, long jobs, disconnects,
 recovery and eventual idleness. Preserve wake policy, Environment UID and incarnation fences
 and unknown outcomes without replay.
 
@@ -2455,9 +2454,7 @@ flowchart LR
     SESSION_NATIVE_IDENTITY_WORKFLOW[Blocked: native Sessions in a new Environment with an existing Identity]
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
-    CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form for opening without an Environment]
-    SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open]
-    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Blocked: Sampler Sessions use any Environment of their Identity]
+    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Ready: Sampler Sessions use any Environment of their Identity]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
     CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central execution and Environment lifecycle, section 7]
@@ -2475,8 +2472,6 @@ flowchart LR
     ENVIRONMENT_DELETE_OPEN_SESSIONS[Decision, not released: Environment deletion with open Sessions]
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
-    CENTRAL_SESSION_CREATION_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SAMPLER_EXECUTOR_TARGET_DESIGN --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. if calls wake .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
@@ -2489,7 +2484,7 @@ flowchart LR
     SESSION_MANAGED_IDENTITY -. optional Session-scoped Identity .-> SESSION_NATIVE_IDENTITY_WORKFLOW
     ENVIRONMENT_SHARED_IDENTITY --> SESSION_NATIVE_IDENTITY_WORKFLOW
     SESSION_IDENTITY_ENFORCEMENT --> SESSION_NATIVE_IDENTITY_WORKFLOW
-    SESSION_ENVIRONMENT_SETUP_DESIGN -- setup ownership --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    SESSION_ENVIRONMENT_SETUP_DESIGN -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION
     SESSION_AND_INBOX_LIFETIME --> SESSION_LIFETIME_IMPLEMENTATION
     SESSION_IDENTITY_CONTRACT -. independent identity .-> SESSION_LIFETIME_IMPLEMENTATION
@@ -2656,35 +2651,32 @@ History. Preserve accepted mail and prevent grant expansion. Align cross-princip
 policy with Identity, attachment and lifetime reviews. Keep History read policy
 on operator hold. Same-principal work can proceed.
 
-### `SAMPLER_EXECUTOR_TARGET_DESIGN` — how a Sampler call names its Environment
-
-**Decision, partly made.** Without a fixed Environment, each command names one.
-
-- **Naming, decided.** Every command tool takes a required `environment_uid`, and process handles keep
-  theirs. Rai, 2026-12-31 20:35 UTC: "Environment uid on each command: yes I believe so". There is no
-  Session-level current Environment and no default, and a target is never picked by name.
-- **Discovery.** `ListEnvironments` already returns the caller's own Environments and those it may read.
-  Agents call it directly; the tool description says so.
-- **Working directory.** Today the spec's `cwd` is the default and the workspace is created on first use.
-  (A) A directory per Session and Environment, created on first use. (B) The Environment's workspace root.
-  Both keep a per-call `workdir`. **Recommendation:** A, so Sessions sharing an Environment don't share a
-  checkout by accident.
-- **Resume notice.** The [incarnation-change notice](../sampler/SPEC.md#harnesshost) names the Environment,
-  with one fence per Session and Environment. Coordinate the wording with `AGENT_RESUME_NOTICE`.
-- **Wake.** A call to a suspended Environment returns `STATE_SUSPENDED` and never wakes it. With no Environment
-  at creation, opening waits for none. `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` decides whether a call wakes its
-  target; agents can call `ResumeEnvironment` meanwhile.
-
-**Exit:** Rai confirms discovery and picks the default working directory.
-
 ### `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` — Sampler Sessions use any Environment of their Identity
 
-**Blocked on `SAMPLER_EXECUTOR_TARGET_DESIGN`.** Key the Sampler's executor
-binding by Session and Environment: native execution session, incarnation fence, working directory and
-process handles. Record each call's Environment UID in its executor intent, so History shows which
-Environments a Session used. A failure on one Environment leaves the others usable. Sessions created with
-`executor_environment_uid` keep their [frozen tool definitions](#awaiting-operator-review), so their calls
-keep going to that Environment.
+**Ready; needs the operator's go to build.** Without a fixed Environment, each command names one. Key the
+Sampler's executor binding by Session and Environment: native execution session, incarnation fence and process
+handles. Record each call's Environment UID in its executor intent, so History shows which Environments a Session
+used. A failure on one Environment leaves the others usable. Sessions created with `executor_environment_uid` keep
+their [frozen tool definitions](#awaiting-operator-review), so their calls keep going to that Environment.
+
+- **Naming.** Every command tool takes a required `environment_uid`, and process handles keep theirs. Rai,
+  2026-12-31 20:35 UTC: "Environment uid on each command: yes I believe so". There is no Session-level current
+  Environment and no default, and a target is never picked by name.
+- **Discovery.** `ListEnvironments` already returns the caller's own Environments and those it may read. Agents
+  call it directly; the tool description says so.
+- **Working directory.** The Sampler manages none: a command starts in the Environment's workspace root unless it
+  passes `workdir`. The tool description says that other Sessions may share the Environment and asks the agent to
+  work under a directory named by its Session ID, which every command's environment already carries. Rai,
+  2027-01-02 07:15 UTC: "My lean would be towards not managing it and just telling the session something to the
+  effect of "hey you might have other sessions in the same sandbox so prefer to put your stuff into some place
+  under workspace under your session ID"". Code Mode JavaScript gets the
+  Session ID too; today it has no global for it. Rai, 07:17 UTC: "And we can also give agents the session ID in code
+  mode JS somewhere".
+- **Resume notice.** The [incarnation-change notice](../sampler/SPEC.md#harnesshost) names the Environment, with
+  one fence per Session and Environment. Coordinate the wording with `AGENT_RESUME_NOTICE`.
+- **Wake.** A call to a suspended Environment returns `STATE_SUSPENDED` and never wakes it.
+  `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` decides whether a call wakes its target; agents can call
+  `ResumeEnvironment` meanwhile.
 
 Test two Environments of one Identity, a suspended one beside a live one, denial for another Identity's
 Environment, an incarnation change on one, and recovery of handles in both after a Sampler restart.
@@ -2711,18 +2703,6 @@ the App's `SessionOverrides.setup_script_override` goes with them.
 
 **Exit:** Rai picks the rule for hosted harness Sessions.
 
-### `CENTRAL_SESSION_CREATION_CONTRACT` — opening a central Session without an Environment
-
-**Decision, narrowed by Rai's 20:04 UTC direction.** [#15436](https://github.com/agentydragon/ducktape/pull/15436)
-proposed a `central_sampler` placement whose fixed executors become first attachments. With no attachments,
-opening a Sampler Session names its Identity (required since [#29687](https://github.com/agentydragon/ducktape/pull/29687)), route and instructions, and no
-Environment, setup script or `cwd`. Left is the wire form: (A) make `CentralSamplerV1Placement.executor_environment_uid`
-optional, stop writing it, then reserve it; (B) add a placement kind and migrate the V1 rows.
-**Recommendation:** A. It needs no row migration and lets readers land first. #15436's attachment proposal
-is superseded.
-
-**Exit:** Rai picks the wire form.
-
 ### `SESSION_IDENTITY_ENFORCEMENT` — enforce one identity per shared Environment
 
 **Blocked on `SESSION_IDENTITY_CONTRACT`.** Apply the reviewed gate to
@@ -2738,13 +2718,16 @@ Sampler calls get this check from the Environments Identity route.
 
 ### `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` — central Session without an Environment
 
-**Blocked on `SAMPLER_MULTI_ENVIRONMENT_EXECUTION`, `CENTRAL_SESSION_CREATION_CONTRACT` and
-`SESSION_ENVIRONMENT_SETUP_DESIGN`.** Readers first: every service accepts a Sampler Session with no
-`executor_environment_uid` while writers still send it.
+**Blocked on `SAMPLER_MULTI_ENVIRONMENT_EXECUTION`.** Opening a Sampler Session names its Identity, route and
+instructions, and no Environment, setup script or `cwd`. `CentralSamplerV1Placement.executor_environment_uid`
+becomes optional (operator's card pick, 2027-01-02 07:15 UTC): readers accept it missing, writers then stop
+sending it, and `CENTRAL_SESSION_ENVIRONMENT_CONTRACT` reserves it. No new placement kind and no row migration.
+Readers first: every service accepts a Sampler Session with no `executor_environment_uid` while writers still
+send it.
 
 - **Dispatcher:** admission, placement, delivery and claims stop joining a Sampler Session to an Environment
   ([`sessionplacement.TargetUID`](../proto/sessionplacement/target.go) callers).
-- **Sampler:** opening needs no ready Environment.
+- **Sampler:** opening needs no Environment and runs no setup script.
 - **History:** ingress and summaries take a Session's Environments from its executor intents.
 - **App and CLI:** show those Environments instead of a spec Environment.
 
@@ -3331,7 +3314,7 @@ steering.
 
 Use the [delegation contract](../docs/delegated_authorization.md) and verified sender
 attribution for same-Identity messaging and wake. Coordinate Environment-free creation with
-`CENTRAL_SESSION_CREATION_CONTRACT`. Expose configured central models alongside native
+`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`. Expose configured central models alongside native
 choices in Environment discovery.
 
 **Exit.** Review the parent authority and delegation design and identify implementation steps.
