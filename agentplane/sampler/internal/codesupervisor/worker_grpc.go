@@ -218,7 +218,7 @@ func (r *workerRPC) Store(_ context.Context, request *codemodepb.StoreRequest) (
 	}
 	if err := r.host.Store(request.GetKey(), value); err != nil {
 		if errors.Is(err, codestore.ErrStoreLimit) {
-			return nil, status.Error(codes.ResourceExhausted, "saved value exceeds the configured storage limit")
+			return nil, status.Error(codes.ResourceExhausted, "saved value exceeds the configured storage limit; filter or paginate before storing. See the Storage limits section in /code_mode/reference.md.")
 		}
 		return nil, r.callbackError("store", err)
 	}

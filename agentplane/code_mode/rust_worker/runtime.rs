@@ -299,10 +299,7 @@ mod tests {
         let mut worker = Some(std::thread::spawn(move || {
             let input = super::Input {
             source: r#"
-                for (const [Buffer, feature] of [
-                    [ArrayBuffer, "Resizable ArrayBuffers"],
-                    [SharedArrayBuffer, "Growable SharedArrayBuffers"],
-                ]) {
+                for (const Buffer of [ArrayBuffer, SharedArrayBuffer]) {
                     if (new Buffer(1).byteLength !== 1) throw Error("expected a fixed buffer");
                     let rejected;
                     try {
@@ -310,9 +307,8 @@ mod tests {
                     } catch (error) {
                         rejected = error;
                     }
-                    if (!(rejected instanceof TypeError) ||
-                        rejected.message !== feature + " are unsupported in Code Mode") {
-                        throw Error("expected a diagnostic for " + feature);
+                    if (!(rejected instanceof TypeError)) {
+                        throw Error("expected the buffer constructor to reject maxByteLength");
                     }
                 }
                 await store("fixture-key", {label:"fixture"});

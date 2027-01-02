@@ -24,10 +24,7 @@ import (
 
 const receiptTool = "get_action_request"
 
-const processHelperDescription = `JavaScript helper for these Process RPCs:
-- Use the global processes object, for example: await processes.run("pwd", {environmentUid, cwd, deadline: Date.now() + 5000}). run and start take a shell string or argv, an absolute path cwd, and optional pipeStdin and idleTimeout (ProtoJSON duration, defaults to the Environment's maximum).
-- await processes.start(command, options) returns {handle, output} with the first page. await processes.poll(handle) reads one page without waiting. await processes.collect(handle, {deadline}) reads until output.closed && !output.more or the deadline (Unix milliseconds). Use the latest returned handle. Its offset and output.next_offset count original bytes across both streams, not characters. Output keeps stdout and stderr separate and reports evicted bytes in skipped_bytes.
-- run collects the first page too, releases a fully drained process and returns handle: null. At the deadline it returns partial output and a handle to resume, even if the process has exited with unread output. The deadline bounds the wait requested from the executor, not transport latency. await processes.write(handle, text, {closeStdin: true}) writes to a process started with pipeStdin. Use the raw RPCs to signal, terminate or release a process yourself. If collection or release throws, error.processResult has the latest handle and collected output. Never repeat an uncertain start or write.`
+const processHelperDescription = "Use `await processes.run(command, {environmentUid, cwd, deadline})`; see the Processes section in `/code_mode/reference.md` for streaming, resuming, or stdin. Never replay an uncertain start or write."
 
 func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	var definitions []protocol.CodeToolDefinition
