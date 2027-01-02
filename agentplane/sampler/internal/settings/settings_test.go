@@ -752,6 +752,29 @@ func TestServiceSettingsRequirePoolCallbackLimits(t *testing.T) {
 	}
 }
 
+func TestServiceSettingsAcceptWithOrWithoutRetiredHostFrameSettings(t *testing.T) {
+	for _, mode := range []string{"currently rendered", "after renderer drops the fields"} {
+		t.Run(mode, func(t *testing.T) {
+			config := fixtureConfig()
+			if mode == "after renderer drops the fields" {
+				config.JournalCodeModeFrames = nil
+				config.BufferLimits.CodeModeJournalQueueEvents = nil
+			}
+			encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "settings.json")
+			if err := os.WriteFile(path, encoded, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadServiceSettings(path); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestLoadSettingsReadsTheFile(t *testing.T) {
 	config := fixtureConfig()
 	encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(config)
@@ -940,6 +963,9 @@ func TestBufferLimits(t *testing.T) {
 			"bytes":   func(c *samplerconfig.Settings) { c.BufferLimits.ContentWorkingSetBytes = invalid },
 			"entries": func(c *samplerconfig.Settings) { c.BufferLimits.ContentWorkingSetEntries = invalid },
 		} {
+			if name == "queue" && invalid == nil {
+				continue // The retired queue setting may be omitted.
+			}
 			if _, err := newSettings(mutate); err == nil {
 				t.Errorf("accepted invalid %s limit: %v", name, invalid)
 			}

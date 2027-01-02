@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -16,6 +17,7 @@ import (
 type Runtime struct {
 	turnWakeups     *wakeups.Hub
 	poolReader      *session.CodeModePoolReader
+	poolTools       *session.CodeModeToolBinder
 	store           *sessionstore.Store
 	settings        samplersettings.Settings
 	providerClients *samplersettings.ProviderClients
@@ -54,12 +56,27 @@ func (s *residentSession) signal() {
 	}
 }
 
-// New takes the shared Code Mode host it attaches logical sessions to and shuts down.
+// NewPool constructs the serving Sampler, which runs cells through its supervisor.
+func NewPool(store *sessionstore.Store, settings samplersettings.Settings, actionClient *actions.Client) *Runtime {
+	r := newRuntime(store, settings)
+	r.poolTools = session.NewCodeModeToolBinder(store, actionClient, settings.Tools())
+	return r
+}
+
+// New constructs a Runtime with a legacy host for tests.
+// CLEANUP(added 2027-01-02): remove with the last stdio driver fixture.
 func New(store *sessionstore.Store, settings samplersettings.Settings, codeHost *session.CodeModeHost) *Runtime {
+	r := newRuntime(store, settings)
+	r.codeHost = codeHost
+	r.openCodeSession = codeHost.OpenSession
+	return r
+}
+
+func newRuntime(store *sessionstore.Store, settings samplersettings.Settings) *Runtime {
 	return &Runtime{
-		store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.GetConnections()), codeHost: codeHost, claimLease: store.Claim, releaseLease: store.Release, newExecutor: executor.New,
-		openCodeSession: codeHost.OpenSession,
-		tasks:           map[string]*residentSession{}, executing: make(chan struct{}, settings.GetMaxLiveSessions()),
+		store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.GetConnections()),
+		claimLease: store.Claim, releaseLease: store.Release, newExecutor: executor.New,
+		tasks: map[string]*residentSession{}, executing: make(chan struct{}, settings.GetMaxLiveSessions()),
 		changed: make(chan struct{}, 1), draining: make(chan struct{}),
 	}
 }

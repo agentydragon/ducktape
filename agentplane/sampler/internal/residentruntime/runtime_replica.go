@@ -62,7 +62,8 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	}
 	r.started = true
 	r.turnWakeups = hub
-	if limits := r.settings.GetCodeModePoolReader(); limits != nil {
+	if r.poolTools != nil {
+		limits := r.settings.GetCodeModePoolReader()
 		r.poolReader = &session.CodeModePoolReader{
 			Observer:       codemodepool.NewObserver(r.store, hub, limits.GetRecoveryBatch()),
 			MaxEventWindow: limits.GetMaxEventWindow(),
@@ -91,7 +92,9 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	close(r.draining)
 	activeDrivers := len(r.tasks)
 	r.mu.Unlock()
-	codeHost.StopAccepting()
+	if codeHost != nil {
+		codeHost.StopAccepting()
+	}
 	slog.Info("central sampler drain started", "deadline", r.settings.ShutdownDrainTimeout(), "active_drivers", activeDrivers, "pod_name", os.Getenv("HOSTNAME"))
 	stopRecovery()
 	// A forced stop retains any unresolved intent and its raw evidence. Drivers join
@@ -116,11 +119,13 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	r.cancel()
 	// Drivers deliberately use independent bounded contexts for Claim and Release. Waiting here
 	// closes the committed-but-not-returned Claim and blocked Release shutdown races.
-	closeCtx, closeCancel := context.WithDeadline(context.Background(), cleanupDeadline)
-	if err := codeHost.Close(closeCtx); err != nil {
-		slog.Error("central sampler code-mode host close failed", "error", err)
+	if codeHost != nil {
+		closeCtx, closeCancel := context.WithDeadline(context.Background(), cleanupDeadline)
+		if err := codeHost.Close(closeCtx); err != nil {
+			slog.Error("central sampler code-mode host close failed", "error", err)
+		}
+		closeCancel()
 	}
-	closeCancel()
 	return nil
 }
 

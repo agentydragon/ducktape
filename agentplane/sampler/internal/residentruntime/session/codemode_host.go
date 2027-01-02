@@ -52,26 +52,18 @@ func (m *CodeModeHost) OpenSession(ctx context.Context, conversationID string, o
 	return code, nil
 }
 
+// CLEANUP(added 2027-01-02): remove together with the legacy host driver fixtures.
 func (m *CodeModeHost) bindTools(ctx context.Context, owner sessionstore.Owner, executor *executor.Executor) (*CodeMode, error) {
-	code := &CodeMode{budgets: m.budgets, store: m.store, owner: owner}
-	if executor != nil {
-		code.invokeTool = executor.Invoke
+	return NewCodeModeToolBinder(m.store, m.actions, m.budgets).Bind(ctx, owner, executor)
+}
+
+// InstanceID supplies the marker expected by recovery while legacy intents
+// are still readable. A serving Runtime has no stdio host at all.
+func (m *CodeModeHost) InstanceID() string {
+	if m == nil {
+		return sessionstore.RetiredCodeHostInstanceID
 	}
-	if m.actions != nil {
-		retained, err := m.store.GetSessionForConversation(ctx, owner)
-		if err != nil {
-			return nil, err
-		}
-		identity, err := retained.ExecutionIdentity()
-		if err != nil {
-			return nil, err
-		}
-		code.actions, err = m.actions.Bind(retained.ID, identity)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return code, nil
+	return m.Manager.InstanceID()
 }
 
 // The lease owner is captured once for this binding. Every journal write retains Store's fencing.
