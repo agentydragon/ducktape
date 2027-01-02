@@ -16,7 +16,7 @@ reliability and performance, strongly prefer fewer deployments (e.g. 3–5 over 
 - [Environments](#what-is-an-environment-across-backends) — choose record granularity,
   [compute lifetime](#when-does-an-environment-need-running-compute) and a
   [command API](#who-can-run-commands-in-an-environment). Apply the operator's
-  [Action box direction](#could-an-action-box-be-an-execution-only-environment).
+  [execution-only direction](#could-an-environment-be-execution-only).
 - [Delegation](#who-may-delegate-work-to-another-agent) — trace launch, assignment,
   reply and revocation. Decide [Action authority](#how-should-an-action-choose-its-authority),
   linked credentials and the [MCP boundary](#who-owns-an-action-submitted-through-an-mcp-connection).
@@ -586,9 +586,9 @@ Session and releasing compute when the last Session closes or all Sessions go id
 How would an operator tell why compute stayed up, stopped or restarted, especially if new
 work arrived during shutdown?
 
-An [Action box](#could-an-action-box-be-an-execution-only-environment) could use the same
+An [execution-only Environment](#could-an-environment-be-execution-only) could use the same
 provisioning path without ever hosting a Session. A build running there still needs compute
-even with zero Sessions. Conversely, a caller might finish with the box long before its
+even with zero Sessions. Conversely, a caller might finish with it long before its
 Session closes. What signals that the caller is done, and who cleans up if it disappears?
 
 #### What must stop before an Environment can go away?
@@ -604,8 +604,8 @@ credentials, runtime attachment and provisioning. Test the split against three c
 
 - **Unused Environment.** What durable evidence rules out local work and Session journals once
   concurrent starts are fenced? Could deletion finish without starting a Runtime to seal them?
-- **Execution only.** Compare an [Action box](#could-an-action-box-be-an-execution-only-environment)
-  with an Environment where a central Session runs commands while its harness lives elsewhere.
+- **Execution only.** Compare an [Environment an external caller uses](#could-an-environment-be-execution-only)
+  with one where a central Session runs commands while its harness lives elsewhere.
   Who stops new execution, accounts for outstanding commands and reports uncertain outcomes?
   What evidence lets us skip Session quiescence even if an earlier Runtime hosted a harness?
   What happens to the central Session when it loses this executor?
@@ -712,7 +712,7 @@ A turn is addressed to a Session UID. Two Sessions sharing a Codex app-server ca
 receive input independently. Harness placement and process diagnostics remain open for review.
 [Harness placement decision](task_dag.md#runner_harness_objects_design--decide-process-diagnostics-and-placement-policy)
 
-#### Could an Action box be an execution-only Environment?
+#### Could an Environment be execution-only?
 
 Yes. An external MCP agent can use the Agentplane CLI, egress proxy and gRPC services
 inside an Environment without starting a Session there. Use the same acting Identity
