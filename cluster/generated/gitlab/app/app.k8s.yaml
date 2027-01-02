@@ -357,6 +357,10 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
+      name: agentplane-docs
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
       name: agentplane-egress-proxy
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
