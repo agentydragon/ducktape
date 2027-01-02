@@ -7,9 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -108,7 +106,7 @@ func TestDrainReleasesIdleSessionWithBackgroundProcess(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
+			store, session, seed, dsn := claimedDriverSession(t)
 			const processID = "background-process"
 			if err := store.RegisterProcess(t.Context(), seed, processID, false); err != nil {
 				t.Fatal(err)
@@ -132,22 +130,18 @@ func TestDrainReleasesIdleSessionWithBackgroundProcess(t *testing.T) {
 			}}
 			// Far beyond the wait for release below, which fails if the owner waits for it.
 			settings.Settings.ExecutorReconnectTimeout = durationpb.New(2 * time.Minute)
-			host, _ := newFakeCodeModeManager(t)
-			host.store = store
 			released := make(chan sessionstore.LiveWork, 1)
 			drain := make(chan struct{})
-			driver := New(Dependencies{
-				Store: store, Settings: settings, ClaimLease: store.Claim,
-				ReleaseLease: func(ctx context.Context, owner sessionstore.Owner) error {
-					work, err := store.LiveWork(ctx, owner)
-					if err != nil {
-						return err
-					}
-					released <- work
-					return store.Release(ctx, owner)
-				},
-				NewExecutor: executor.New, OpenCodeSession: host.OpenSession, CodeHost: host,
-			}, drainOnlySlot{drain: drain})
+			deps := driverPoolFixture(t, store, dsn, settings)
+			deps.ReleaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
+				work, err := store.LiveWork(ctx, owner)
+				if err != nil {
+					return err
+				}
+				released <- work
+				return store.Release(ctx, owner)
+			}
+			driver := New(deps, drainOnlySlot{drain: drain})
 
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan struct{})
