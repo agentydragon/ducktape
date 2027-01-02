@@ -10,7 +10,8 @@ import pytest_bazel
 from finance.augur.fit.data import aligned_as_of_observations, load_evidence, load_evidence_segments
 from finance.augur.model.conditioning import ObservationUnits
 from finance.augur.model.series import SP500_KEY, HomeValueKey, RentKey
-from finance.evidence import loading, sources
+from finance.augur.testing.source_reads import track_source_reads
+from finance.evidence import sources
 
 
 def test_configured_evidence_source_errors_raise_by_default(synthetic_evidence_dir: Path) -> None:
@@ -142,14 +143,7 @@ def test_vecm_anchors_use_one_common_month_and_spy_adjusted_levels(synthetic_evi
 def test_full_evidence_reads_each_zillow_table_once_for_all_cities(
     monkeypatch: pytest.MonkeyPatch, synthetic_evidence_dir: Path
 ) -> None:
-    original = loading.source_bytes
-    reads: list[sources.EvidenceSource] = []
-
-    def track(evidence_dir: Path, source: sources.EvidenceSource) -> bytes:
-        reads.append(source)
-        return original(evidence_dir, source)
-
-    monkeypatch.setattr(loading, "source_bytes", track)
+    reads = track_source_reads(monkeypatch)
     _, evidence = load_evidence()
     assert reads.count(sources.ZILLOW_ZHVI) == 1
     assert reads.count(sources.ZILLOW_ZORI) == 1

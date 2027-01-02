@@ -38,6 +38,7 @@ from finance.augur.model.series import (
     SecuritySymbol,
 )
 from finance.augur.synthetic_months import month_sequence
+from finance.augur.testing.source_reads import track_source_reads
 from finance.calendar_months import is_next_calendar_month
 from finance.evidence import loading, sources
 
@@ -406,14 +407,7 @@ def test_each_source_is_loaded_once_and_the_shared_french_frame_supplies_both_se
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_evidence(tmp_path)
-    real_source_bytes = loading.source_bytes
-    reads: list[sources.EvidenceSource] = []
-
-    def count_source_bytes(evidence_dir: Path, source: sources.EvidenceSource) -> bytes:
-        reads.append(source)
-        return real_source_bytes(evidence_dir, source)
-
-    monkeypatch.setattr(loading, "source_bytes", count_source_bytes)
+    reads = track_source_reads(monkeypatch)
     history = load_macro_history(tmp_path)
 
     assert set(reads) == {

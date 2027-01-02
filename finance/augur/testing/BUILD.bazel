@@ -25,3 +25,13 @@ py_library(
     srcs = ["money.py"],
     deps = ["//finance/augur/sim:money"],
 )
+
+py_library(
+    name = "source_reads",
+    srcs = ["source_reads.py"],
+    deps = [
+        "//finance/evidence:loading",
+        "//finance/evidence:sources",
+        "@pypi//pytest",
+    ],
+)
