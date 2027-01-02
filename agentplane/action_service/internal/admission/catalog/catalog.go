@@ -84,7 +84,7 @@ func (b MCPBinding) WithPresentation(name string, definition ActionDefinition) A
 	return definition
 }
 
-// ServiceBinding is a GRPC or HISTORY_WAIT group's executor.
+// ServiceBinding is an executor backed by a configured gRPC endpoint.
 type ServiceBinding struct {
 	Kind        action_servicepb.ExecutorKind
 	Description string
@@ -368,7 +368,7 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 			Description: s.GetDescription(), Config: proto.CloneOf(config),
 			PresentationBindingID: s.GetPresentationBindingId(), PresentationContracts: maps.Clone(s.GetPresentationContracts()),
 		}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT, action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC:
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT, action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENT_WAIT:
 		return ServiceBinding{
 			Kind: s.GetExecutorKind(), Description: s.GetDescription(),
 			Endpoint: s.GetEndpoint(), Service: protoreflect.FullName(s.GetService()),

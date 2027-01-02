@@ -16,8 +16,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/protoadapt"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -29,6 +31,14 @@ type environmentFixture struct {
 	getErr         error
 	descriptor     *environmentpb.EnvironmentDescriptor
 	resumeErr      error
+	watch          func(*environmentpb.WatchEnvironmentRequest, grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResponse]) error
+}
+
+func (f *environmentFixture) WatchEnvironment(req *environmentpb.WatchEnvironmentRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResponse]) error {
+	if f.watch == nil {
+		return f.UnimplementedEnvironmentServiceServer.WatchEnvironment(req, stream)
+	}
+	return f.watch(req, stream)
 }
 
 func (f *environmentFixture) GetEnvironmentByName(
@@ -100,6 +110,52 @@ func TestEnvironmentGetByNameShowsResolvedUID(t *testing.T) {
 	}
 	if got := onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog).GetName(); got != "environment-one" {
 		t.Fatalf("lookup name = %q; want environment-one", got)
+	}
+}
+
+func TestEnvironmentWaitPrintsLastFrameOnSuccessOrDeletion(t *testing.T) {
+	const uid = "environment-uid-1"
+	for _, tc := range []struct {
+		name    string
+		deleted bool
+	}{
+		{name: "ready"},
+		{name: "target gone", deleted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := &environmentFixture{watch: func(req *environmentpb.WatchEnvironmentRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResponse]) error {
+				if req.GetEnvironmentUid() != uid {
+					return status.Error(codes.InvalidArgument, "wrong fixture UID")
+				}
+				send := func(state environmentpb.ReadinessState) error {
+					return stream.Send(&environmentpb.WatchEnvironmentResponse{Environment: &environmentpb.EnvironmentDescriptor{
+						Uid: uid, ObservedState: &environmentpb.EnvironmentObservedState{Readiness: &environmentpb.Readiness{State: state}},
+					}})
+				}
+				if err := send(environmentpb.ReadinessState_READINESS_STATE_NOT_READY); err != nil {
+					return err
+				}
+				if tc.deleted {
+					return status.Error(codes.NotFound, "deleted")
+				}
+				return send(environmentpb.ReadinessState_READINESS_STATE_READY)
+			}}
+			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "wait", uid, "--timeout", "5")
+			wantState := environmentpb.ReadinessState_READINESS_STATE_READY
+			if tc.deleted {
+				wantState = environmentpb.ReadinessState_READINESS_STATE_NOT_READY
+				if code != invocation.ExitNotFound || errorOf(t, stderr).Code != "NOT_FOUND" {
+					t.Fatalf("deleted target: exit %d stderr %q", code, stderr)
+				}
+			} else if code != 0 || stderr != "" {
+				t.Fatalf("ready target: exit %d stderr %q", code, stderr)
+			}
+			var last environmentpb.WatchEnvironmentResponse
+			if err := protojson.Unmarshal([]byte(stdout), &last); err != nil || last.GetEnvironment().GetUid() != uid ||
+				last.GetEnvironment().GetObservedState().GetReadiness().GetState() != wantState {
+				t.Fatalf("last watch response: %q (%v)", stdout, err)
+			}
+		})
 	}
 }
 

@@ -294,6 +294,40 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 	}
 }
 
+func TestEnvironmentWaitOffersCallerToolWithoutReflection(t *testing.T) {
+	settings, err := settingstest.Settings(`action_groups:
+  test-environment-wait:
+    title: t
+    description: d
+    caller_profile_id: self
+    executor: {executor_kind: EXECUTOR_KIND_ENVIRONMENT_WAIT, description: local, endpoint: test-endpoint}
+`+testEndpoint, testProfiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, ok := groups.Group("test-environment-wait")
+	if !ok {
+		t.Fatal("missing configured group")
+	}
+	cfg := config{settings: settings, actionGroups: groups}
+	endpoint := grpcEndpoint{timeout: requestTimeout(settings.GetGrpcEndpoints()["test-endpoint"])}
+	if _, err := endpointGroup(cfg, "test-environment-wait", group, group.Executor.(catalog.ServiceBinding), endpoint); err != nil {
+		t.Fatal(err)
+	}
+	current := group.Current(t.Context())
+	wait, offered := current.Actions["wait_for_ready"]
+	if !offered || !current.Available || wait.RPCMethod != "" || group.Discover != nil {
+		t.Fatalf("wait handler = %+v; offered = %v; available = %v", wait, offered, current.Available)
+	}
+	if profile := current.DirectTools["wait_for_ready"]; profile == nil || *profile != "self" {
+		t.Fatalf("wait caller profile = %v", profile)
+	}
+}
+
 func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 	server := grpc.NewServer()
 	historypb.RegisterHistoryServiceServer(server, historypb.UnimplementedHistoryServiceServer{})

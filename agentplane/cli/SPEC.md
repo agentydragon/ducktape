@@ -46,6 +46,7 @@ group, so another service joins as one more group under them.
 | `session-dispatcher create SESSION_UUID [--environment NAME \| --environment-uid ENVIRONMENT_UID] --spec JSON\|@FILE\|- --identity-uid IDENTITY_UID [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcherService.CreateSession` and optional Environment discovery |
 | `environments get {NAME \| --uid UID}`                                                                                                                                                                                | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`               |
 | `environments resume UID --resume-token TOKEN`                                                                                                                                                                        | `EnvironmentService.ResumeEnvironment`                                      |
+| `environments wait UID [--timeout SECONDS]`                                                                                                                                                                           | `EnvironmentService.WatchEnvironment`; print the last response, if any.     |
 | `notifications subscribe session SESSION_ID --event EVENT [--event EVENT]... [--lifetime-days N] [--key KEY] [--session INBOX_SESSION_ID]`                                                                            | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe github pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                          | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                        | `SessionDispatcherService.CreateSubscription`                               |
@@ -71,6 +72,10 @@ readiness. Follow with another `get` to refresh observed readiness before issuin
 does not retry a resume mutation; an uncertain reply exits `14` (`execution_unknown`) so the caller
 can refresh the exact target and use only a fresh descriptor's token for another explicit request.
 It never replays earlier input or exec.
+
+`environments wait UID` stops on `observed_state.readiness.state = READINESS_STATE_READY`.
+It writes the last watch response as ProtoJSON. A deadline, missing target, or watch failure exits
+nonzero; if no response arrived, stdout stays empty. With `--timeout 0` it checks only the snapshot.
 
 RPC discovery prints standard [protobuf descriptors](https://github.com/protocolbuffers/protobuf/blob/main/src/google/protobuf/descriptor.proto)
 in ProtoJSON. `agentplane rpc sessions | jq -r '.method[].name'` lists methods from the

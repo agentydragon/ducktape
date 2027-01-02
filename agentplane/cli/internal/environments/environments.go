@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/readiness"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc/status"
@@ -21,7 +22,39 @@ For manager commands use https and configure AGENTPLANE_ENVIRONMENTS_CA_FILE,
 AGENTPLANE_ENVIRONMENTS_CERT_FILE, AGENTPLANE_ENVIRONMENTS_KEY_FILE and
 AGENTPLANE_ENVIRONMENTS_CLIENT_URI instead of a bearer credential.
 Explicit resume still requires current backend policy.`,
-		a.getEnvironmentCommand(), a.resumeEnvironmentCommand())
+		a.getEnvironmentCommand(), a.resumeEnvironmentCommand(), a.waitEnvironmentCommand())
+}
+
+func (a *commands) waitEnvironmentCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "wait UID",
+		Short: "Watch an exact Environment UID until it is ready",
+		Long:  "Watch until observed readiness is READY or --timeout expires. Print the last WatchEnvironmentResponse received. With --timeout 0, read just the initial snapshot.",
+		Args:  cobra.ExactArgs(1),
+		RunE: a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, args []string) error {
+			if args[0] == "" {
+				return invocation.UsageFailure("Environment UID must not be empty")
+			}
+			result := readiness.Wait(ctx, client, args[0])
+			if result.Last != nil {
+				if err := invocation.ShowProto(a.Invocation, []*environmentpb.WatchEnvironmentResponse{result.Last},
+					protojson.MarshalOptions{UseProtoNames: true}); err != nil {
+					return err
+				}
+			}
+			switch result.Outcome {
+			case readiness.Ready:
+				return nil
+			case readiness.NotReady:
+				if _, bounded := ctx.Deadline(); bounded {
+					return invocation.ClientFailure(invocation.ExitTransient, "DEADLINE_EXCEEDED", "Environment %s did not reach readiness within the wait", args[0])
+				}
+				return invocation.ClientFailure(invocation.ExitTransient, "NOT_READY", "Environment %s is not ready", args[0])
+			default:
+				return invocation.GRPCFailure(ctx, result.Err)
+			}
+		}),
+	}
 }
 
 func (a *commands) resumeEnvironmentCommand() *cobra.Command {
