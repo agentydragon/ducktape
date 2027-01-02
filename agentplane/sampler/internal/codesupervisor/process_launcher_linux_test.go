@@ -119,8 +119,22 @@ func TestProcessLauncherReportsHeapExhaustion(t *testing.T) {
 		return // Startup refusal was checked on this runner.
 	}
 	got := receive(t, worker.Done())
-	if got.GetStatus() != codemodepb.Finished_STATUS_FAILED || got.GetError() != "JavaScript memory limit exceeded" {
+	if got.GetStatus() != codemodepb.Finished_STATUS_FAILED ||
+		got.GetLimitReason() != codemodepb.LimitReason_LIMIT_REASON_MEMORY ||
+		got.GetError() != "JavaScript memory limit exceeded" {
 		t.Fatalf("worker finished = %v", got)
+	}
+}
+
+func TestProcessLauncherDoesNotTreatExceptionTextAsALimit(t *testing.T) {
+	worker, _, _ := startRustWorker(t, `throw new Error("JavaScript memory limit exceeded");`)
+	if worker == nil {
+		return // Startup refusal was checked on this runner.
+	}
+	got := receive(t, worker.Done())
+	if got.GetStatus() != codemodepb.Finished_STATUS_FAILED ||
+		got.GetLimitReason() != codemodepb.LimitReason_LIMIT_REASON_UNSPECIFIED {
+		t.Fatalf("worker finished = %v, want an ordinary failure", got)
 	}
 }
 

@@ -46,7 +46,7 @@ func (r *Driver) servePoolCalls(ctx context.Context, tools *CodeMode, sessionID 
 	// A reconnect can lose a notification. Reread the bounded inbox on a rescan.
 	rescan := time.NewTicker(limits.GetRescanInterval().AsDuration())
 	defer rescan.Stop()
-	var trigger codemetrics.CallTrigger
+	trigger := codemetrics.CallRescan
 	for {
 		if len(inFlight) < maxInFlight && workerCtx.Err() == nil {
 			calls, err := r.store.UnansweredCodeModeCalls(workerCtx, tools.owner, limits.GetMaxInFlight())
@@ -75,7 +75,7 @@ func (r *Driver) servePoolCalls(ctx context.Context, tools *CodeMode, sessionID 
 		case <-rescan.C:
 			trigger = codemetrics.CallRescan
 		case settled := <-done:
-			trigger = ""
+			trigger = codemetrics.CallRescan
 			delete(inFlight, settled.key)
 			if settled.err != nil {
 				return settled.err
@@ -109,6 +109,7 @@ func (r *Driver) settlePoolCall(ctx context.Context, tools *CodeMode, call sessi
 	finish := func(ctx context.Context, evidence *intentrecord.ToolResult, reply *codemodepb.CallResult) error {
 		if uint64(proto.Size(reply)) > maxReply {
 			reply = poolToolError("Tool result exceeds the Code Mode call byte limit.")
+			reply.LimitReason = codemodepb.LimitReason_LIMIT_REASON_CALL_RESULT_BYTES
 		}
 		return r.store.FinishCodeModeToolCall(ctx, tools.owner, sessionstore.CodeModeToolSettlement{
 			CellID: call.CellID, Seq: call.Seq, IntentID: dispatch.IntentID, Evidence: evidence, Reply: reply,

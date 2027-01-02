@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -18,6 +19,53 @@ const (
 	Notify   Callback = "notify"
 	ToolCall Callback = "tool_call"
 )
+
+type CallbackOutcome uint8
+
+const (
+	CallbackFailed CallbackOutcome = iota
+	CallbackOK
+	CallbackMissing
+	CallbackLeaseLost
+	CallbackDeadline
+	CallbackCancelled
+	CallbackDatabase
+	CallbackToolError
+	CallbackOutcomeUnknown
+	CallbackDuplicate
+	CallbackNotLive
+	CallbackEmpty
+	CallbackNoTurn
+	CallbackQueued
+)
+
+func (o CallbackOutcome) label() string {
+	names := [...]string{
+		"failed", "ok", "missing", "lease_lost", "deadline", "cancelled", "database",
+		"tool_error", "outcome_unknown", "duplicate", "not_live", "empty", "no_turn", "queued",
+	}
+	if int(o) >= len(names) {
+		return "failed"
+	}
+	return names[o]
+}
+
+// LimitLabel maps the closed wire enum to a fixed metric label. Unknown
+// values never become new series.
+func LimitLabel(reason codemodepb.LimitReason) (string, bool) {
+	switch reason {
+	case codemodepb.LimitReason_LIMIT_REASON_MEMORY:
+		return "memory", true
+	case codemodepb.LimitReason_LIMIT_REASON_RUNTIME:
+		return "runtime", true
+	case codemodepb.LimitReason_LIMIT_REASON_SAVED_VALUE:
+		return "saved_value", true
+	case codemodepb.LimitReason_LIMIT_REASON_CALL_RESULT_BYTES:
+		return "call_result_bytes", true
+	default:
+		return "", false
+	}
+}
 
 type activity struct {
 	callbacks, bytes, backpressure, recovery, abandoned, expiredWaits metric.Int64Counter
@@ -61,9 +109,25 @@ var poolActivity = sync.OnceValue(func() activity {
 
 // ObserveCallback records an attempted callback and the payload bytes only
 // when the caller has evidence that they committed or were successfully read.
-func ObserveCallback(ctx context.Context, op Callback, outcome string, started time.Time, bytes int) {
+func ObserveCallback(ctx context.Context, op Callback, outcome CallbackOutcome, started time.Time, bytes int) {
+	observeCallback(ctx, op, outcome.label(), "", started, bytes)
+}
+
+func ObserveCallbackLimit(ctx context.Context, op Callback, reason codemodepb.LimitReason, started time.Time) {
+	if label, ok := LimitLabel(reason); ok {
+		observeCallback(ctx, op, "limit", label, started, 0)
+		return
+	}
+	ObserveCallback(ctx, op, CallbackFailed, started, 0)
+}
+
+func observeCallback(ctx context.Context, op Callback, outcome, limit string, started time.Time, bytes int) {
 	m := poolActivity()
-	labels := metric.WithAttributes(attribute.String("operation", string(op)), attribute.String("outcome", outcome))
+	attrs := []attribute.KeyValue{attribute.String("operation", string(op)), attribute.String("outcome", outcome)}
+	if limit != "" {
+		attrs = append(attrs, attribute.String("limit_reason", limit))
+	}
+	labels := metric.WithAttributes(attrs...)
 	m.callbacks.Add(ctx, 1, labels)
 	m.latency.Record(ctx, time.Since(started).Seconds(), labels)
 	if bytes > 0 {

@@ -49,6 +49,10 @@ func (h *Host) Store(key string, value json.RawMessage) error {
 	defer cancel()
 	started := time.Now()
 	err := h.store.StoreValue(ctx, h.cell, key, value)
+	if errors.Is(err, codestore.ErrStoreLimit) {
+		codemetrics.ObserveCallbackLimit(ctx, codemetrics.Store, codemodepb.LimitReason_LIMIT_REASON_SAVED_VALUE, started)
+		return err
+	}
 	bytes := 0
 	if err == nil {
 		bytes = len(value)
@@ -64,30 +68,28 @@ func (h *Host) Load(key string) (json.RawMessage, error) {
 	value, err := h.store.LoadValue(ctx, h.cell, key)
 	outcome := valueOutcome(err)
 	if err == nil && value == nil {
-		outcome = "missing"
+		outcome = codemetrics.CallbackMissing
 	}
 	codemetrics.ObserveCallback(ctx, codemetrics.Load, outcome, started, len(value))
 	return value, err
 }
 
-func valueOutcome(err error) string {
+func valueOutcome(err error) codemetrics.CallbackOutcome {
 	switch {
 	case err == nil:
-		return "ok"
-	case errors.Is(err, codestore.ErrStoreLimit):
-		return "limit"
+		return codemetrics.CallbackOK
 	case errors.Is(err, lease.ErrLost):
-		return "lease_lost"
+		return codemetrics.CallbackLeaseLost
 	case errors.Is(err, context.DeadlineExceeded):
-		return "deadline"
+		return codemetrics.CallbackDeadline
 	case errors.Is(err, context.Canceled):
-		return "cancelled"
+		return codemetrics.CallbackCancelled
 	default:
 		var state interface{ SQLState() string }
 		if errors.As(err, &state) {
-			return "database"
+			return codemetrics.CallbackDatabase
 		}
-		return "error"
+		return codemetrics.CallbackFailed
 	}
 }
 

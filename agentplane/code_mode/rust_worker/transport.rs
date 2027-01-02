@@ -3,6 +3,7 @@ use std::io;
 use std::os::unix::net::UnixStream as InheritedStream;
 use std::task::{Context, Poll};
 
+pub use calls_proto::agentplane::code_mode::LimitReason;
 pub use cell_proto::agentplane::code_mode::{
     Audio, GeneratedImage, Image, Output, image::Detail as ImageDetail,
     output::Content as OutputContent,

@@ -469,7 +469,7 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 	}
 	started := time.Now()
 	bytes := 0
-	disposition := "duplicate"
+	disposition := codemetrics.CallbackDuplicate
 	err := s.transaction(ctx, "sampler.code_mode_notify", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
@@ -502,13 +502,13 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 		text := notify.GetText()
 		switch {
 		case !call.DispatchAllowed:
-			disposition = "not_live"
+			disposition = codemetrics.CallbackNotLive
 			reply.Result = &codemodepb.CallResult_Error{Error: "The Code Mode cell is no longer live."}
 		case strings.TrimSpace(text) == "":
-			disposition = "empty"
+			disposition = codemetrics.CallbackEmpty
 			// Empty notifications are acknowledged without adding context.
 		case session.ActiveTurn == nil:
-			disposition = "no_turn"
+			disposition = codemetrics.CallbackNoTurn
 			reply.Result = &codemodepb.CallResult_Error{Error: "Cannot notify without an active turn."}
 		default:
 			if err := checkInterrupt(ctx, tx, owner); err != nil {
@@ -524,7 +524,7 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 			if err := queueNotification(ctx, tx, conversation.ID, origin.CallID, cellID, text); err != nil {
 				return err
 			}
-			disposition, bytes = "queued", len(text)
+			disposition, bytes = codemetrics.CallbackQueued, len(text)
 		}
 		wire, err := codeModeAnswerWire(cellID, seq, reply, maxResultBytes)
 		if err != nil {
@@ -532,8 +532,12 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 		}
 		return putCodeModeCallAnswer(ctx, q, session.ID, cellID, seq, reply, wire)
 	})
+	if errors.Is(err, errCodeModeCallResultLimit) {
+		codemetrics.ObserveCallbackLimit(ctx, codemetrics.Notify, codemodepb.LimitReason_LIMIT_REASON_CALL_RESULT_BYTES, started)
+		return err
+	}
 	if err != nil {
-		disposition, bytes = "error", 0
+		disposition, bytes = codemetrics.CallbackFailed, 0
 	}
 	codemetrics.ObserveCallback(ctx, codemetrics.Notify, disposition, started, bytes)
 	return err
@@ -561,6 +565,8 @@ func (s *Store) AnswerCodeModeCall(ctx context.Context, owner Owner, id string, 
 	})
 }
 
+var errCodeModeCallResultLimit = errors.New("Code Mode call result exceeds configured byte limit")
+
 func codeModeAnswerWire(id string, seq int64, result *codemodepb.CallResult, maxResultBytes uint64) ([]byte, error) {
 	if id == "" || seq <= 0 || result.GetResult() == nil || maxResultBytes == 0 {
 		return nil, protocol.ErrInvalid
@@ -570,7 +576,7 @@ func codeModeAnswerWire(id string, seq int64, result *codemodepb.CallResult, max
 		return nil, err
 	}
 	if uint64(len(wire)) > maxResultBytes {
-		return nil, errors.New("Code Mode call result exceeds configured byte limit")
+		return nil, errCodeModeCallResultLimit
 	}
 	return wire, nil
 }

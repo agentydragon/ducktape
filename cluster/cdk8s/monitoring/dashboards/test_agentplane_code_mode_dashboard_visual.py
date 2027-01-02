@@ -51,6 +51,13 @@ def _samples() -> str:
                 samples.series("code_mode_cells_finished_total", labels, 6, counter=True)
             for bucket, count in (("0.1", 3), ("1", 6), ("+Inf", 6)):
                 samples.series(f"code_mode_{metric}_seconds_bucket", f'{labels},le="{bucket}"', count, counter=True)
+    for reason in ("memory", "runtime"):
+        labels = f'{supervisor},outcome="limit",limit_reason="{reason}"'
+        samples.series("code_mode_cells_finished_total", labels, 3, counter=True)
+        for bucket, count in (("0.1", 1), ("1", 3), ("+Inf", 3)):
+            samples.series(
+                "code_mode_cell_claim_duration_seconds_bucket", f'{labels},le="{bucket}"', count, counter=True
+            )
     samples.series("code_mode_worker_exits_total", f'{supervisor},reason="exited"', 6, counter=True)
     for bucket, count in (("16777216", 2), ("33554432", 5), ("+Inf", 6)):
         samples.series(
@@ -88,6 +95,8 @@ async def test_code_mode_dashboard_visual(tmp_path: Path, test_outputs: BoundTes
         for title, legend in (
             ("Transaction failures", "code_mode.claim · 40P01"),
             ("Cells by outcome", "worker_lost"),
+            ("Cells by outcome", "limit · memory"),
+            ("Cell claim duration · p95", "limit · runtime"),
             ("Claims by scan trigger", "rescan"),
             ("Tool calls by scan trigger", "dispatch · notify"),
             ("Tool calls by scan trigger", "result · rescan"),

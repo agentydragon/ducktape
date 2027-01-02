@@ -272,4 +272,4 @@ mod tests {
 }
 
 mod isolate;
-pub use isolate::{FromIsolate, Input, Request, ToIsolate, run};
+pub use isolate::{FromIsolate, Input, MemoryLimit, Request, ToIsolate, run};
