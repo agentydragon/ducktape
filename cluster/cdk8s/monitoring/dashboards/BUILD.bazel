@@ -7,6 +7,13 @@ load("//grafana/visual_tests:visual_test.bzl", "grafana_dashboard_visual_test")
 package(default_visibility = ["//cluster/cdk8s:__subpackages__"])
 
 py_library(
+    name = "agentplane_metrics",
+    testonly = True,
+    srcs = ["agentplane_metrics.py"],
+    deps = ["//testing/frontend_visual:context"],
+)
+
+py_library(
     name = "piraeus_metrics",
     testonly = True,
     srcs = ["piraeus_metrics.py"],
@@ -383,6 +390,7 @@ grafana_dashboard_visual_test(
     name = "agentplane_dashboard_visual_test",
     src = "test_agentplane_dashboard_visual.py",
     dashboard = ":agentplane.json",
+    fixture = ":agentplane_metrics",
 )
 
 grafana_dashboard(
@@ -398,6 +406,7 @@ grafana_dashboard_visual_test(
     name = "agentplane_github_observer_dashboard_visual_test",
     src = "test_agentplane_github_observer_dashboard_visual.py",
     dashboard = ":agentplane-github-observer.json",
+    fixture = ":agentplane_metrics",
 )
 
 grafana_dashboard(
@@ -413,6 +422,7 @@ grafana_dashboard_visual_test(
     name = "agentplane_services_dashboard_visual_test",
     src = "test_agentplane_services_dashboard_visual.py",
     dashboard = ":agentplane-services.json",
+    fixture = ":agentplane_metrics",
 )
 
 grafana_dashboard(
@@ -428,6 +438,7 @@ grafana_dashboard_visual_test(
     name = "agentplane_go_runtime_dashboard_visual_test",
     src = "test_agentplane_go_runtime_dashboard_visual.py",
     dashboard = ":agentplane-go-runtime.json",
+    fixture = ":agentplane_metrics",
 )
 
 grafana_dashboard(
@@ -443,6 +454,7 @@ grafana_dashboard_visual_test(
     name = "agentplane_environments_dashboard_visual_test",
     src = "test_agentplane_environments_dashboard_visual.py",
     dashboard = ":agentplane-environments.json",
+    fixture = ":agentplane_metrics",
 )
 
 grafana_dashboard(
@@ -458,6 +470,7 @@ grafana_dashboard_visual_test(
     name = "agentplane_runtime_gateway_dashboard_visual_test",
     src = "test_agentplane_runtime_gateway_dashboard_visual.py",
     dashboard = ":agentplane-runtime-gateway.json",
+    fixture = ":agentplane_metrics",
 )
 
 grafana_dashboard(
@@ -473,6 +486,7 @@ grafana_dashboard_visual_test(
     name = "agentplane_postgres_dashboard_visual_test",
     src = "test_agentplane_postgres_dashboard_visual.py",
     dashboard = ":agentplane-postgres.json",
+    fixture = ":agentplane_metrics",
 )
 
 grafana_dashboard(
@@ -488,4 +502,5 @@ grafana_dashboard_visual_test(
     name = "agentplane_history_dashboard_visual_test",
     src = "test_agentplane_history_dashboard_visual.py",
     dashboard = ":agentplane-history.json",
+    fixture = ":agentplane_metrics",
 )
