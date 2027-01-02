@@ -711,7 +711,7 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, envi
 			return err
 		}
 		if replacementSessionID != "" {
-			return s.persistExecutorSession(ctx, tx, conversation.ID, &replacementSessionID, shell)
+			return sqlcdb.New(tx).SetExecutorSession(ctx, &replacementSessionID, shell, conversation.ID)
 		}
 		return nil
 	})
@@ -787,7 +787,7 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 			return s.updateConversation(ctx, tx, conversation)
 		}
 	}
-	return s.persistExecutorSession(ctx, tx, conversation.ID, nil, nil)
+	return q.SetExecutorSession(ctx, nil, nil, conversation.ID)
 }
 
 func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) error {

@@ -81,7 +81,7 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, env
 			return err
 		}
 		session.Configuration = wire
-		if err := s.persistExecutorSession(ctx, tx, owner.ConversationID, &sessionID, shell); err != nil {
+		if err := sqlcdb.New(tx).SetExecutorSession(ctx, &sessionID, shell, owner.ConversationID); err != nil {
 			return err
 		}
 		// Advance History's metadata snapshot together with the new incarnation fence.
@@ -110,16 +110,7 @@ func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID s
 				return &protocol.UnknownEffectError{Reason: "executor returned another session; existing handles cannot be replaced"}
 			}
 		}
-		return s.persistExecutorSession(ctx, tx, owner.ConversationID, &sessionID, shell)
-	})
-}
-
-func (s *Store) persistExecutorSession(ctx context.Context, tx *sql.Tx, conversationID string, sessionID, shell *string) error {
-	return sqlcdb.New(tx).SetExecutorSession(ctx, sqlcdb.SetExecutorSessionParams{
-		ExecutorSession: sessionID, ExecutorShell: shell, ConversationID: conversationID,
-		// CLEANUP(added 2027-01-01): remove the writer once every Sampler replica runs an image
-		// containing #30101. Older replicas would abandon a new binding marked false.
-		IdentityOwned: sessionID != nil,
+		return sqlcdb.New(tx).SetExecutorSession(ctx, &sessionID, shell, owner.ConversationID)
 	})
 }
 
