@@ -1,0 +1,7 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary")
+
+go_binary(
+    name = "demo_mergeability_freshness",
+    srcs = ["main.go"],
+    deps = ["@com_github_google_go_github_v93//github"],
+)
