@@ -1,32 +1,21 @@
 # loom
 
-Proposed pipeline: interpolate prediction-market **marginals** ("P(S&P ≥ X by date Y)", "P(OpenAI
-IPO by 2028)") into **rollouts**: weighted sets of coherent world trajectories —
-dense monthly numeric series plus discrete event streams that satisfy
-structural validity — whose implied marginals land on the market prices.
-
-The proposed integration is deliberately loosely coupled: Loom would emit a
-serialized **WorldSet** artifact; Augur would read it through an Augur-side
-bridge. Neither artifact nor bridge is implemented. `//x/loom/...` never depends on
-`//finance/augur/...`.
+The proposed WorldSet pipeline, current implementations, and open work live in
+[PLAN.md](PLAN.md). Loom does not depend on Augur; the historical
+[PM-reifier spike](../../finance/augur/x/pm_reifier/README.md) is context, not
+an obligation for every Augur provider.
 
 ## gym
 
-`x/loom/gym/` is the forecasting eval: resolved tasks (question + info-cutoff
-`as_of` + realized outcome), proper-loss scoring (log/Brier, pinball), a
-registry of LLMs with asserted weight-freeze cutoffs (a model may only
-forecast tasks whose `as_of` is at or after its cutoff), and an Inspect `react`
-agent contestant in a date-clamped Docker sandbox. The agent's only network
-route is the wayback proxy sidecar, which serves the pre-cutoff archived web;
-`--no-archive` drops the proxy entirely so the agent forecasts from the mounted
-`/data` files and its own knowledge alone — the floor every archive-enabled or
-fancier method must beat:
+`x/loom/gym/` scores resolved, dated forecasts with log/Brier and pinball
+losses, and asserts model knowledge cutoffs. Archive mode is the default: the
+Compose sandbox's only network route is the date-clamped
+[Wayback proxy](wayback/proxy/README.md).
+The shared-daemon escape remains tracked in [gym/TODO.md](gym/TODO.md).
+`--no-archive` runs offline from mounted `/data` and model knowledge as a
+baseline:
 
 ```bash
 LITELLM_API_KEY=... bazelisk run //x/loom/gym:agent_eval_bin -- \
     --model-id glm-4.5 --log-dir /tmp/gym-logs --no-archive
 ```
-
-Status: gym core landed; pipeline at plan stage — see <PLAN.md>.
-Augur's historical [PM-reifier spike](../../finance/augur/x/pm_reifier/README.md) provides
-context, not an obligation for every Augur provider to use prediction markets or an LLM.
