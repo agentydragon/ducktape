@@ -1675,6 +1675,38 @@ it("prefills a Sampler Session from the link's preset without hosted fields", as
   expect(body.overrides.setupScriptOverride.case).toBeUndefined();
 });
 
+it("requires an Environment for a Sampler preset with setup and dispatches to that exact executor", async () => {
+  centralSamplerEnabled = true;
+  presetDefaults = {
+    harness: Harness.CENTRAL_SAMPLER,
+    model: "test-model",
+    cwd: "/workspace/{session_id}",
+    setupScript: "mkdir -p checkout",
+  };
+  const sessions = failedCreate("Launch recorded", Code.Unavailable);
+  await render({ launchPage: true, launchQuery: "preset=test-session-preset", createSession: sessions });
+  await vi.waitFor(() => expect(container.textContent).toContain("This preset requires an Environment"));
+  expect(createSessionButton().disabled).toBe(true);
+  await cleanupMounted();
+
+  await render({
+    launchPage: true,
+    launchQuery: `preset=test-session-preset&environment=${readyEnvironment.uid}`,
+    createSession: sessions,
+  });
+  await vi.waitFor(() => expect(labeledInput("Working directory").value).toBe("/workspace/{session_id}"));
+  await submitNewSession();
+  const body = createdSession(sessions);
+  expect(body.environmentUid).toBe(readyEnvironment.uid);
+  expect(body.identityUid).toBe(readyEnvironment.identityUid);
+  expect(body.overrides.placementOverride).toMatchObject({
+    case: "placement",
+    value: { kind: { case: "centralSamplerV1", value: { executorEnvironmentUid: readyEnvironment.uid } } },
+  });
+  expect(body.overrides.cwd).toBe("/workspace/{session_id}");
+  expect(body.overrides.setupScriptOverride).toEqual({ case: "setupScript", value: "mkdir -p checkout" });
+});
+
 it("creates and binds a new Sampler Identity once, then keeps it after a refused Session create", async () => {
   centralSamplerEnabled = true;
   presetDefaults = {
