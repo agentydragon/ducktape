@@ -527,6 +527,7 @@ flowchart TD
     SESSION_READ_SCOPES[Unscheduled: read grants on one Session, one Thread or all Sessions]
     THREAD_READ_POLICY_DESIGN -. shared grant scope .-> SESSION_READ_SCOPES
     SESSION_OPEN_LIMITS[Unscheduled: open-Session limit per Identity]
+    AGENT_MESSAGES_VIA_MAILBOXES[Unscheduled direction: agents message other Sessions through mailboxes, not SubmitInput]
     SESSION_ACCESS_GROUPING_DESIGN --> HISTORY_ENVIRONMENT_RECORD
     SESSION_ACCESS_GROUPING_DESIGN --> THREAD_READ_POLICY
     ENVIRONMENT_SHARED_IDENTITY --> ENVIRONMENT_MANAGEMENT
@@ -588,6 +589,19 @@ Dispatcher counts; `CreateSession` and reopen past the cap fail `RESOURCE_EXHAUS
 record. Raising it patches only the cap. Sessions record only their execution Identity, so this
 counts per Identity, not per creating grant.
 **Exit:** create and reopen past the cap fail; closing a Session frees a slot.
+
+### `AGENT_MESSAGES_VIA_MAILBOXES` — agents message other Sessions through mailboxes, not `SubmitInput`
+
+**Unscheduled direction, not a build go.** Operator, 2027-01-01 21:44 UTC: "Anyway yes, I think SubmitInput as
+a direct thing would probably go away, since it is a bit too direct a control for agent to agent communication".
+2027-01-02 00:45 UTC: "Submit input should stay around as a RPC I think but should just not be the things to reach
+for for agent to agent messaging", then "Not by default at least". So `SubmitInput` stays, and by default agents
+reach another Session through its
+[mailbox](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
+(`agentplane notifications send`). Settle first: what steers agents to the mailbox, how
+[session delegation](../action_service/session_delegation/README.md) gives a worker its first task, and what a
+send does for an idle or suspended target
+([`WAKE_ON_DELIVERY_DESIGN`](#wake_on_delivery_design--whether-delivering-session-work-wakes-its-environment)).
 
 ### `HISTORY_ENVIRONMENT_RECORD` — History's Environment record and history tags
 
@@ -2970,6 +2984,8 @@ flowchart LR
     APP_TYPED_SESSION_OVERRIDES[In flight: typed Session overrides in the App's CreateSession]
     SESSION_ENVIRONMENT_SETUP_DESIGN -. may drop setup_script .-> APP_TYPED_SESSION_OVERRIDES
     WEB_PUSH_SERVICE[Decision, unscheduled: Web Push as its own sender]
+    SESSION_OPTIONS[In flight: typed Session options, viewable and settable in the App]
+    SESSION_OPTIONS -. later option: reviewer opt-in .-> AUTO_APPROVAL_DESIGN
 ```
 
 ### `APP_TYPED_SESSION_OVERRIDES` — typed Session overrides in the App's CreateSession
@@ -2983,6 +2999,21 @@ grace are gone (the `CLEANUP` in [`app_service.proto`](../app/api/app_service.pr
 If `SESSION_ENVIRONMENT_SETUP_DESIGN` drops Session setup scripts, the setup override goes with them.
 
 **Exit.** The browser sends only `overrides`, and the old fields are reserved.
+
+### `SESSION_OPTIONS` — typed Session options, viewable and settable in the App
+
+**In flight; briefed to the dispatcher thread 2027-01-02 00:41 UTC.** Operator, 00:29 UTC: "Btw I guess this "per
+session setting" mechanism would be useful to build in a way that's good enough to keep it around indefinitely, it's
+generally useful for guarding testing of features and stuff". Build go, 00:38 UTC: "have a worker build the feature
+and UI for it, ie make the options viewable in the UI and settable. I'd be fine with this needing something like
+manual json or text proto input."
+The brief adds a `SessionOptions` message with one typed field per option to the Dispatcher's Session record.
+`CreateSession` sets it, `UpdateSessionOptions` changes it with a field mask, and `GetSession` and `WatchSessions`
+return it. The App shows and edits it, with proto JSON or text input. Which option comes first is being re-checked:
+staging already runs new Code Mode cells in the Postgres pool. The reviewer opt-in from the
+[auto-approval plan](auto_approval_judge.md) is a later option.
+
+**Exit.** The mechanism and the App editor are live on staging with at least one option, and this node is deleted.
 
 ### `WEB_PUSH_SERVICE` — Web Push as its own sender
 
@@ -3028,7 +3059,7 @@ old paths.
 tool carries only the Environment UID and a process ID; no execution session holds the process. 2026-12-31 23:19
 UTC: "About process calls, I am not sure, I'd like to delay the decision. I think it might be easiest if we just
 said that processes belong to the environment and we don't try to even separate anything like different sessions
-running on the same executor." The drawback he names: "higher risk of different sessions interfering with each
+running on the same executor." The drawback the operator names: "higher risk of different sessions interfering with each
 other when in the same sandbox and that would be to be either thought about or prompted against and tested". The
 alternative is ownership by the Session or Identity that started the process. Handlers keep ownership behind one
 seam so either rule is a small change.
