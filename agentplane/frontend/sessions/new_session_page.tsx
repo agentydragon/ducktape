@@ -25,8 +25,13 @@ import type { Identity } from "../../policy/api/policy_service_pb";
 import { Harness, SessionSpecSchema } from "../../proto/session_pb";
 import { getEnvironmentForm, listEnvironmentPresets, listModels } from "../app_config/client";
 import { useFrontendConfig } from "../app_config/frontend_config";
-import { environmentReady, environmentSummary, environmentSuspended } from "../environments/environment_status";
-import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
+import {
+  containerStatuses,
+  environmentReady,
+  environmentSummary,
+  environmentSuspended,
+} from "../environments/environment_status";
+import { environmentInventoryFresh, useEnvironmentWatch, useRequiredEnvironmentsLive } from "../environments/live";
 import { createIdentity, grantIdentityPolicyBinding } from "../identities/client";
 import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { EffectivePolicySets } from "../policy/effective_sets";
@@ -111,10 +116,15 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   const [observation, setObservation] = useState<Session>();
   const sessions = useSessionInventory()?.sessions;
   const sampler = draft.harness === Harness.CENTRAL_SAMPLER;
-  const target = sampler ? undefined : environments?.find(({ uid }) => uid === environmentUid);
+  const listedTarget = environments?.find(({ uid }) => uid === environmentUid);
+  const { environment: observedTarget } = useEnvironmentWatch(
+    listedTarget && !environmentReady(listedTarget) ? listedTarget : undefined
+  );
+  const target = observedTarget?.uid === listedTarget?.uid ? (observedTarget ?? listedTarget) : listedTarget;
+  const usingOwnIdentity = sampler && environmentUid === null;
   const existing = identities?.find(({ identity }) => identity?.uid === identityUid)?.identity;
   const policy = usePolicyResources(
-    sampler && mode === "existing" && identityUid ? { case: "identityUid", value: identityUid } : undefined,
+    usingOwnIdentity && mode === "existing" && identityUid ? { case: "identityUid", value: identityUid } : undefined,
     undefined
   );
   const { data, labels, renderOption, models: offered } = modelPicker(models.data ?? null, draft.harness);
@@ -127,11 +137,16 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
   const targetReady =
     target && (environmentReady(target) || (environmentSuspended(target) && target.configuration?.wakeOnSend));
   const creatingThread = offerThread && sampler && thread;
-  const hostedPreset =
+  const presetNeedsEnvironment =
     selected &&
     (isFieldSet(selected, SessionPresetSchema.field.cwd) ||
       isFieldSet(selected, SessionPresetSchema.field.setupScript));
-  const selectedIdentity = sampler ? (kept?.identity.identity?.uid ?? existing?.uid) : target?.identityUid;
+  const requiresEnvironment = !sampler || !!presetNeedsEnvironment;
+  const selectingEnvironment = requiresEnvironment || environmentUid !== null;
+  const selectedIdentity = usingOwnIdentity ? (kept?.identity.identity?.uid ?? existing?.uid) : target?.identityUid;
+  const waitingImage = containerStatuses(target?.kubernetesDiagnostics?.pod?.status).find(
+    ({ state, reason }) => state === "waiting" && (reason === "ImagePullBackOff" || reason === "ErrImagePull")
+  );
 
   function pickPreset(key: string | null, authored = false): void {
     setSelectedPreset(key);
@@ -183,7 +198,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
     mutationFn: async () => {
       if (!model || !parsed.value) return;
       let uid = selectedIdentity;
-      if (sampler && mode === "new") {
+      if (usingOwnIdentity && mode === "new") {
         const name = identityName.trim();
         let identityKey = identityKeys.current.get(name);
         if (!identityKey) {
@@ -199,7 +214,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
           rememberIdentity(created, true);
         }
       }
-      if (!uid || (!sampler && !target)) return;
+      if (!uid || (selectingEnvironment && !target)) return;
       const id = crypto.randomUUID();
       const threadId = creatingThread ? crypto.randomUUID() : undefined;
       if (threadId) sessionStorage.setItem(pendingThread(id), threadId);
@@ -216,15 +231,15 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
             create(SessionSpecSchema, {
               placement: {
                 kind: sampler
-                  ? { case: "centralSamplerV1", value: {} }
+                  ? { case: "centralSamplerV1", value: { executorEnvironmentUid: target?.uid } }
                   : { case: "environmentHosted", value: { environmentUid: target!.uid, harness: draft.harness } },
               },
-              cwd: sampler ? "" : draft.cwd,
+              cwd: target ? draft.cwd : "",
               model: model.model,
               reasoningEffort: effort,
               instructions: threadId ? threadInstructions(draft.instructions, threadId) : draft.instructions,
             }),
-            sampler ? undefined : draft.setup,
+            target ? draft.setup : undefined,
             parsed.value,
             selectedPreset ?? undefined
           )
@@ -287,31 +302,34 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
     label: environment.name,
     status: environmentSummary(environment).label,
   }));
-  const disabledReason = attempt
-    ? "Check the earlier attempt before creating another Session."
-    : !models.data
-      ? "Waiting for the model catalog."
-      : presets.isPending
-        ? "Waiting for the Session presets."
-        : sampler && hostedPreset
-          ? "Choose a preset that does not define a working directory or setup script."
-          : !model
-            ? "No models are available for the selected harness."
-            : !parsed.value
-              ? "Correct the Session options before creating a Session."
-              : !identityInventoryCurrent
-                ? "Waiting for the Identity inventory."
-                : !sampler && (!inventoryCurrent || !target)
-                  ? "Choose an existing Environment."
-                  : !sampler && !targetReady
-                    ? "Choose a ready Environment or enable wake on send."
-                    : !sampler && !selectedIdentity
-                      ? "Choose an Environment with an Identity."
-                      : sampler && mode === "existing" && !selectedIdentity
-                        ? "Choose an existing Identity."
-                        : sampler && mode === "new" && !kept && !identityName.trim()
-                          ? "Enter a name for the new Identity."
-                          : null;
+  function launchUnavailable(): string | null {
+    if (attempt) return "Check the earlier attempt before creating another Session.";
+    if (!models.data) return "Waiting for the model catalog.";
+    if (presets.isPending) return "Waiting for the Session presets.";
+    if (!model) return "No models are available for the selected harness.";
+    if (!parsed.value) return "Correct the Session options before creating a Session.";
+    if (!identityInventoryCurrent) return "Waiting for the Identity inventory.";
+    if (selectingEnvironment) {
+      if (!inventoryCurrent || !target) {
+        return sampler && presetNeedsEnvironment
+          ? "This preset requires an Environment for its working directory or setup script."
+          : "Choose an existing Environment.";
+      }
+      if (!targetReady) {
+        return waitingImage
+          ? `Waiting for the ${waitingImage.name} image.`
+          : "Choose a ready Environment or enable wake on send.";
+      }
+      if (!selectedIdentity) return "Choose an Environment with an Identity.";
+    } else if (mode === "existing" && !selectedIdentity) {
+      return "Choose an existing Identity.";
+    } else if (mode === "new" && !kept && !identityName.trim()) {
+      return "Enter a name for the new Identity.";
+    }
+    return null;
+  }
+
+  const disabledReason = launchUnavailable();
   const disabled = launch.isPending || disabledReason !== null;
 
   return (
@@ -376,40 +394,32 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
         }}
         disabled={!!kept}
       />
-      {sampler ? (
-        <Text size="sm">
-          Environment: none. The agent names an Environment its Identity may use each time it runs a command.
-        </Text>
-      ) : (
-        <Stack gap="xs">
-          <Select
-            label="Environment"
-            required
-            searchable
-            data={environmentChoices}
-            value={environmentUid}
-            renderOption={({ option }) => (
-              <Group gap="xs">
-                <EnvironmentLink uid={option.value} inactive />
-                <Text size="xs" c="dimmed">
-                  {environmentChoices.find(({ value }) => value === option.value)?.status}
-                </Text>
-              </Group>
-            )}
-            onChange={setEnvironmentUid}
-          />
-          {target && <EnvironmentLink uid={target.uid} />}
-          <Anchor size="sm" component={Link} to="/environments">
-            Launch a new Environment
-          </Anchor>
-          {target && !targetReady && (
-            <Text size="sm" c="dimmed">
-              Choose a ready Environment or enable wake on send.
-            </Text>
+      <Stack gap="xs">
+        <Select
+          label="Environment"
+          description={sampler && !requiresEnvironment ? "Optional for Central sampler" : undefined}
+          placeholder={requiresEnvironment ? "Choose an Environment" : "None"}
+          required={requiresEnvironment}
+          clearable={!requiresEnvironment}
+          disabled={!!kept}
+          searchable
+          data={environmentChoices}
+          value={environmentUid}
+          renderOption={({ option }) => (
+            <Group gap="xs">
+              <EnvironmentLink uid={option.value} inactive />
+              <Text size="xs" c="dimmed">
+                {environmentChoices.find(({ value }) => value === option.value)?.status}
+              </Text>
+            </Group>
           )}
-        </Stack>
-      )}
-      {sampler ? (
+          onChange={setEnvironmentUid}
+        />
+        <Anchor size="sm" component={Link} to="/environments">
+          Launch a new Environment
+        </Anchor>
+      </Stack>
+      {usingOwnIdentity ? (
         <Stack gap="xs">
           <Select
             label="Identity"
@@ -432,7 +442,6 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
                 onChange={setIdentityUid}
                 renderOption={({ option }) => <IdentityLink uid={option.value} inactive />}
               />
-              {existing?.uid && <IdentityLink uid={existing.uid} />}
               {existing?.name && policy.resources && policy.status && (
                 <LastSeen status={policy.status}>
                   <EffectivePolicySets
@@ -471,12 +480,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
             </>
           )}
         </Stack>
-      ) : (
-        <Text size="sm">
-          Identity:{" "}
-          {selectedIdentity ? <IdentityLink uid={selectedIdentity} /> : "Choose an Environment with an Identity."}
-        </Text>
-      )}
+      ) : null}
       <Group align="flex-end">
         <Select
           label="Model"
@@ -512,7 +516,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
         parsed={parsed}
         disabled={launch.isPending}
       />
-      {sampler ? (
+      {!target ? (
         <Text size="sm" c="dimmed">
           Say where to work in the standing instructions.
         </Text>
@@ -545,25 +549,34 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
         />
       )}
       <Text size="sm">
-        {sampler && mode === "new" && !kept
-          ? `Creates Identity ${identityName.trim() || "(name required)"}, then a Session`
+        {usingOwnIdentity && mode === "new" && !kept && identityName.trim()
+          ? `Creates Identity ${identityName.trim()}, then a Session`
           : "Creates a Session"}
-        {sampler ? (
-          " with no Environment"
-        ) : target ? (
+        {target ? (
           <>
             {" "}
             in <EnvironmentLink uid={target.uid} />
           </>
-        ) : (
-          ""
+        ) : usingOwnIdentity ? (
+          " with no Environment"
+        ) : null}
+        {selectedIdentity && !(usingOwnIdentity && mode === "new") && (
+          <>
+            {" "}
+            as <IdentityLink uid={selectedIdentity} />
+          </>
         )}
         {creatingThread ? " and an authored Thread." : "."}
       </Text>
       {disabledReason && (
-        <Text size="sm" role="status">
-          {disabledReason}
-        </Text>
+        <div role="status">
+          <Text size="sm">{disabledReason}</Text>
+          {!targetReady && waitingImage?.message && (
+            <Text size="sm" c="dimmed">
+              {waitingImage.message}
+            </Text>
+          )}
+        </div>
       )}
       <Button
         disabled={disabled}

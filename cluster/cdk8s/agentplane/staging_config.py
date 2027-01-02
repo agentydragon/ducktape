@@ -296,9 +296,8 @@ def config(
     messenger.ClearField("setup_script")
     messenger.existing_identity = threads.existing_identity
     messenger.instructions += (
-        "\n\nThis Sampler Session has no fixed Environment or automatic checkout. Choose an Environment by name "
-        "that your Identity may use, and specify it when running commands. Work only under `workspace/<Session ID>` "
-        "in that Environment, using your own Session ID. Set up the checkout there before working."
+        "\n\nNo automatic checkout runs for this Session. Work under `workspace/<Session ID>` in the Environment "
+        "you use, with your own Session ID. Set up the checkout there before working."
         "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
     )
     # A new staging Environment suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).

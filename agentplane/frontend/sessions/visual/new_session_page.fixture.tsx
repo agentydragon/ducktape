@@ -26,6 +26,12 @@ const presets = rpcRoute(AppService.method.listEnvironmentPresets, () => ({
       instructions: "Work under the Session workspace.",
       identity: { case: "newIdentity" as const, value: { policySets: ["pypi"] } },
     },
+    "test-sampler-with-setup": {
+      harness: Harness.CENTRAL_SAMPLER,
+      title: "Sampler with setup",
+      cwd: "/state/workspaces/{session_id}",
+      setupScript: "mkdir -p checkout",
+    },
     "test-codex": {
       title: "Codex with an Environment",
       harness: Harness.CODEX,

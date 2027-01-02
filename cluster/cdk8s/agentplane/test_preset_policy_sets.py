@@ -151,13 +151,11 @@ def test_staging_grants_no_organization_haiku_route(staging_manifests: list[dict
     assert not matching_sets
 
 
-def test_threads_can_launch_without_an_environment() -> None:
+def test_threads_session_preset_keeps_environment_preset_identity() -> None:
     assert staging.ENV.app is not None
     cfg = staging.ENV.app.config
     environment_preset = environment_preset_named(cfg, "public-coder-threads")
     threads = cfg.session_presets[environment_preset.session_preset]
-    assert not threads.HasField("cwd")
-    assert not threads.HasField("setup_script")
     assert threads.WhichOneof("identity") == "existing_identity"
     assert threads.existing_identity == environment_preset.existing_identity
 
