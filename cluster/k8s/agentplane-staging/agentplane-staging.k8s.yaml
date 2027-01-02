@@ -9013,7 +9013,16 @@ data:
     service refuses authentication, check the configured route and how it authenticates. A route alone
     does not grant access; check live policy before protected calls.
 
-    ## Check which services are configured
+    ## Use direct tools without a shell
+
+    - If a `group__Method` tool is missing, that group is not exposed to this Session. Check the
+      tools listed for this Session.
+    - If a call says "Direct RPC is unavailable. Refresh the tool list.", service reflection has
+      not finished. Refresh the tool list and check again.
+    - For `PERMISSION_DENIED`, check `actions__GetActionPolicy` for Action policy and
+      `egress_rules__GetRules` for egress grants. Tool discovery alone does not grant access.
+
+    ## Check which CLI services are configured
 
     Managed Pod and VM Environments set `AGENTPLANE_RPC_SERVICES` and supply the proxy and CA trust.
     Use that configuration instead of copying endpoints from another Environment. For example, the
