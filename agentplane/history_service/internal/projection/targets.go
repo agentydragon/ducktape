@@ -2,6 +2,7 @@ package projection
 
 import (
 	"context"
+	"log/slog"
 
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/sampler/executorhistory"
@@ -38,6 +39,8 @@ func (p *Projector) toolRequestPayload(ctx context.Context, sessionID uuid.UUID,
 	}
 	count, cursor := uint64(record.GetFragmentCount()), last.GetCursor()
 	if count > cursor || record.GetRecordId() == "" {
+		slog.WarnContext(ctx, "Invalid Sampler tool request fragment metadata",
+			"session_id", sessionID, "last_cursor", cursor, "record_id", record.GetRecordId(), "fragment_count", count)
 		return nil, nil
 	}
 	var payload []byte
@@ -47,6 +50,8 @@ func (p *Projector) toolRequestPayload(ctx context.Context, sessionID uuid.UUID,
 			return nil, err
 		}
 		if len(page.GetEntries()) == 0 {
+			slog.WarnContext(ctx, "Missing Sampler tool request fragment",
+				"session_id", sessionID, "last_cursor", cursor, "record_id", record.GetRecordId(), "expected_cursor", after+1)
 			return nil, nil
 		}
 		for _, entry := range page.GetEntries() {
@@ -56,6 +61,9 @@ func (p *Projector) toolRequestPayload(ctx context.Context, sessionID uuid.UUID,
 				part.GetRecordId() != record.GetRecordId() || part.GetCorrelationId() != record.GetCorrelationId() ||
 				part.GetFragmentCount() != record.GetFragmentCount() || uint64(part.GetFragmentIndex()) != after-(cursor-count) ||
 				!executorhistory.IsToolDispatch(part) {
+				slog.WarnContext(ctx, "Mismatched Sampler tool request fragment",
+					"session_id", sessionID, "last_cursor", cursor, "record_id", record.GetRecordId(),
+					"expected_cursor", after+1, "actual_cursor", entry.GetCursor())
 				return nil, nil
 			}
 			payload = append(payload, part.GetPayload()...)
