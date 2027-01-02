@@ -309,6 +309,17 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    agent communication if it comes to it"): `AppendMailboxMessage` applies sender access policy and refuses
    otherwise ([Dispatcher spec](../controlplane/session_dispatcher/dispatcher/SPEC.md)). A send outside that policy
    could be submitted as an Action request, so this path decides it with its own reviewer rules.
+   Later candidate, output review (Rai, 2027-01-02 02:02 UTC: "I might want to let it also look at output of
+   actions and decide whether to allow it through or not - think eg if it ends up having some information inside
+   it that should not be allowed through"). Neither judge does this. Guardian decides only before execution; a
+   Codex `PostToolUse` hook, a user script, can replace a result with its own message
+   ([registry][codex-post-hook]). Claude Code's injection probe and subagent return check only add a warning.
+   Here the Action Service would hold an executed Action's result in its own state before returning it. The
+   reviewer releases it, withholds it (the agent learns only that it was withheld), or sends it to Rai. What may
+   not pass is policy text in the reviewer's PolicySets kind, not built in. Limits: the effect has already
+   happened, so this only keeps information from the agent; own-Identity RPCs called directly skip the Action
+   Service; and this reviewer reads raw output, so injected text can argue for its own release. Withholding is
+   the safe failure.
    The grant adds authority only where Rai wrote it, the W5 distinction below. Actions that no grant covers are
    the always-human list: configured, not built in. This is a new grant kind, so Rai's hold on new kinds
    (2026-12-31 05:02 UTC) applies, and it widens access, so it waits for his review.
@@ -508,6 +519,7 @@ Ranked; Rai answers one at a time.
 [ma-encrypted]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tools/src/json_schema/types.rs#L50-L52
 [ma-delivery]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/agent/control/delivery.rs#L11-L45
 [ma-plaintext]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/protocol.rs#L1076-L1100
+[codex-post-hook]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/tools/registry.rs#L1115-L1122
 [root-evidence]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/agent/control/user_authorization.rs#L1-L10
 [gv3-shadow]: https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/guardian/shadow.rs#L1-L2
 [claude-auto]: https://code.claude.com/docs/en/permission-modes#which-mode-a-session-starts-in
