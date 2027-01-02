@@ -252,7 +252,9 @@ def _cell_output(blocks: list[str]) -> dict:
     assert raw.startswith("Script completed\n"), raw
     _, separator, result_json = raw.partition("Output:\n")
     assert separator, raw
-    return json.loads(result_json)
+    result: object = json.loads(result_json)
+    assert isinstance(result, dict), result
+    return result
 
 
 def _process_tools(environment_uid: str) -> str:

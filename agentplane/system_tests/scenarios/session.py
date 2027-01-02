@@ -47,7 +47,7 @@ async def wait_for_history_fold(
 async def create_sampler_session(
     deployed: CentralStack, session_id: str, *, model_id: str
 ) -> session_dispatcher_pb2.CreateSessionResponse:
-    return await deployed.dispatcher.CreateSession(
+    response: object = await deployed.dispatcher.CreateSession(
         session_dispatcher_pb2.CreateSessionRequest(
             session_id=session_id,
             identity_uid=deployed.identity.uid,
@@ -58,6 +58,8 @@ async def create_sampler_session(
         ),
         timeout=15,
     )
+    assert isinstance(response, session_dispatcher_pb2.CreateSessionResponse), response
+    return response
 
 
 async def submit_exact_input(
