@@ -151,18 +151,18 @@ http_archive(
     urls = ["https://github.com/ActivityWatch/media/archive/a45151442aa33ed13d4fff8163bbb9b9e7636cee.tar.gz"],
 )
 
-# ActivityWatch v0.14.3 uses this aw-webui submodule revision. The patch
+# ActivityWatch v0.14.6 uses this aw-webui submodule revision. The patch
 # supplies a Bazel commit hash and retires legacy service-worker registrations.
 # Remove those hunks when the upstream build is hermetic and the migration
 # no longer needs `/sw.js`.
-_AW_WEBUI_COMMIT = "911288b3c0d19b48c01c30aa27c8e193ddc4b9de"
+_AW_WEBUI_COMMIT = "ca520b25bd04bd830dc6e2f5799dbf4dcd841cb0"
 
 http_archive(
     name = "aw_webui",
     build_file = "//:aw-webui.BUILD.bazel",
     patch_args = ["-p1"],
     patches = ["//patches:aw-webui-hermetic-proxy-build.patch"],
-    sha256 = "28796fca52dec80ef06a3bfde045fb263b5c361f4027a02410012e5f245e32ff",
+    sha256 = "6285aaccc3b3b96e7abe19903dc0bb16dd3d102f4432702b632eade5da6d685c",
     strip_prefix = "aw-webui-" + _AW_WEBUI_COMMIT,
     urls = ["https://github.com/ActivityWatch/aw-webui/archive/" + _AW_WEBUI_COMMIT + ".tar.gz"],
 )
@@ -172,7 +172,7 @@ http_archive(
 # upstream source still enables vendored OpenSSL. The service-worker route is a
 # downstream browser migration. Retire either hunk only after the corresponding
 # upstream source and the Bazel build provide the same behavior.
-_AW_SERVER_RUST_COMMIT = "113752ddbf27fd323dc930907b67030c7a647413"
+_AW_SERVER_RUST_COMMIT = "a29eb58129bd2b2fe15aa66865cb675b819a1e2c"
 
 http_archive(
     name = "aw_server_rust",
@@ -182,7 +182,7 @@ http_archive(
         "//patches:aw-server-rust-rustls.patch",
         "//patches:aw-server-rust-sw-route.patch",
     ],
-    sha256 = "4358a53e1238c466c4199c5fca9d051df4fee34ca22a11def830915b031faea8",
+    sha256 = "85df75f825329711fbb320c9db98f00e98cada4cd3ff4159a9af9a0555af6d58",
     strip_prefix = "aw-server-rust-" + _AW_SERVER_RUST_COMMIT,
     urls = ["https://github.com/ActivityWatch/aw-server-rust/archive/" + _AW_SERVER_RUST_COMMIT + ".tar.gz"],
 )
