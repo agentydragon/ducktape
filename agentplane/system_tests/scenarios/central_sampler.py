@@ -184,7 +184,7 @@ await runToExit("echo after-resume >> incarnation.txt; cat incarnation.txt", "fi
                     "resumed_incarnation_uid": resumed.kubernetes_diagnostics.pod.uid,
                     "first_command_id": first_command_id,
                     "resumed_command_id": resumed_command_id,
-                    "workspace_output": result["output"],
+                    "workspace_output": result["stdout"],
                     "passed": True,
                 },
                 indent=2,
