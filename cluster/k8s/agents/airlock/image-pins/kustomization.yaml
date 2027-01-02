@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/airlock
-    newTag: devel-20261230223215-1c6b566 # {"$imagepolicy": "flux-system:airlock:tag"}
+    newTag: devel-20270102064549-5bdd7e2 # {"$imagepolicy": "flux-system:airlock:tag"}
 replacements:
   - source:
       kind: Deployment
