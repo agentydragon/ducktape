@@ -14,24 +14,9 @@ dedup of its own), per-cache tokens and signing keys, concurrent CI pushes. The
 
 [zhaofengli/attic#376](https://github.com/zhaofengli/attic/pull/376) (open)
 releases each chunk's hold inside its upload task, under the 10-permit
-semaphore, instead of in a detached task when the upload returns.
-
-1. Build `attic-server` from the pinned nixpkgs (upstream `7a19204df10d`,
-   2026-07-06) with the #376 diff as a Nix patch. Publish it through the
-   [Nix image roster](../../devinfra/ci/nix_images.json). The diff applies
-   cleanly there.
-2. Once devel has published it, pin its digest in
-   [`attic.py`](../cdk8s/nix_cache/attic.py) in place of `18574aba…`. Pin by
-   hand, not through image automation: a new server can run one-way migrations.
-
-Rollout: the deployed binary's newest migration is
-`m20230112_000006_add_nar_completeness_hint`. The new server adds two indexes
-and `m20260624_000001_remove_chunk_recovery`, which drops
-`chunkref.{chunk_hash,compression}` and `nar.completeness_hint` with no `down`.
-The old image reads those columns, so it cannot run on the migrated database,
-and `attic-db` has no backups. Rollback after step 2: drop the patch (same
-schema), or start a fresh `attic_s3` and re-run the bootstrap Job (cached
-chunks lost).
+semaphore, instead of in a detached task when the upload returns. `attic-next`
+runs it from [`third_party/attic/`](../../third_party/attic/image.nix).
+Upgrading past it: [Nix binary cache § Upgrades](../docs/nix_cache.md#upgrades).
 
 Acceptance: pushes that overlap a large, mostly deduplicated NAR log no pool
 timeouts. The 2027-01-02 07:08 UTC case was the ~1.6 GiB

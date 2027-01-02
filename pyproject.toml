@@ -134,7 +134,7 @@ dependencies = [
 
 
     # Banking (plaid_utils)
-    "plaid-python>=18.0.0",
+    "plaid-python>=48.0.0",
     "babel>=2.18.0",
 
     # wt (worktree)

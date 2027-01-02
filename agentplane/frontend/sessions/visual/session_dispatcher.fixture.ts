@@ -61,6 +61,12 @@ function seedSession(
     },
   });
 }
+function seedClosedSessionWithoutOptions(): string {
+  requiredSession(IDLE_SESSION).metadata.name = "Closed Session without options";
+  seedSession(IDLE_SESSION, "ACCEPTED", undefined, true);
+  return IDLE_SESSION;
+}
+
 function recoverHost(): void {
   setDispatcherActivity(CODEX_ACTIVITY_RESTARTING_SESSION, {
     observed: {
@@ -80,6 +86,7 @@ declare global {
   interface Window {
     dispatcher: {
       seedSession: typeof seedSession;
+      seedClosedSessionWithoutOptions: typeof seedClosedSessionWithoutOptions;
       savedOptionsCount: typeof savedOptionsCount;
       recoverHost: typeof recoverHost;
       renameHost: typeof renameHost;
@@ -95,6 +102,7 @@ declare global {
 }
 window.dispatcher = {
   seedSession,
+  seedClosedSessionWithoutOptions,
   savedOptionsCount,
   recoverHost,
   renameHost,

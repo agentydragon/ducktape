@@ -1,5 +1,5 @@
 import { readDraftReceipts, submittedDrafts } from "./commands/draft_receipts";
-import { Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
+import { Button, Checkbox, Select, Group, Modal, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -46,7 +46,7 @@ import { useSessionHistorySync } from "./history/sync_context";
 import { ProjectionEpochContext } from "./history/evidence";
 import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./commands/command_delivery_history";
 import { SessionConversation } from "./conversation";
-import { SessionArchiveFallback } from "./session_menu";
+import { SessionMenuFallback } from "./session_menu";
 import { OutstandingDispatchCommands, inlineDispatches } from "./commands/outcomes";
 import { useSessionDelivery } from "./commands/session_delivery";
 import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "../composer/composer";
@@ -133,6 +133,7 @@ export function SessionPage(props: SessionPageProps): JSX.Element {
 function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPageProps): JSX.Element {
   const sync = useSessionHistorySync();
   const [historySession, setHistorySession] = useState<string | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const panel = searchParams.get("sessionPanel");
   const closePanel = () => {
@@ -225,6 +226,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   });
   const attaching = useMutationProgress(attachChange.mutationKey);
   const session = sessionItem?.session;
+  const openOptions = session?.options ? () => setOptionsOpen(true) : undefined;
   const storeUid = session?.status?.harnessStoreUid;
   const candidates =
     detached && session?.status?.hasNativeContinuation && inventoryFresh && session.identity?.uid
@@ -359,7 +361,24 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         }}
       />
       {(!sessionItem || !showConversation) && <DeliveryHistoryFallback onOpen={openDeliveryHistory} />}
-      {sessionItem && !showConversation && <SessionArchiveFallback sessionItem={sessionItem} />}
+      {sessionItem && !showConversation && <SessionMenuFallback sessionItem={sessionItem} onOptions={openOptions} />}
+      {session?.options && (
+        <Modal
+          opened={optionsOpen}
+          onClose={() => setOptionsOpen(false)}
+          title="Session options"
+          closeButtonProps={{ "aria-label": "Close Session options" }}
+          keepMounted
+        >
+          <LastSeen status={sessionsLive.stream}>
+            <StoredSessionOptions
+              sessionId={sessionId}
+              options={session.options}
+              editable={sessionActivityFresh(sessionsLive)}
+            />
+          </LastSeen>
+        </Modal>
+      )}
       <Stack style={{ flex: 1, minHeight: 0 }}>
         {error && (
           <Text role="alert" c="red">
@@ -374,15 +393,6 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             environments={inventory.snapshot}
             fresh={inventoryFresh}
           />
-        )}
-        {session?.options && (
-          <LastSeen status={sessionsLive.stream}>
-            <StoredSessionOptions
-              sessionId={sessionId}
-              options={session.options}
-              editable={sessionActivityFresh(sessionsLive)}
-            />
-          </LastSeen>
         )}
         {environment && <LifecycleFailure environment={environment} />}
         {sessionItem && materializationUnconfirmed && (
@@ -478,6 +488,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 }
                 composerPlaceholder={composerPlaceholder}
                 onOpenDeliveryHistory={openDeliveryHistory}
+                onOptions={openOptions}
                 openNotificationsFromMenu={panel === "notifications"}
                 onCloseMenu={closePanel}
                 environment={environment}

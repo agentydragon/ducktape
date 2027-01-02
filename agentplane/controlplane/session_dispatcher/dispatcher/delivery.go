@@ -96,6 +96,14 @@ type DeliveryWorker struct {
 	retries map[string]retryState
 }
 
+// NewDeliveryWorker requires the live Identity view before starting delivery.
+func NewDeliveryWorker(worker *DeliveryWorker) (*DeliveryWorker, error) {
+	if worker.IdentityNames == nil {
+		return nil, errors.New("Dispatcher delivery Identity lookup is required")
+	}
+	return worker, nil
+}
+
 func (w *DeliveryWorker) init() {
 	if w.Logger == nil {
 		w.Logger = slog.Default()
@@ -460,8 +468,8 @@ func (w *DeliveryWorker) executionIdentity(ctx context.Context, environment Envi
 	return reader.GetExecutionIdentity(ctx, environment)
 }
 
-// executionCurrent returns the Identity the Environment names now if it is the exact incarnation recorded
-// for the Session, and nil if it is not.
+// executionCurrent returns the exact live Identity for a Session. On a Session
+// with an Environment it also checks that the Environment still names that Identity.
 func (w *DeliveryWorker) executionCurrent(ctx context.Context, session *store.Session, environment EnvironmentSnapshot) (*identitypb.Identity, error) {
 	if session.EnvironmentUID == "" {
 		identity, err := lookupSessionIdentity(ctx, w.IdentityNames, session.ExecutionIdentity.GetUid())
@@ -478,14 +486,18 @@ func (w *DeliveryWorker) executionCurrent(ctx context.Context, session *store.Se
 }
 
 func (w *DeliveryWorker) failExecutionIdentity(ctx context.Context, session *store.Session, head *store.Dispatch, owner store.SessionOwner) error {
+	reason := "execution_identity_changed"
+	if session.EnvironmentUID == "" {
+		reason = "execution_identity_deleted"
+	}
 	if head == nil {
-		_, err := w.Store.SettleSession(ctx, session.SessionID, owner, []dispatcherpb.SessionStatus_Materialization{store.SessionWaitingState}, store.SessionFailedState, "execution_identity_changed")
+		_, err := w.Store.SettleSession(ctx, session.SessionID, owner, []dispatcherpb.SessionStatus_Materialization{store.SessionWaitingState}, store.SessionFailedState, reason)
 		if err == nil {
 			w.clearRetry(session.SessionID)
 		}
 		return err
 	}
-	_, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.FailedState, "execution_identity_changed", nil)
+	_, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.FailedState, reason, nil)
 	if err == nil {
 		w.clearRetry(head.SessionID)
 	}

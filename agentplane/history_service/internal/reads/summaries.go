@@ -60,6 +60,10 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 	if p.EnvironmentUID == "" {
 		return nil, invalid("an environment UID is required")
 	}
+	// Legacy placement strings match verbatim. Projected executor UIDs use canonical UUID spelling.
+	if uid, err := uuid.Parse(p.EnvironmentUID); err == nil && uid.String() == p.EnvironmentUID {
+		p.ExecutorEnvironmentUID = &uid
+	}
 	limit := request.GetLimit()
 	if limit < 1 || limit > maxSummaries {
 		return nil, invalid("a search pages 1-200 Sessions")
@@ -79,12 +83,12 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 	}
 
 	response := &historypb.FindSessionsResponse{}
-	for _, row := range rows {
+	for _, id := range rows {
 		if len(response.Sessions) == int(limit) {
 			response.NextAfterSessionId = response.Sessions[limit-1].SessionId
 			break
 		}
-		response.Sessions = append(response.Sessions, &historypb.SessionEnvironment{SessionId: row.ID.String(), EnvironmentUid: row.EnvironmentUID})
+		response.Sessions = append(response.Sessions, &historypb.SessionEnvironment{SessionId: id.String(), EnvironmentUid: proto.String(p.EnvironmentUID)})
 	}
 	return response, nil
 }
@@ -104,7 +108,9 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 			SessionId: sessionID.String(), CommittedCursor: uint64(row.LastCursor), FoldedThrough: uint64(row.ThroughCursor.Int64),
 			FirstEventAt: timestamp(row.FirstEventAt), LastEventAt: timestamp(row.LastEventAt), LastModelActivityAt: timestamp(row.LastModelActivityAt), IdleSince: timestamp(row.IdleSince),
 			EnvironmentUid: row.EnvironmentUID, ProjectionEpoch: row.ProjectionEpoch,
-			ExecutorEnvironmentUids: row.ExecutorEnvironmentUids,
+		}
+		for _, uid := range row.ExecutorEnvironmentUids {
+			summary.ExecutorEnvironmentUids = append(summary.ExecutorEnvironmentUids, uid.String())
 		}
 		if row.LastTurnStatus.Valid {
 			summary.LastTurnStatus = new(eventpb.TurnStatus(row.LastTurnStatus.Int64))

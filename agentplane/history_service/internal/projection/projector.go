@@ -216,7 +216,7 @@ func (p *Projector) projectEntries(
 			summary.LastTurnStatus = sql.NullInt64{Int64: int64(completed.GetStatus()), Valid: true}
 		}
 		summary.IdleSince = nextIdleSince(summary.IdleSince, entry.GetEvent())
-		if uid := executorhistory.RequestedEnvironment(entry.GetEvent().GetBoundaryRecord()); uid != "" && !slices.Contains(summary.ExecutorEnvironmentUIDs, uid) {
+		if uid := executorhistory.RequestedEnvironment(entry.GetEvent().GetBoundaryRecord()); uid != uuid.Nil && !slices.Contains(summary.ExecutorEnvironmentUIDs, uid) {
 			summary.ExecutorEnvironmentUIDs = append(summary.ExecutorEnvironmentUIDs, uid)
 		}
 	}

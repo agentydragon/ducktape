@@ -7,28 +7,28 @@ from dataclasses import dataclass
 from typing import cast
 
 import certifi
-import plaid
-from plaid.api import plaid_api
-from plaid.exceptions import ApiException as PlaidApiException
-from plaid.model.accounts_get_request import AccountsGetRequest
-from plaid.model.accounts_get_response import AccountsGetResponse
-from plaid.model.country_code import CountryCode
-from plaid.model.institutions_get_by_id_request import InstitutionsGetByIdRequest
-from plaid.model.institutions_get_by_id_request_options import InstitutionsGetByIdRequestOptions
-from plaid.model.institutions_search_request import InstitutionsSearchRequest
-from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
-from plaid.model.item_remove_request import ItemRemoveRequest
-from plaid.model.link_token_create_request import LinkTokenCreateRequest
-from plaid.model.link_token_create_request_update import LinkTokenCreateRequestUpdate
-from plaid.model.link_token_create_request_user import LinkTokenCreateRequestUser
-from plaid.model.link_token_transactions import LinkTokenTransactions
-from plaid.model.products import Products
-from plaid.model.sandbox_public_token_create_request import SandboxPublicTokenCreateRequest
-from plaid.model.sandbox_public_token_create_response import SandboxPublicTokenCreateResponse
-from plaid.model.transactions_sync_request import TransactionsSyncRequest
-from plaid.model.transactions_sync_response import TransactionsSyncResponse
-from plaid.model.webhook_verification_key_get_request import WebhookVerificationKeyGetRequest
-from plaid.model.webhook_verification_key_get_response import WebhookVerificationKeyGetResponse
+import plaid.legacy as plaid
+from plaid.legacy.api import plaid_api
+from plaid.legacy.exceptions import ApiException as PlaidApiException
+from plaid.legacy.model.accounts_get_request import AccountsGetRequest
+from plaid.legacy.model.accounts_get_response import AccountsGetResponse
+from plaid.legacy.model.country_code import CountryCode
+from plaid.legacy.model.institutions_get_by_id_request import InstitutionsGetByIdRequest
+from plaid.legacy.model.institutions_get_by_id_request_options import InstitutionsGetByIdRequestOptions
+from plaid.legacy.model.institutions_search_request import InstitutionsSearchRequest
+from plaid.legacy.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
+from plaid.legacy.model.item_remove_request import ItemRemoveRequest
+from plaid.legacy.model.link_token_create_request import LinkTokenCreateRequest
+from plaid.legacy.model.link_token_create_request_update import LinkTokenCreateRequestUpdate
+from plaid.legacy.model.link_token_create_request_user import LinkTokenCreateRequestUser
+from plaid.legacy.model.link_token_transactions import LinkTokenTransactions
+from plaid.legacy.model.products import Products
+from plaid.legacy.model.sandbox_public_token_create_request import SandboxPublicTokenCreateRequest
+from plaid.legacy.model.sandbox_public_token_create_response import SandboxPublicTokenCreateResponse
+from plaid.legacy.model.transactions_sync_request import TransactionsSyncRequest
+from plaid.legacy.model.transactions_sync_response import TransactionsSyncResponse
+from plaid.legacy.model.webhook_verification_key_get_request import WebhookVerificationKeyGetRequest
+from plaid.legacy.model.webhook_verification_key_get_response import WebhookVerificationKeyGetResponse
 from pydantic import ValidationError
 
 from finance.plaid.db.products import Product
