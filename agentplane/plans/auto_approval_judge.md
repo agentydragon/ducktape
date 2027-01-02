@@ -282,10 +282,9 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    21:49 UTC, "On the Session"). Rai, 2027-01-02 00:29 UTC: "I guess this "per session setting" mechanism would be
    useful to build in a way that's good enough to keep it around indefinitely, it's generally useful for guarding
    testing of features and stuff". So the reviewer setting becomes a field of lasting, typed Session options on the
-   Dispatcher's Session record. Rai gave the build go for the mechanism and its UI (2027-01-02 00:38 UTC). The first
-   option is open again: his 00:39 UTC pick, the Code Mode backend, assumed staging still ran the pinned host,
-   but staging has run new cells in the Postgres pool since #29951.
-   Session options are one typed field per feature, never a string map; set by
+   Dispatcher's Session record. Rai gave the build go for the mechanism and its UI (2027-01-02 00:38 UTC). It starts
+   as an empty message (Rai, 01:16 UTC: "We can just start it with an empty proto"); each feature adds its field
+   when it needs one. Session options are one typed field per feature, never a string map; set by
    the launch preset, changed through one update RPC with a field mask, and streamed in `WatchSessions` so each
    consumer reads the current value. Each option's proto says whether it can change mid-Session and when a change takes
    effect; the update RPC refuses the rest. A Session's own agent must never turn off its reviewer, so changing an
