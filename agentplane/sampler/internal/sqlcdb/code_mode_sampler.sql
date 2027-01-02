@@ -127,6 +127,7 @@ WHERE session_id = $1 AND cell_id = $2;
 -- name: HasCodeModeWork :one
 -- Match the live, pending and call partial indexes separately. A call event's
 -- foreign key already guarantees that its cell exists.
+-- Keep this predicate in sync with the pool branches in RecoverableSessions and OwnedWork.
 SELECT (EXISTS (
     SELECT 1 FROM code_mode_cell c WHERE c.session_id = $1 AND c.claimed_at IS NOT NULL AND c.finished_at IS NULL
 ) OR EXISTS (
