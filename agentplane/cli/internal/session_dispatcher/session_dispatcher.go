@@ -189,7 +189,7 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 	}
 	line := invocation.Fields(
 		session.GetSessionId(),
-		invocation.EnumSuffix(session.GetStatus().GetMaterialization().String(), "MATERIALIZATION_"),
+		session.GetStatus().GetMaterialization().String(),
 		"Environment UID "+uid,
 	)
 	if session.GetStatus().GetDetached() {

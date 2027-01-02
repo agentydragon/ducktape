@@ -16,8 +16,16 @@ func TestActionText(t *testing.T) {
 			State: action_servicepb.ActionState_ACTION_STATE_CANCELLED, Title: "Stop it",
 		},
 	})
-	if err != nil || cancellation != `cancelled  request-id  cancelled  test-group/echo  "Stop it"` {
+	if err != nil || cancellation != `CANCELLATION_OUTCOME_CANCELLED  request-id  ACTION_STATE_CANCELLED  test-group/echo  "Stop it"` {
 		t.Fatalf("cancellation text = %q, error %v", cancellation, err)
+	}
+}
+
+func TestActionStateFilterRequiresFullEnumName(t *testing.T) {
+	for _, name := range []string{"succeeded", "action_state_succeeded", "ACTION_STATE_UNSPECIFIED", "ACTION_STATE_NOT_A_STATE"} {
+		if _, err := actionState(name); err == nil {
+			t.Errorf("accepted --state %q", name)
+		}
 	}
 }
 

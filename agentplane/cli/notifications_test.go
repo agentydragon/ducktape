@@ -155,7 +155,7 @@ func TestSubscribeToAPullRequest(t *testing.T) {
 }
 
 func TestPullRequestInterestFlagsComposeAndIncludeRepairableChecks(t *testing.T) {
-	source := subscribeGitHubSource(t, "pr", "owner/repo#7", "--feedback", "--conflicts", "--lifecycle", "--checks", "--event", "workflow_job:completed")
+	source := subscribeGitHubSource(t, "pr", "owner/repo#7", "--feedback", "--conflicts", "--lifecycle", "--checks", "--event", "GITHUB_EVENT_NAME_WORKFLOW_JOB:completed")
 	want := &notificationspb.GitHubSource{
 		Repository: "owner/repo",
 		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{
@@ -178,7 +178,7 @@ func TestPullRequestInterestFlagsComposeAndIncludeRepairableChecks(t *testing.T)
 }
 
 func TestPullRequestEventFlagAloneStillReplacesDefaults(t *testing.T) {
-	source := subscribeGitHubSource(t, "pr", "owner/repo#7", "--event", "issue_comment:created")
+	source := subscribeGitHubSource(t, "pr", "owner/repo#7", "--event", "GITHUB_EVENT_NAME_ISSUE_COMMENT:created")
 	want := &notificationspb.GitHubSource{
 		Repository: "owner/repo",
 		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{
@@ -228,7 +228,7 @@ func TestBranchSubscribeDefaultsToExplicitRefEventsAndComposesChecks(t *testing.
 	if !proto.Equal(combined, combinedWant) {
 		t.Errorf("branch --head --checks source = %v, want %v", combined, combinedWant)
 	}
-	custom := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x", "--checks", "--event", "workflow_job:completed")
+	custom := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x", "--checks", "--event", "GITHUB_EVENT_NAME_WORKFLOW_JOB:completed")
 	customWant := &notificationspb.GitHubSource{
 		Repository: "owner/repo",
 		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_Branch{
@@ -243,7 +243,7 @@ func TestBranchSubscribeDefaultsToExplicitRefEventsAndComposesChecks(t *testing.
 	if !proto.Equal(custom, customWant) {
 		t.Errorf("branch --checks --event source = %v, want %v", custom, customWant)
 	}
-	customOnly := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x", "--event", "push")
+	customOnly := subscribeGitHubSource(t, "branch", "owner/repo", "feature/x", "--event", "GITHUB_EVENT_NAME_PUSH")
 	customOnlyWant := proto.Clone(bareWant).(*notificationspb.GitHubSource)
 	customOnlyWant.Events = []*notificationspb.GitHubEventFilter{testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PUSH)}
 	if !proto.Equal(customOnly, customOnlyWant) {
@@ -268,7 +268,7 @@ func TestCommitSubscribeRetainsDefaultsOrSelectsAllChecks(t *testing.T) {
 	if !proto.Equal(withChecks, want) {
 		t.Errorf("commit --checks source = %v, want %v", withChecks, want)
 	}
-	custom := subscribeGitHubSource(t, "commit", "owner/repo", sha, "--event", "workflow_run:completed")
+	custom := subscribeGitHubSource(t, "commit", "owner/repo", sha, "--event", "GITHUB_EVENT_NAME_WORKFLOW_RUN:completed")
 	customWant := &notificationspb.GitHubSource{
 		Repository: "owner/repo",
 		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_Commit{
@@ -282,7 +282,7 @@ func TestCommitSubscribeRetainsDefaultsOrSelectsAllChecks(t *testing.T) {
 	if !proto.Equal(custom, customWant) {
 		t.Errorf("commit --event source = %v, want %v", custom, customWant)
 	}
-	combined := subscribeGitHubSource(t, "commit", "owner/repo", sha, "--checks", "--event", "workflow_run:completed")
+	combined := subscribeGitHubSource(t, "commit", "owner/repo", sha, "--checks", "--event", "GITHUB_EVENT_NAME_WORKFLOW_RUN:completed")
 	combinedWant := proto.Clone(want).(*notificationspb.GitHubSource)
 	combinedWant.Events = []*notificationspb.GitHubEventFilter{
 		testGitHubEvent(notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_RUN),
@@ -308,8 +308,8 @@ func TestSubscribeDerivesItsKeyFromTheSource(t *testing.T) {
 	for _, args := range [][]string{
 		subscribeArgs(),
 		subscribeArgs("--lifetime-days", "30"),
-		subscribeArgs("--event", "issue_comment:created", "--event", "check_run:requested,completed"),
-		subscribeArgs("--event", "check_run:completed,requested", "--event", "issue_comment:created"),
+		subscribeArgs("--event", "GITHUB_EVENT_NAME_ISSUE_COMMENT:created", "--event", "GITHUB_EVENT_NAME_CHECK_RUN:requested,completed"),
+		subscribeArgs("--event", "GITHUB_EVENT_NAME_CHECK_RUN:completed,requested", "--event", "GITHUB_EVENT_NAME_ISSUE_COMMENT:created"),
 		{"notifications", "subscribe", "github", "pr", "owner/repo#8"},
 		subscribeArgs("--key", "explicit"),
 	} {
@@ -331,7 +331,7 @@ func TestSubscribeDerivesItsKeyFromTheSource(t *testing.T) {
 func TestSubscribeEventsReplaceTheDefaults(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs(
-		"--event", "pull_request_review", "--event", "check_run:completed,requested", "--event", "pull_request_review", "--lifetime-days", "14",
+		"--event", "GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW", "--event", "GITHUB_EVENT_NAME_CHECK_RUN:completed,requested", "--event", "GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW", "--lifetime-days", "14",
 	)...)
 	sent := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)
 	if len(sent) != 1 {
@@ -349,7 +349,7 @@ func TestSubscribeEventsReplaceTheDefaults(t *testing.T) {
 
 func TestSubscribeOnlyToMergeabilityReplacesTheDefaultEvents(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
-	invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs("--event", "mergeability_changed")...)
+	invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs("--event", "GITHUB_EVENT_NAME_MERGEABILITY_CHANGED")...)
 	sent := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)
 	if len(sent) != 1 {
 		t.Fatalf("%d creations, want 1", len(sent))
@@ -599,7 +599,10 @@ func TestSubscribeSession(t *testing.T) {
 		want  string
 	}{
 		{nil, "at least one --event is required"},
-		{[]string{"--event", "TURN_ENDED"}, "unknown Session event"},
+		{[]string{"--event", "turn_ended"}, "wants a full SessionEventName"},
+		{[]string{"--event", "session_event_name_turn_ended"}, "wants a full SessionEventName"},
+		{[]string{"--event", "SESSION_EVENT_NAME_NOT_AN_EVENT"}, "wants a full SessionEventName"},
+		{[]string{"--event", "SESSION_EVENT_NAME_UNSPECIFIED"}, "wants a full SessionEventName"},
 	} {
 		code, _, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched}, bad.flags...)...)
 		if code != 2 || !strings.Contains(stderr, bad.want) {
@@ -607,7 +610,7 @@ func TestSubscribeSession(t *testing.T) {
 		}
 	}
 	for _, extra := range [][]string{nil, {"--key", "follow", "--session", "recipient", "--lifetime-days", "3"}} {
-		code, out, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched, "--event", "turn_ended", "--event", "failed"}, extra...)...)
+		code, out, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched, "--event", "SESSION_EVENT_NAME_TURN_ENDED", "--event", "SESSION_EVENT_NAME_FAILED"}, extra...)...)
 		if code != 0 || !strings.Contains(out, "session "+watched) {
 			t.Fatalf("exit %d: %s %s", code, out, stderr)
 		}

@@ -156,6 +156,8 @@ Left out on purpose:
   JSON because the Action's schema is JSON; there is no `key=value` form whose typing a caller would
   have to guess.
 
+`actions requests --state` takes an exact `ActionState` enum name, such as `ACTION_STATE_SUCCEEDED`.
+
 ## Output
 
 - **`--json`** prints one value for a unary command and one value per line for a list, in the service's
@@ -186,8 +188,8 @@ Left out on purpose:
 - **`rpc actions ListActionGroups '{}'` is large:** the service returns every Action's full description and input
   schema inline. `actions list` prints the same Actions one per line. With an explicit group,
   an unavailable group exits 3, an unknown group exits 5 and an available empty group exits 0.
-- **Without `--json`** (except RPC calls) prints concise text, one line per item. Text is not a stable interface; a script
-  uses `--json`.
+- **Without `--json`** (except RPC calls) prints concise text, one line per item. Enum values keep their
+  protobuf names, just as in JSON. Text is not a stable interface; a script uses `--json`.
 - **Never TTY-dependent.** An agent's shell may or may not allocate a terminal, so output mode, color,
   paging and prompting do not depend on one. The CLI never prompts.
 - **stdout carries the answer, stderr the diagnostics.** After an error (exit `1`-`5` or `15`) stdout is
@@ -346,8 +348,10 @@ that selected group.
 
 `notifications subscribe session` follows one exact Session. The positional ID is the target.
 `--session` chooses the receiving inbox and defaults to `AGENTPLANE_SESSION_ID`. The key defaults
-to `session:SESSION_ID`. Pass one or more `--event` flags: `turn_started`, `turn_ended`, `closed`,
-`failed` or `status_changed`. Order and repeats do not change a subscription. Use a different key
+to `session:SESSION_ID`. Pass one or more `--event` flags with exact `SessionEventName` values:
+`SESSION_EVENT_NAME_TURN_STARTED`, `SESSION_EVENT_NAME_TURN_ENDED`, `SESSION_EVENT_NAME_CLOSED`,
+`SESSION_EVENT_NAME_FAILED` or `SESSION_EVENT_NAME_STATUS_CHANGED`. Order and repeats do not change
+a subscription. Use a different key
 to follow the same Session with different interests. See [Session status subscriptions](../controlplane/session_dispatcher/README.md#session-status-subscriptions)
 for permissions and the coalesced snapshot contract.
 
@@ -359,7 +363,9 @@ groups. The `branch` command explicitly selects `push`, `create` and `delete` by
 selects those same ref events, and `--checks` adds CI events. With only `--checks`, it selects CI without
 ref events. Branch and commit CI selections follow webhook activity and do not enable periodic CI repair.
 A bare `commit` command keeps the service defaults. `--checks` explicitly selects check runs and statuses.
-`--event` works on all three commands and replaces defaults when used alone.
+`--event` works on all three commands and replaces defaults when used alone. It takes an exact
+`GitHubEventName`, optionally followed by webhook actions, e.g.
+`--event GITHUB_EVENT_NAME_ISSUE_COMMENT:created`.
 
 `notifications send` generates a random key when `--key` is absent and writes it to stderr before the
 `POST`, as `submit` does. The service answers an identical retry under the key with the message it already

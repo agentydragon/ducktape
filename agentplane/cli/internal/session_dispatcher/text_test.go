@@ -29,11 +29,11 @@ func TestCreatedSessionLineUsesReturnedLabelsWhenAvailable(t *testing.T) {
 		Identity: &identitypb.Identity{Uid: "actor-uid"},
 		Status:   &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 	}
-	if line, err := createdSessionLine(session); err != nil || line != "session  waiting  Environment UID env-uid  Identity UID actor-uid" {
+	if line, err := createdSessionLine(session); err != nil || line != "session  MATERIALIZATION_WAITING  Environment UID env-uid  Identity UID actor-uid" {
 		t.Fatalf("UID-only response: %q, %v", line, err)
 	}
 	session.Identity.Name = "actor"
-	if line, err := createdSessionLine(session); err != nil || line != "session  waiting  Environment UID env-uid  Identity actor  Identity UID actor-uid" {
+	if line, err := createdSessionLine(session); err != nil || line != "session  MATERIALIZATION_WAITING  Environment UID env-uid  Identity actor  Identity UID actor-uid" {
 		t.Fatalf("named response: %q, %v", line, err)
 	}
 	session.Identity.Uid = ""
