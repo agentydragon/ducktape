@@ -279,6 +279,7 @@ manifest:
     opentelemetry.baggage: opentelemetry_api
     opentelemetry.context: opentelemetry_api
     opentelemetry.environment_variables: opentelemetry_api
+    opentelemetry.logs: opentelemetry_api
     opentelemetry.metrics: opentelemetry_api
     opentelemetry.propagate: opentelemetry_api
     opentelemetry.propagators.composite: opentelemetry_api
@@ -286,6 +287,7 @@ manifest:
     opentelemetry.proto: opentelemetry_proto
     opentelemetry.sdk.environment_variables: opentelemetry_sdk
     opentelemetry.sdk.error_handler: opentelemetry_sdk
+    opentelemetry.sdk.logs: opentelemetry_sdk
     opentelemetry.sdk.metrics: opentelemetry_sdk
     opentelemetry.sdk.resources: opentelemetry_sdk
     opentelemetry.sdk.trace: opentelemetry_sdk
