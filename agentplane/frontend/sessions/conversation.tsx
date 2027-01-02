@@ -50,7 +50,7 @@ import { TimeAgo, useNow } from "../ui/time_ago";
 import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./environment_autosuspend";
 import { NotificationStatus } from "../notifications/notification_status";
 import { DeliveryHistoryFallback } from "./commands/command_delivery_history";
-import { SessionArchiveFallback, SessionMenu, SessionMenuItems } from "./session_menu";
+import { SessionMenuFallback, SessionMenu, SessionMenuItems } from "./session_menu";
 import { TopbarActions } from "../shell/topbar";
 
 import { DraftOnlyComposer, SessionComposer, type SessionComposerProps } from "../composer/composer";
@@ -202,6 +202,7 @@ interface SessionConversationProps {
   resumeControl: SessionComposerProps["resumeControl"];
   composerPlaceholder: string;
   onOpenDeliveryHistory: () => void;
+  onOptions?: () => void;
   openNotificationsFromMenu: boolean;
   onCloseMenu: () => void;
   environment?: EnvironmentDescriptor;
@@ -222,6 +223,7 @@ function ConversationBody({
   resumeControl,
   composerPlaceholder,
   onOpenDeliveryHistory,
+  onOptions,
   openNotificationsFromMenu,
   onCloseMenu,
   environment,
@@ -671,6 +673,7 @@ function ConversationBody({
                 harness={harness}
                 onNotifications={() => setNotificationsOpen(true)}
                 onDeliveryHistory={onOpenDeliveryHistory}
+                onOptions={onOptions}
                 onDebug={() => openDebug()}
                 hideNotificationsOnDesktop
               />
@@ -693,7 +696,7 @@ export function SessionConversation(props: SessionConversationProps): JSX.Elemen
     return (
       <>
         <DeliveryHistoryFallback onOpen={onOpenDeliveryHistory} />
-        <SessionArchiveFallback sessionItem={props.sessionItem} />
+        <SessionMenuFallback sessionItem={props.sessionItem} onOptions={props.onOptions} />
         {error ? (
           <p role="alert">Session sync failed: {error}</p>
         ) : (

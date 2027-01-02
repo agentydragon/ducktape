@@ -34,10 +34,21 @@ export function SessionMenu({ children }: { children: ReactNode }): JSX.Element 
 }
 
 /** A Session's Dispatcher controls do not depend on its History window. */
-export function SessionArchiveFallback({ sessionItem }: { sessionItem: SessionListItem }): JSX.Element {
+export function SessionMenuFallback({
+  sessionItem,
+  onOptions,
+}: {
+  sessionItem: SessionListItem;
+  onOptions?: () => void;
+}): JSX.Element {
   return (
     <TopbarActions>
       <SessionMenu>
+        {onOptions && (
+          <Menu.Item aria-haspopup="dialog" onClick={onOptions}>
+            Session options
+          </Menu.Item>
+        )}
         <SessionArchiveMenuItem sessionItem={sessionItem} />
       </SessionMenu>
     </TopbarActions>
@@ -86,6 +97,7 @@ export function SessionMenuItems({
   harness,
   onNotifications,
   onDeliveryHistory,
+  onOptions,
   onDebug,
   hideNotificationsOnDesktop,
 }: {
@@ -95,6 +107,7 @@ export function SessionMenuItems({
   harness?: Harness;
   onNotifications: () => void;
   onDeliveryHistory: () => void;
+  onOptions?: () => void;
   onDebug: () => void;
   hideNotificationsOnDesktop?: boolean;
 }): JSX.Element {
@@ -141,6 +154,11 @@ export function SessionMenuItems({
         </Menu.Item>
       )}
       {!sessionItem.historical && <Menu.Item onClick={onDeliveryHistory}>Delivery history</Menu.Item>}
+      {onOptions && (
+        <Menu.Item aria-haspopup="dialog" onClick={onOptions}>
+          Session options
+        </Menu.Item>
+      )}
       {!sessionItem.historical && (
         <Menu.Item
           color={sessionClosed ? undefined : "red"}

@@ -507,11 +507,11 @@ objects to Headlamp; opening them requires the operator's Headlamp login.
 
 ### Session options
 
-The launch form and live Session page have a collapsed **Session options** disclosure. Its summary lists
-options away from their defaults, or `none set`. Launch starts from the SessionPreset and may replace
-its options. Both editors accept the typed message as protobuf JSON and show errors beside the editor.
-The Session page saves only the changed paths through the App's plain Dispatcher proxy, and disables
-editing until the Session watch is current.
+The launch form's collapsed **Session options** disclosure summarizes options away from their defaults,
+or `none set`. Launch starts from the SessionPreset and may replace its options. On the live Session
+page, **More → Session options** opens the editor. Both editors accept the typed message as protobuf
+JSON and show errors beside the editor. The live editor saves only the changed paths through the
+App's plain Dispatcher proxy and disables editing until the Session watch is current.
 
 ## Session names
 
