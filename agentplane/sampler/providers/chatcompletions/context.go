@@ -43,7 +43,8 @@ type message struct {
 	Reasoning           string     `json:"reasoning_content,omitempty"`
 	ToolCalls           []toolCall `json:"tool_calls,omitempty"`
 	ToolID              string     `json:"tool_call_id,omitempty"`
-	// Native record metadata. Project it into content only on capable routes.
+	// Keep inline tool images in native history even on text-only routes so a
+	// later image-capable route can replay them. Project them only on such routes.
 	ToolContent []toolContentPart `json:"sampler_tool_content,omitempty"`
 }
 
