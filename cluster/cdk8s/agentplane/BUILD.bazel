@@ -1411,6 +1411,7 @@ py_library(
         "//cluster/cdk8s/dashboard:endpoint",
         "//cluster/cdk8s/external_creds:app",
         "//cluster/cdk8s/external_secrets:single_secret_store",
+        "//cluster/cdk8s/gitlab:app",
         "//cluster/cdk8s/haku:mailbox_endpoint",
         "//cluster/cdk8s/haku/mailbox:app",
         "//cluster/cdk8s/home_assistant:app",
