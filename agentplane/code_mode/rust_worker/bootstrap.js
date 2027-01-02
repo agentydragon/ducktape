@@ -4,11 +4,13 @@
   const abandon = globalThis.__ap_abandon;
   const exit = globalThis.__ap_exit;
   const catalog = JSON.parse(globalThis.__ap_tools);
+  const sessionId = globalThis.__ap_session_id;
   const imageDetails = JSON.parse(globalThis.__ap_image_details);
   delete globalThis.__ap_dispatch;
   delete globalThis.__ap_abandon;
   delete globalThis.__ap_exit;
   delete globalThis.__ap_tools;
+  delete globalThis.__ap_session_id;
   delete globalThis.__ap_image_details;
   delete globalThis.console;
 
@@ -88,6 +90,7 @@
   }
   const timers = new Set();
   const globals = {
+    sessionId,
     ALL_TOOLS: catalog,
     tools,
     exit,

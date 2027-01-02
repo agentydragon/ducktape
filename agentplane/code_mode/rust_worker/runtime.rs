@@ -28,13 +28,15 @@ mod tests {
     }
 
     #[test]
-    fn console_is_not_exposed_to_cells() {
+    fn cell_globals_expose_read_only_session_id_without_console() {
         let (_results, inbound) = std::sync::mpsc::channel();
         let (outbound, _requests) = tokio::sync::mpsc::unbounded_channel();
         let (started, _handle) = tokio::sync::oneshot::channel();
         super::run(
             super::Input {
                 source: r#"
+                    if (sessionId !== "fixture-session") throw Error("wrong Session");
+                    if (Reflect.set(globalThis, "sessionId", "other")) throw Error("writable Session ID");
                     if (typeof console !== "undefined") throw Error("console is exposed");
                     try {
                         console.log("fixture");
@@ -44,6 +46,7 @@ mod tests {
                     }
                 "#
                 .to_owned(),
+                session_id: "fixture-session".to_owned(),
                 tools_json: b"[]".to_vec(),
                 heap_bytes: 16 * 1024 * 1024,
                 external_bytes: 4096,
@@ -89,6 +92,7 @@ mod tests {
                 const value = await tools.fixture_echo(saved);
                 text(value.label);
             "#.to_owned(),
+            session_id: "fixture-session".to_owned(),
             tools_json: br#"[{"name":"fixture_echo","tool_name":{"name":"fixture_echo","namespace":null}}]"#.to_vec(),
             heap_bytes: 16 * 1024 * 1024,
             external_bytes: 4096,
@@ -189,6 +193,7 @@ mod tests {
                         generatedImage({image_url:"data:image/png;base64,AQID", output_hint:"fixture hint"});
                     "#
                     .to_owned(),
+                    session_id: "fixture-session".to_owned(),
                     tools_json: b"[]".to_vec(),
                     heap_bytes: 16 * 1024 * 1024,
                     external_bytes: 4096,
@@ -257,6 +262,7 @@ mod tests {
                 throw Error("unexpected backing store of " + second.byteLength);
             "#
                 .to_owned(),
+                session_id: "fixture-session".to_owned(),
                 tools_json: b"[]".to_vec(),
                 heap_bytes: 16 * 1024 * 1024,
                 external_bytes: 4096,

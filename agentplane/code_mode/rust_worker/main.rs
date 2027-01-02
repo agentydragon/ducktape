@@ -75,6 +75,7 @@ async fn run(
     let (mark_started, started) = oneshot::channel();
     let input = Input {
         source: start.source,
+        session_id: start.session_id,
         tools_json: start.tools_json,
         heap_bytes: start.heap_bytes.try_into()?,
         external_bytes: start.external_bytes.try_into()?,
