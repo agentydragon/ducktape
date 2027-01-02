@@ -134,17 +134,16 @@ func (s Settings) ServiceCallersFor(method string) []string {
 	return callers
 }
 
-// BufferLimits holds per-binding queue capacity and per-checkpoint retention budgets.
+// BufferLimits holds per-checkpoint content retention budgets.
 type BufferLimits struct {
-	JournalQueueEvents, WorkingSetBytes, WorkingSetEntries int
+	WorkingSetBytes, WorkingSetEntries int
 }
 
 func (s Settings) Buffers() BufferLimits {
 	b := s.GetBufferLimits()
 	return BufferLimits{
-		JournalQueueEvents: int(b.GetCodeModeJournalQueueEvents()),
-		WorkingSetBytes:    int(b.GetContentWorkingSetBytes()),
-		WorkingSetEntries:  int(b.GetContentWorkingSetEntries()),
+		WorkingSetBytes:   int(b.GetContentWorkingSetBytes()),
+		WorkingSetEntries: int(b.GetContentWorkingSetEntries()),
 	}
 }
 
