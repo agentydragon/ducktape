@@ -666,9 +666,6 @@ boundaries, and sampler approvals are out of scope.
 TODO: Revisit the approval parameters upstream `exec_command` includes if the sampler gains an
 approval flow.
 
-TODO: Evaluate a stronger kernel-enforced isolation boundary for cells or Sessions if aggregate
-container limits prove insufficient.
-
 The provider boundary uses a small typed adapter for Codex Responses requests, streamed events,
 terminal responses, items and content parts. The public OpenAI SDK types do not model Codex's
 `additional_tools` input item or the private `remote_compaction_v2` request and response items, so
