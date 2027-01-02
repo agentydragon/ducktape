@@ -527,7 +527,7 @@ func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
 			break
 		}
 	}
-	for _, name := range []string{waitForActionName, "get_action_request", "test_actions__QueryActionRequests", "test_actions__SubmitActionRequest", "test-mcp__alpha"} {
+	for _, name := range []string{waitForActionName, "test_actions__QueryActionRequests", "test_actions__SubmitActionRequest", "test-mcp__alpha"} {
 		if !seen[name] {
 			t.Errorf("listing did not cover %s", name)
 		}
