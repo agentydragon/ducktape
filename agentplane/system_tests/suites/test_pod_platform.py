@@ -81,7 +81,7 @@ async def test_pod_cli_reaches_sessions_and_environments(cluster: Cluster, nativ
                 {
                     "services": [
                         {
-                            "name": "test-guides",
+                            "name": "test_guides",
                             "service": "agentplane.docs.DocsService",
                             "url": f"http://docs.{cluster.namespace}.svc.cluster.local:{port}",
                         }
@@ -90,7 +90,7 @@ async def test_pod_cli_reaches_sessions_and_environments(cluster: Cluster, nativ
             )
             response = json.loads(
                 await cluster.kubectl(
-                    *args, "env", f"AGENTPLANE_RPC_SERVICES={rpc}", CLI, "rpc", "test-guides", "GetGuide", "{}"
+                    *args, "env", f"AGENTPLANE_RPC_SERVICES={rpc}", CLI, "rpc", "test_guides", "GetGuide", "{}"
                 )
             )
             index = await cluster.kubectl(*args, CLI, "guide", "/index.md")
