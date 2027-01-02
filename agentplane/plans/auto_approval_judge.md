@@ -320,9 +320,12 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    sends user-role text.
 
    **Direction, not a build go** (Rai, 2027-01-01 21:44 UTC): "I think SubmitInput as a direct thing would probably
-   go away, since it is a bit too direct a control for agent to agent communication". Agents would then reach other
-   Sessions only through mailbox entries, which carry a verified sender. Three things follow:
-   - Only Rai would send `SubmitInput`, so the submitter record stays a simple consent test.
+   go away, since it is a bit too direct a control for agent to agent communication". Refined 2027-01-02 00:45 UTC:
+   "Submit input should stay around as a RPC I think but should just not be the things to reach for for agent to
+   agent messaging" / "Not by default at least". Agents reach other Sessions through mailbox entries by default,
+   which carry a verified sender. Three things follow:
+   - The consent test doesn't depend on who may call `SubmitInput`: an agent's `SubmitInput` is recorded with its
+     submitter and stays evidence.
    - A worker's task arrives as agent-written `SessionSpec.instructions` and mail. That is evidence, not consent;
      the worker's consent is inherited (open question 2).
    - Inbox notices stay `SubmitInput` from the Dispatcher's own service identity
@@ -366,8 +369,8 @@ with two more constraints:
 
 - **Consent.** Agentplane delivers input as user turns, so either reviewer would treat an agent's `SubmitInput` as
   the user's consent. This confirms Rai's 2026-12-31 20:23 UTC suspicion. Agentplane doesn't use Codex's typed
-  agent-message channel. Without agent `SubmitInput` (Rai's direction in step 6), inbox notices would still reach it
-  as user turns.
+  agent-message channel. Even with mail as the default between agents (Rai's direction in step 6), inbox notices
+  still reach it as user turns.
 - **Claude behind our route.** The adapter sets `ANTHROPIC_BASE_URL`, so from 2027-02-16 auto mode needs our route
   to pass the server-check fields through. **Unverified:** whether LiteLLM does.
 
