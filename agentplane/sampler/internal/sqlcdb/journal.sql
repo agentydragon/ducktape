@@ -16,6 +16,13 @@ WHERE ss.id > sqlc.arg(after)::text AND (cp.cursor IS NULL OR cp.cursor < ss.cur
     OR (sqlc.arg(reconcile)::bool AND EXISTS (SELECT 1 FROM sampler_journal_protection p WHERE p.session_id = ss.id AND p.reclaimed_through > 0)))
 ORDER BY ss.id LIMIT sqlc.arg(row_limit);
 
+-- name: PendingExportSessionsByID :many
+SELECT ss.id, GREATEST(ss.cursor - COALESCE(cp.cursor, 0), 0)::bigint AS entries,
+    (CASE WHEN cp.cursor > 0 AND NOT ss.blocked THEN COALESCE(ss.active_turn, '') ELSE '' END)::text AS coalesce_turn
+FROM sampler_session ss
+LEFT JOIN sampler_export_checkpoint cp ON cp.session_id = ss.id AND cp.destination = sqlc.arg(destination)::text
+WHERE ss.id = ANY(sqlc.arg(session_ids)::text[]) AND (cp.cursor IS NULL OR cp.cursor < ss.cursor);
+
 -- name: JournalProtectionDestination :one
 SELECT destination FROM sampler_journal_protection WHERE session_id = $1;
 

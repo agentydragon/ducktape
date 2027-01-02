@@ -82,6 +82,7 @@ type Outbox interface {
 	Checkpoint(context.Context, string, string) (*uint64, error)
 	CommitCheckpoint(context.Context, string, string, uint64) error
 	PendingSessions(context.Context, string, string, int, bool) ([]PendingSession, error)
+	PendingSessionsByID(context.Context, string, []string) ([]PendingSession, error)
 }
 
 // PendingSession is a committed outbox position. CoalesceTurn is empty for
@@ -362,11 +363,6 @@ func validateAcknowledgement(ctx context.Context, journal samplerJournal, sessio
 }
 
 func Run(ctx context.Context, outbox Outbox, target, outboxChannel string, hub *wakeups.Hub, tls *peertls.ClientTLS, paging Paging) error {
-	changed, unsubscribe, err := hub.Subscribe(outboxChannel)
-	if err != nil {
-		return err
-	}
-	defer unsubscribe()
 	history, err := dialHistory(target, tls, paging.timeout())
 	if err != nil {
 		return err
@@ -375,6 +371,11 @@ func Run(ctx context.Context, outbox Outbox, target, outboxChannel string, hub *
 	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(ctx context.Context, sessionID string) (exportTurn, error) {
 		return exportSession(ctx, outbox, sessionID, target, history, tls, paging)
 	})
+	gap, unsubscribe, err := hub.SubscribePayload(outboxChannel, queue.hint)
+	if err != nil {
+		return err
+	}
+	defer unsubscribe()
 	defer queue.stopCollectionTimers()
 	tasks, taskCtx := errgroup.WithContext(ctx)
 	for range exportConcurrency {
@@ -389,7 +390,7 @@ func Run(ctx context.Context, outbox Outbox, target, outboxChannel string, hub *
 		// A missed wakeup or an idle reclaimed Session still needs reconciliation.
 		rescan := time.NewTicker(time.Minute)
 		defer rescan.Stop()
-		return queue.scanPending(taskCtx, outbox, target, changed, rescan.C, hub.Generation, paging)
+		return queue.scanPending(taskCtx, outbox, target, gap, rescan.C, paging)
 	})
 	return tasks.Wait()
 }

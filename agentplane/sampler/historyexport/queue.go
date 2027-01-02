@@ -3,6 +3,7 @@ package historyexport
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ type exportQueue struct {
 	scanBackoff workqueue.TypedRateLimiter[string]
 
 	scanAgain chan struct{}
+	hints     chan string
 
 	mu      sync.Mutex
 	pending map[string]*scheduledExport
@@ -43,43 +45,70 @@ func newExportQueue(config workqueue.TypedRateLimitingQueueConfig[string], expor
 		scanBackoff: workqueue.NewTypedItemExponentialFailureRateLimiter[string](exportRetryBase, exportRetryMax),
 		pending:     make(map[string]*scheduledExport),
 		scanAgain:   make(chan struct{}, 1),
+		hints:       make(chan string, exportListPage),
 	}
 }
 
-// scanPending enqueues pending Sessions after each outbox change and periodic rescan until
-// ctx ends. A failed scan (a DB timeout or failover) is retried after a backoff rather than ending
-// the export loop.
-func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, changed <-chan struct{}, rescan <-chan time.Time, generation func() uint64, paging Paging) error {
+// hint runs on the listener. Empty legacy hints and a full queue fall back
+// to a database scan, so a burst cannot block the listener or lose work.
+func (q *exportQueue) hint(id string) {
+	if id != "" {
+		select {
+		case q.hints <- id:
+			return
+		default:
+		}
+	}
+	q.requestScan()
+}
+
+// scanPending processes keyed changes and reconciles globally on gaps and the fallback tick.
+func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, gap <-chan struct{}, rescan <-chan time.Time, paging Paging) error {
 	const scanKey = "pending-scan"
 	catchUp := true
-	var lastGeneration uint64
+	var ids []string
 	for {
-		currentGeneration := generation()
-		catchUp = catchUp || currentGeneration != lastGeneration
-		wake, again := changed, (<-chan struct{})(q.scanAgain)
-		rescanWake := rescan
-		var retry <-chan time.Time
-		if err := q.enqueuePending(ctx, outbox, target, catchUp, paging); err == nil {
+		if err := q.enqueue(ctx, outbox, target, catchUp, paging, ids); err == nil {
 			q.scanBackoff.Forget(scanKey)
-			lastGeneration, catchUp = currentGeneration, false
-		} else if ctx.Err() == nil {
+		} else {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			delay := q.scanBackoff.When(scanKey)
 			slog.Warn("History export pending-Session scan failed; retrying", "target", target, "error", err, "retry_in", delay)
-			wake, again, rescanWake, retry = nil, nil, nil, time.After(delay)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(delay):
+				ids, catchUp = nil, true
+				continue
+			}
 		}
+		ids, catchUp = nil, false
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-wake:
-		case <-again:
-		case <-rescanWake:
+		case <-gap:
 			catchUp = true
-		case <-retry:
+		case <-q.scanAgain:
+		case <-rescan:
+			catchUp = true
+		case id := <-q.hints:
+			ids = append(ids, id)
+			for range len(q.hints) {
+				ids = append(ids, <-q.hints)
+			}
+			slices.Sort(ids)
+			ids = slices.Compact(ids)
 		}
 	}
 }
 
 func (q *exportQueue) enqueuePending(ctx context.Context, outbox Outbox, target string, catchUp bool, paging Paging) error {
+	return q.enqueue(ctx, outbox, target, catchUp, paging, nil)
+}
+
+func (q *exportQueue) enqueue(ctx context.Context, outbox Outbox, target string, catchUp bool, paging Paging, ids []string) error {
 	if paging.CoalesceWindow > 0 {
 		q.mu.Lock()
 		q.completedDuringScan = make(map[string]struct{})
@@ -92,12 +121,7 @@ func (q *exportQueue) enqueuePending(ctx context.Context, outbox Outbox, target 
 	}
 	deadline := time.Now().Add(paging.CoalesceWindow)
 	threshold := min(paging.PageEntries, paging.CoalesceEntries)
-	after := ""
-	for {
-		sessions, err := outbox.PendingSessions(ctx, target, after, exportListPage, catchUp)
-		if err != nil {
-			return err
-		}
+	schedule := func(sessions []PendingSession) {
 		for _, session := range sessions {
 			var delay time.Duration
 			if !catchUp && session.CoalesceTurn != "" && session.Entries > 0 && session.Entries < threshold {
@@ -105,6 +129,22 @@ func (q *exportQueue) enqueuePending(ctx context.Context, outbox Outbox, target 
 			}
 			q.schedule(session, delay)
 		}
+	}
+	if len(ids) != 0 {
+		sessions, err := outbox.PendingSessionsByID(ctx, target, ids)
+		if err != nil {
+			return err
+		}
+		schedule(sessions)
+		return nil
+	}
+	after := ""
+	for {
+		sessions, err := outbox.PendingSessions(ctx, target, after, exportListPage, catchUp)
+		if err != nil {
+			return err
+		}
+		schedule(sessions)
 		if len(sessions) < exportListPage {
 			return nil
 		}

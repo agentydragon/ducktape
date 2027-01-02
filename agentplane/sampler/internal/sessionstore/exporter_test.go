@@ -224,6 +224,10 @@ func TestPendingExportPageDistinguishesFreshActiveTurnAndTerminalWork(t *testing
 		if len(pending) != 1 || pending[0] != want {
 			t.Fatalf("pending=%v, want [%v]", pending, want)
 		}
+		keyed, err := store.PendingSessionsByID(ctx, target, []string{"missing-fixture-session", session.ID})
+		if err != nil || len(keyed) != 1 || keyed[0] != want {
+			t.Fatalf("keyed pending=%v, err=%v, want [%v]", keyed, err, want)
+		}
 	}
 	expectPending(0, "")
 	if err := store.CommitCheckpoint(ctx, session.ID, target, session.Cursor); err != nil {
