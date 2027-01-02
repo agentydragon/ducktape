@@ -2,35 +2,15 @@ import { useEffect, useMemo, useRef } from "react";
 import { Chart, Tooltip, LinearScale, type ScriptableContext, type TooltipItem } from "chart.js";
 import { MatrixController, MatrixElement } from "chartjs-chart-matrix";
 import { Group, Paper, Text } from "@mantine/core";
+import type { CoverageCell, CoverageDefinition, CoverageExample } from "../../lib/schema";
 import { formatDigest } from "../../lib/formatters";
 
 Chart.register(MatrixController, MatrixElement, Tooltip, LinearScale);
 
-interface Definition {
-  image_digest: string;
-  best_on_count: number;
-  evaluated_on_count: number;
-}
-
-interface Example {
-  snapshot_slug: string;
-  example_kind: string;
-  files_hash: string | null;
-  max_recall: number;
-  tp_count: number;
-}
-
-interface Cell {
-  definition_idx: number;
-  example_idx: number;
-  recall: number;
-  is_best: boolean;
-}
-
 interface Props {
-  definitions: Definition[];
-  examples: Example[];
-  cells: Cell[];
+  definitions: CoverageDefinition[];
+  examples: CoverageExample[];
+  cells: CoverageCell[];
 }
 
 // Matrix points carry a custom best field beyond chartjs-chart-matrix's data type.
