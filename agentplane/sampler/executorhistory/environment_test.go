@@ -11,20 +11,21 @@ import (
 )
 
 func TestRequestedEnvironmentUsesOpenIntent(t *testing.T) {
-	uid := uuid.NewString()
+	uid := uuid.New()
 	open := &executorintent.Request{Operation: &executorintent.Request_OpenSession{
-		OpenSession: &executorpb.OpenSessionRequest{EnvironmentUid: uid},
+		OpenSession: &executorpb.OpenSessionRequest{EnvironmentUid: uid.String()},
 	}}
 	process := &executorintent.Request{Operation: &executorintent.Request_StartProcess{
 		StartProcess: &executorpb.StartProcessRequest{ExecutionSessionId: uuid.NewString()},
 	}}
 	for _, tc := range []struct {
-		name, direction, want string
-		request               *executorintent.Request
+		name, direction string
+		want            uuid.UUID
+		request         *executorintent.Request
 	}{
 		{"open", "dispatch", uid, open},
-		{"response evidence", "result", "", open},
-		{"process handle", "dispatch", "", process},
+		{"response evidence", "result", uuid.Nil, open},
+		{"process handle", "dispatch", uuid.Nil, process},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			payload, err := proto.Marshal(tc.request)

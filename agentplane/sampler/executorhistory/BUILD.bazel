@@ -9,6 +9,7 @@ go_library(
         "//agentplane/canonicaluuid",
         "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/internal/executorintent",
+        "@com_github_google_uuid//:uuid",
         "@org_golang_google_protobuf//proto",
     ],
 )
