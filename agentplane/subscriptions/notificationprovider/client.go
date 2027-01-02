@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -54,12 +53,7 @@ func (c Client) Run(ctx context.Context, provider string, timeout time.Duration,
 			return // The Dispatcher ended the lease with reconnect_required.
 		}
 		m.disconnects.Add(ctx, 1, m.labels)
-		// CLEANUP(added 2026-12-31): Treat bare EOF as a failed watch once every
-		// staging Dispatcher replica and supported rollback image sends reconnect_required
-		// on a planned WatchProviderSubscriptions end.
-		if !errors.Is(err, io.EOF) {
-			slog.WarnContext(ctx, "provider watch disconnected", "provider", provider, "error", err)
-		}
+		slog.WarnContext(ctx, "provider watch disconnected", "provider", provider, "error", err)
 	})
 }
 
