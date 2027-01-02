@@ -20674,6 +20674,15 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
+            app: webservice
+            k8s:io.kubernetes.pod.namespace: gitlab
+            release: gitlab
+      toPorts:
+        - ports:
+            - port: "8181"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
             clickhouse.altinity.com/app: chop
             clickhouse.altinity.com/chi: clickhouse
             clickhouse.altinity.com/namespace: clickhouse
