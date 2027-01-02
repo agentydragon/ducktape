@@ -1122,15 +1122,6 @@ it("keeps retained History Sessions visible through ready to suspended with no r
   expect(container.textContent).toContain("Previously active session");
   expect(createSessionButton().disabled).toBe(false);
   expect(sessionStatus("Previously active session")).toBe("Turn running");
-  const actionButton = () =>
-    [...container.querySelectorAll("button")].find(
-      (node) => node.getAttribute("aria-label") === "More actions for retained-session"
-    );
-  const activeMenuButton = actionButton();
-  if (!activeMenuButton) throw new Error("Missing retained Session actions menu");
-  await act(async () => activeMenuButton.click());
-  expect((menuItem("Wait for the active turn to finish before archiving") as HTMLButtonElement).disabled).toBe(true);
-  await act(async () => activeMenuButton.click());
 
   readyEnvironment.observedState!.operatingMode = OperatingMode.SUSPENDED;
   readyEnvironment.observedState!.phase = EnvironmentPhase.SUSPENDED;
@@ -1186,9 +1177,7 @@ it("keeps retained History Sessions visible through ready to suspended with no r
     }),
   ];
   await rerender();
-  const stoppedMenuButton = actionButton();
-  if (!stoppedMenuButton) throw new Error("Missing retained Session actions menu after Environment deletion");
-  await act(async () => stoppedMenuButton.click());
+  await openSessionActionsMenu("retained-session");
   await act(async () => menuItem("Archive").click());
   live.snapshot.sessionItems = [
     sessionListFixture({
@@ -1438,24 +1427,12 @@ it("allows archiving an idle Session while its harness is running", async () => 
 });
 
 it.each([
-  [
-    observedHostedSession("existing-session", { activeTurnId: "turn-1" }),
-    "Wait for the active turn to finish before archiving",
-  ],
-  [
-    observedHostedSession("existing-session", { pendingCommands: 1 }),
-    "Wait for pending commands to finish before archiving",
-  ],
-  [
-    observedHostedSession("existing-session", { setup: SetupState.RUNNING }),
-    "Wait for setup to finish before archiving",
-  ],
-  [
-    observedHostedSession("existing-session", { harnessState: HarnessAttachment_State.STARTING }),
-    "Wait for the harness to start before archiving",
-  ],
-  [undefined, "Wait for Session activity to be known before archiving"],
-] as const)("blocks archiving when Dispatcher Session work is visible: %o", async (session, reason) => {
+  observedHostedSession("existing-session", { activeTurnId: "turn-1" }),
+  observedHostedSession("existing-session", { pendingCommands: 1 }),
+  observedHostedSession("existing-session", { setup: SetupState.RUNNING }),
+  observedHostedSession("existing-session", { harnessState: HarnessAttachment_State.STARTING }),
+  undefined,
+])("archives whatever Dispatcher Session work is visible: %o", async (session) => {
   live.snapshot.sessionItems = [
     sessionListFixture({
       metadata: { sessionId: "existing-session" },
@@ -1464,12 +1441,9 @@ it.each([
     }),
   ];
   await render();
-  const menuButton = [...container.querySelectorAll("button")].find(
-    (node) => node.getAttribute("aria-label") === "More actions for existing-session"
-  );
-  if (!menuButton) throw new Error("Missing per-session actions menu");
-  await act(async () => menuButton.click());
-  expect((menuItem(reason) as HTMLButtonElement).disabled).toBe(true);
+  await openSessionActionsMenu("existing-session");
+  await act(async () => menuItem("Archive").click());
+  expect(archiveRequests).toEqual([{ archive: true, sessionId: "existing-session" }]);
 });
 
 it("defaults new sessions to an offered harness while retaining existing Claude sessions", async () => {

@@ -103,8 +103,7 @@ visual("test_failed_materialization_without_history", desktop, async (page, capt
     await expect(page.getByText(text)).toHaveCount(0);
   await capture();
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeDisabled();
-  await expect(page.getByRole("menu")).toContainText("Wait for Session activity to be known before archiving");
+  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeEnabled();
   await capture({ checkpoint: "archive-before-history" });
 });
 for (const retained of [false, true]) {
@@ -124,7 +123,7 @@ for (const retained of [false, true]) {
   });
 }
 
-visual("test_dispatcher_activity_overrides_history_and_blocks_archive", desktop, async (page, capture) => {
+visual("test_dispatcher_activity_overrides_history", desktop, async (page, capture) => {
   await page.evaluate(() => window.dispatcher.addDispatcherActivityHost());
   await mount(page, "/");
   for (const [name, state, label] of [
@@ -136,7 +135,6 @@ visual("test_dispatcher_activity_overrides_history_and_blocks_archive", desktop,
     const mark = row.locator(".agentplane-session-status-indicator").first();
     await expect(mark).toHaveAttribute("data-status", state);
     await expect(mark).toHaveAttribute("aria-label", label);
-    if (state === "unknown") await expect(row.getByRole("button").first()).toBeDisabled();
   }
   await capture({ target: page.getByRole("navigation") });
 });
@@ -154,8 +152,7 @@ visual("test_closed_session_indicator", desktop, async (page, capture) => {
   await capture({ checkpoint: "closed-session-indicator" });
   await page.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Reopen Session" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeDisabled();
-  await expect(page.getByRole("menu")).toContainText("Wait for the active turn to finish before archiving");
+  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeEnabled();
   await capture({ checkpoint: "closed-session-menu" });
 });
 
