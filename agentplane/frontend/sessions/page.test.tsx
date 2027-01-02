@@ -1478,6 +1478,31 @@ it("submits input to an unplaced Sampler Session before the Environment watch ca
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "Continue without an Environment" } }]);
 });
 
+it("shows each recorded executor Environment by UID, even without a live inventory row", async () => {
+  const oldestUid = "21000000-0000-4000-8000-000000000002";
+  const suspended = suspendedEnvironment("suspended-executor", "21000000-0000-4000-8000-000000000003");
+  environments = [inventoryEnvironment(), suspended];
+  sharedSession = {
+    summary: {
+      environment: undefined,
+      attached: undefined,
+      executorEnvironmentUids: [COMMAND_TARGET.environmentUid, oldestUid, suspended.uid],
+    },
+    session: { placement: { kind: { case: "centralSamplerV1", value: {} } } },
+  };
+  const container = await renderAfterSessionsSnapshot();
+
+  const targets = [...container.querySelectorAll("li")].filter((row) =>
+    /composer-test|21000000|suspended-executor/.test(row.textContent ?? "")
+  );
+  expect(targets.map((row) => row.textContent)).toEqual([
+    "composer-testReady",
+    "21000000Not in inventory",
+    expect.stringMatching(/^suspended-executorSuspended/),
+  ]);
+  expect(targets[1]?.querySelector("a")).toBeNull();
+});
+
 // The Environment inventory controls whether commands can run or queue; Dispatcher activity owns the
 // Session status and stays independent from stale or missing Environment inventory.
 it.each<[string, Inventory, { fresh?: boolean; droppedFor?: number }, string | null]>([

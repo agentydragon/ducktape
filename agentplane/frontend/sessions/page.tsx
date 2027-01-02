@@ -3,6 +3,7 @@ import { Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
+import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import { displayableError } from "../transport/client";
@@ -81,6 +82,43 @@ function environmentNotice(environment: EnvironmentDescriptor | undefined, inven
     return "Environment is starting. Submitted commands will queue until it is ready.";
   }
   return `Last observed Environment and Pod: ${summary.label}. Showing retained Session history; sending and runtime controls are unavailable.`;
+}
+
+function ExecutorEnvironments({
+  uids,
+  environments,
+  fresh,
+}: {
+  uids: readonly string[];
+  environments: readonly EnvironmentDescriptor[] | null;
+  fresh: boolean;
+}): JSX.Element | null {
+  if (uids.length === 0) return null;
+  const byUid = new Map(environments?.map((environment) => [environment.uid, environment]));
+  return (
+    <Disclosure summary="Executor Environments" summaryAside={uids.length} defaultOpen>
+      <DisclosureBody>
+        <Stack component="ul" gap={4} m={0} p={0}>
+          {uids.map((uid) => {
+            const environment = byUid.get(uid);
+            const label = environment
+              ? (fresh ? "" : "Last seen: ") + environmentSummary(environment).label
+              : fresh
+                ? "Not in inventory"
+                : "Status unknown";
+            return (
+              <Group key={uid} component="li" gap="xs" justify="space-between">
+                <EnvironmentLink uid={uid} recordedName={environment?.name} size="sm" />
+                <Text c="dimmed" size="xs">
+                  {label}
+                </Text>
+              </Group>
+            );
+          })}
+        </Stack>
+      </DisclosureBody>
+    </Disclosure>
+  );
 }
 
 export interface SessionPageProps {
@@ -330,6 +368,13 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         )}
         {/* The rename in the header and the composer's Resume Environment report here. */}
         <SessionRenameFailure sessionId={sessionId} />
+        {sessionItem && (
+          <ExecutorEnvironments
+            uids={sessionItem.summary.executorEnvironmentUids}
+            environments={inventory.snapshot}
+            fresh={inventoryFresh}
+          />
+        )}
         {session?.options && (
           <LastSeen status={sessionsLive.stream}>
             <StoredSessionOptions

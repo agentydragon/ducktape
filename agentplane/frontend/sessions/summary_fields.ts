@@ -4,7 +4,7 @@ import { type SessionSummary, SessionSummarySchema } from "../../history_service
 const groups = {
   common: ["lastTurnStatus", "projectionEpoch", "environmentUid", "attached"],
   detailed: ["lastEventAt"],
-  open: ["lastModelActivityAt", "idleSince"],
+  open: ["lastModelActivityAt", "idleSince", "executorEnvironmentUids"],
 } as const;
 type SummaryKey = (typeof groups)[keyof typeof groups][number];
 

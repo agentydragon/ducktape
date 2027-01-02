@@ -18,6 +18,7 @@ import { Home } from "../home";
 import { failedTurn } from "../testing/failed_turn";
 import { DELETED_ENVIRONMENT_SESSION, IDLE_SESSION, SUSPENDED_SESSION } from "../testing/session_ids";
 import { sessionScreen, SessionProviders, sessionScreenRoutes } from "../testing/session_screen";
+import { sessionFixtures } from "../testing/session_routes";
 
 registerRoutes(...sessionScreenRoutes, ...credentialRoutes, ...launchRoutes, ...volumeRoutes, ...systemRoutes);
 
@@ -53,6 +54,26 @@ function recordSamplerEnvironmentUse(): void {
   addUnplacedSamplerSession(environmentNamed("ready-environment")!.uid);
 }
 
+function addSessionWithExecutorEnvironments(): string {
+  const sessionId = addUnplacedSamplerSession();
+  sessionFixtures.mapSession = (session) =>
+    session.metadata.sessionId === sessionId
+      ? {
+          ...session,
+          metadata: { ...session.metadata, name: "Sampler session with recorded executor Environments" },
+          summary: {
+            ...session.summary,
+            executorEnvironmentUids: [
+              environmentNamed("ready-environment")!.uid,
+              environmentNamed("suspended-environment")!.uid,
+              "de1e7ed0-0000-4000-8000-000000000002",
+            ],
+          },
+        }
+      : session;
+  return sessionId;
+}
+
 declare global {
   interface Window {
     inventory: {
@@ -60,6 +81,7 @@ declare global {
       addProvisioningEnvironment: typeof addProvisioningEnvironment;
       addUnplacedSamplerSession: typeof addUnplacedSamplerSession;
       recordSamplerEnvironmentUse: typeof recordSamplerEnvironmentUse;
+      addSessionWithExecutorEnvironments: typeof addSessionWithExecutorEnvironments;
       IDLE_SESSION: typeof IDLE_SESSION;
       DELETED_ENVIRONMENT_SESSION: typeof DELETED_ENVIRONMENT_SESSION;
       SUSPENDED_SESSION: typeof SUSPENDED_SESSION;
@@ -77,6 +99,7 @@ window.inventory = {
   addProvisioningEnvironment,
   addUnplacedSamplerSession,
   recordSamplerEnvironmentUse,
+  addSessionWithExecutorEnvironments,
   IDLE_SESSION,
   DELETED_ENVIRONMENT_SESSION,
   SUSPENDED_SESSION,

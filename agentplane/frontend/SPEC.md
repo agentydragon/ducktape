@@ -531,6 +531,11 @@ live status; returning to the Environment page refreshes its History membership.
 
 ## Session command outcomes
 
+The Session page's **Executor Environments** section uses the exact UIDs in History's
+Sampler executor intents. A target remains visible when its UID is absent from the Environment
+watch. A listed target records intent, not a successful execution. Status comes from the
+Environment watch and is marked last seen when the watch is stale.
+
 The Session shows command failures, refusals, unconfirmed Dispatcher receipts and unknown delivery
 outcomes below the command, including the reason when available. For an attempted command without
 a receipt, reload, reconnect and Retry first read its Dispatch by ID. The full command and Session must
