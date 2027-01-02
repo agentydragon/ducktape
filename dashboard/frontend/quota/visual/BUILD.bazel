@@ -40,7 +40,7 @@ ts_visual_suite(
     suite = "quota",
     test_rule = aiquota_vitest_test,
     title = "aiquota dashboard",
-    tsconfig = "//dashboard/frontend/quota:tsconfig",
+    tsconfig = "//dashboard/frontend:tsconfig",
     deps = [
         ":banked_resets_json",
         ":meter_json",

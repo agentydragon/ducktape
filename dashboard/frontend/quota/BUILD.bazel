@@ -1,5 +1,4 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
@@ -8,7 +7,7 @@ load(":vitest.bzl", "aiquota_vitest_test")
 
 package(default_visibility = ["//visibility:public"])
 
-TSCONFIG = ":tsconfig"
+TSCONFIG = "//dashboard/frontend:tsconfig"
 
 typed_lint_sources(
     name = "typed_lint_srcs",
@@ -36,11 +35,6 @@ typed_eslint_test(
         "//util/frontend:typed_lint_srcs",
     ],
     tsconfig = "tsconfig.json",
-)
-
-ts_config(
-    name = "tsconfig",
-    src = "tsconfig.json",
 )
 
 # Wire types generated from the API's own OpenAPI document, so the dashboard's idea of a
