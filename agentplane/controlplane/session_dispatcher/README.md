@@ -158,9 +158,9 @@ grant lets the next pass observe current state. Existing entries remain in the i
 
 A Session source declares its events: turn started, turn ended, closed, failed, or status changed.
 Order and repeated values do not affect the create key comparison. The first observation can match
-an already closed or failed Session, or `STATUS_CHANGED`. It establishes the baseline for turns. The acceptance
-decision commits with the first observation. During rollout, an empty list keeps the existing
-status-changed behavior.
+an already closed or failed Session, or `STATUS_CHANGED`. It establishes the baseline for turns.
+The acceptance decision commits with the first observation. New Session watches require at least
+one event. Stored watches without events still behave as status-changed watches until the backfill.
 
 The provider compares successive `SessionStatus` projections, ignoring `activity.recorded_at`,
 `wake_assessment.observed_at` and `wake_assessment.retry_at`. It commits each observed version and

@@ -9,7 +9,12 @@ call `sessions__CreateSubscription` with these arguments:
 {
   "session_id": "YOUR_SESSION_ID",
   "idempotency_key": "follow-WATCHED_SESSION_ID",
-  "source": { "session": { "session_id": "WATCHED_SESSION_ID" } }
+  "source": {
+    "session": {
+      "session_id": "WATCHED_SESSION_ID",
+      "events": ["SESSION_EVENT_NAME_TURN_ENDED", "SESSION_EVENT_NAME_CLOSED", "SESSION_EVENT_NAME_FAILED"]
+    }
+  }
 }
 ```
 

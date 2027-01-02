@@ -281,10 +281,13 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		return result.Subscription
 	}
 	second := seed(snapshot)
+	const turnEnded = "SESSION_EVENT_NAME_TURN_ENDED"
 	createWatch := func(inbox, target string) map[string]any {
 		return map[string]any{
 			"session_id": inbox, "idempotency_key": "watch-" + target,
-			"source": map[string]any{"session": map[string]any{"session_id": target}},
+			"source": map[string]any{"session": map[string]any{
+				"session_id": target, "events": []string{turnEnded},
+			}},
 		}
 	}
 	if hidden, _ := run("CreateSubscription", createWatch(owned, foreign)); !notFound(hidden) {
@@ -295,7 +298,9 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	created := &dispatcherpb.CreateSubscriptionResponse{}
 	read("CreateSubscription", create, created)
 	nextWatch := created.Subscription
-	if nextWatch.GetSource().GetSession().GetSessionId() != second || nextWatch.Accepted != nil {
+	source := nextWatch.GetSource().GetSession()
+	events := source.GetEvents()
+	if source.GetSessionId() != second || len(events) != 1 || events[0].String() != turnEnded || nextWatch.Accepted != nil {
 		t.Fatalf("expected pending Session watch, got %v", nextWatch)
 	}
 	retry := &dispatcherpb.CreateSubscriptionResponse{}

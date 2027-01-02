@@ -50,6 +50,7 @@ message SessionSource {
     (agentplane.proto.agent_field_description) = "Nonzero, and not the receiving Session."
   ];
   repeated SessionEventName events = 2 [
+    (buf.validate.field).repeated.min_items = 1,
     (buf.validate.field).repeated.items.enum = {defined_only: true, not_in: [0]},
     (agentplane.proto.agent_field_description) = "Events to deliver: TURN_STARTED, TURN_ENDED, CLOSED, FAILED and STATUS_CHANGED. Declare one or more; order and repeats do not change the subscription. STATUS_CHANGED includes the initial snapshot and every meaningful status change. CLOSED and FAILED can match the initial snapshot. Turn events compare observed activity across gaps; short-lived changes may coalesce."
   ];
