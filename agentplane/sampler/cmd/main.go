@@ -176,7 +176,9 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		}
 		defer actionClient.Close()
 	}
-	manager := codemode.NewManager(context.Background(), settings.GetCodeModeHost(), settings.GetLogs(),
+	// CLEANUP(added 2027-01-02): recovery of stdio-era intents still needs a host instance identity.
+	// Keep the inert manager until that recovery is removed; it cannot launch a legacy executable.
+	manager := codemode.NewManager(context.Background(), "", settings.GetLogs(),
 		settings.RPCTimeout(), settings.CodeModeMaxYieldTime(), settings.Buffers().JournalQueueEvents)
 	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(manager, store, actionClient, settings.GetJournalCodeModeFrames(), settings.Tools()))
 	// The health-only listener stays untraced: probes would each start a root span.
@@ -345,7 +347,7 @@ func main() {
 		slog.Error("unexpected positional arguments to central sampler")
 		os.Exit(2)
 	}
-	settings, err := samplersettings.LoadSettings(*configuration)
+	settings, err := samplersettings.LoadServiceSettings(*configuration)
 	var databaseURL string
 	if err == nil {
 		databaseURL, err = samplersettings.DatabaseURL()

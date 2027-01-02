@@ -26,10 +26,10 @@ func DatabaseURL() (string, error) {
 	return "", fmt.Errorf("%s is required", DatabaseURLEnv)
 }
 
-// Settings is the settings file (agentplane/sampler/config.proto), never nil. The wrapper holds no state of its own; it
-// adds the derived accessors: fallbacks between settings, durations, and the Sampler's event-block defaults.
+// Settings wraps the typed settings file and exposes derived limits.
 type Settings struct {
 	*samplerconfig.Settings
+	poolOnly bool
 }
 
 // MaxJournalPageEntries is the store limit for a single Events call.
@@ -53,21 +53,38 @@ func (s Settings) ExportCoalesceEntries() int {
 
 // LoadSettings reads the settings file at path and checks it.
 func LoadSettings(path string) (Settings, error) {
+	return loadSettings(path, false)
+}
+
+// LoadServiceSettings checks the pool limits before starting the Sampler.
+func LoadServiceSettings(path string) (Settings, error) {
+	return loadSettings(path, true)
+}
+
+func loadSettings(path string, poolOnly bool) (Settings, error) {
 	config := &samplerconfig.Settings{}
 	if err := protosettings.Decode(path, config); err != nil {
 		return Settings{}, err
 	}
-	return New(config)
+	return checkedSettings(config, poolOnly)
 }
 
-// New checks config's protovalidate rules and the rules config.proto can't state.
+// New validates an in-process configuration, including legacy test fixtures.
 func New(config *samplerconfig.Settings) (Settings, error) {
+	return checkedSettings(config, false)
+}
+
+func checkedSettings(config *samplerconfig.Settings, poolOnly bool) (Settings, error) {
 	if err := protovalidate.Validate(config); err != nil {
 		return Settings{}, violations(err)
 	}
-	s := Settings{config}
+	s := Settings{Settings: config, poolOnly: poolOnly}
 	return s, s.validate()
 }
+
+// PoolOnly reports whether the serving binary disabled the legacy backend.
+// CLEANUP(added 2027-01-02): drop this switch with the legacy host implementation.
+func (s Settings) PoolOnly() bool { return s.poolOnly }
 
 // violations names a protovalidate failure's fields and rule IDs, never the values: a setting can be a credential.
 func violations(err error) error {

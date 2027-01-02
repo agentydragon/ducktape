@@ -1,16 +1,24 @@
 package session
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // A table lock that outlasts the Store's deadline while a successor settles an older owner's
@@ -66,5 +74,40 @@ func TestReconcileTimeoutLeavesSessionForNextClaim(t *testing.T) {
 	}
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingFreeform); err != nil || !changed {
 		t.Fatalf("next claim did not settle the older request: changed=%v err=%v", changed, err)
+	}
+}
+
+func TestPoolOnlyReconcilesLegacyLiveCellWithoutHost(t *testing.T) {
+	ctx := t.Context()
+	store, _, owner := storetest.ClaimedSession(t, integrationDatabase)
+	if err := store.CellResult(ctx, owner, "fixture-legacy-cell", executionstate.CellLive); err != nil {
+		t.Fatal(err)
+	}
+	config := fixtureSettings().Settings
+	config.CodeModeCellLimits = fixturePoolLimits()
+	config.CodeModePoolReader = &samplerconfig.CodeModePoolReaderLimits{RecoveryBatch: proto.Int32(4), MaxEventWindow: proto.Int32(4)}
+	config.CodeModePoolCalls = &samplerconfig.CodeModePoolCallLimits{MaxInFlight: proto.Int32(2), RescanInterval: durationpb.New(time.Second)}
+	encoded, err := protojson.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := samplersettings.LoadServiceSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver := New(Dependencies{Store: store, Settings: settings}, nil)
+	if changed, err := driver.reconcileCodeHostLoss(ctx, owner, protocol.ExecEncodingFreeform); err != nil || !changed {
+		t.Fatalf("retire legacy cell without a host = %v, %v", changed, err)
+	}
+	state, err := store.ExecutionState(ctx, owner)
+	if err != nil || len(state.Cells) != 0 {
+		t.Fatalf("execution state after retiring legacy cell = %+v, %v; want no live cells", state, err)
+	}
+	if changed, err := driver.reconcileCodeHostLoss(ctx, owner, protocol.ExecEncodingFreeform); err != nil || changed {
+		t.Fatalf("second reconciliation = %v, %v; want no new changes", changed, err)
 	}
 }
