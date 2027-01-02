@@ -71,13 +71,14 @@ Open feedback from the October disclosure review ([#10874](https://github.com/ag
   (`sessions/history/evidence.tsx`'s "Observation N raw frames"). Worth revisiting whether this is a distinction worth
   keeping or whether it should just say "Event" everywhere a stored `Event` is meant.
 - **Bubble chrome and the user bubble's blue read as unnecessary decoration**: `.transcript-user-bubble`
-  (`util/frontend/transcript/message.css` ~line 5) fills the operator's bubble with `var(--mantine-color-blue-light)`; feedback
+  in [`message.css`](../../util/frontend/transcript/message.css) fills the operator's bubble with
+  `var(--mantine-color-blue-light)`; feedback
   was grey would do, since role already reads from position (right-aligned) without needing a hue. More broadly,
   consider dropping bubble/card chrome across `EntityCard` altogether -- the user bubble's background, and the
-  bordered card an opened tool call or reasoning step gets (`DisclosureCard` in `util/frontend/disclosure.tsx`) -- and distinguishing rows
-  by their text and a light shade of grey instead, reserving actual color for when it's semantically meaningful
-  (as the prominent-lifecycle `Alert color="red"` at ~line 717 and the failed-tool-call `Badge color="red"` at
-  ~line 847 of `sessions/history/cards.tsx` already do).
+  bordered card an opened tool call or reasoning step gets ([`DisclosureCard`](../../util/frontend/disclosure.tsx)) -- and
+  distinguishing rows by their text and a light shade of grey instead, reserving actual color for when it's
+  semantically meaningful (as in the prominent-lifecycle Alert and failed-tool-call badge in
+  [`cards.tsx`](sessions/history/cards.tsx)).
 - **Repeated recovery interruption badges on phones**: review whether multiple `Interrupted` badges in recovery history can be grouped or visually softened while preserving each item's distinct recovery meaning.
 
 ## Hidden characters in ordinary Action text
