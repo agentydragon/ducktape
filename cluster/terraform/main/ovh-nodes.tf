@@ -541,6 +541,7 @@ data "talos_machine_configuration" "kimsufi" {
     local.kimsufi_cloud_provider_external_patches[each.key],
     local.nebula_machine_patches[each.key],
     [local.talos_node_logging_patch],
+    lookup(local.containerd_metrics_patches, each.key, []),
     local.drbd_machine_config_patches[each.key],
     local.piraeus_system_volume_config_patches[each.key],
   )
