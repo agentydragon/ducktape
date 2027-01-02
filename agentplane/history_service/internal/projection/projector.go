@@ -16,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	"github.com/agentydragon/ducktape/agentplane/sampler/executorhistory"
 	"github.com/google/uuid"
 )
 
@@ -120,6 +119,10 @@ func (p *Projector) projectPrefix(ctx context.Context, sessionID uuid.UUID, leas
 	if removedSuffix && (after == 0 || settledcursors.NextStored(after, unstored) <= page.GetLastCursor()) {
 		return Progress{}, replication(nil, "stored history omitted entries from its committed prefix")
 	}
+	environments, err := p.requestedEnvironments(ctx, sessionID, page.GetEntries())
+	if err != nil {
+		return Progress{}, err
+	}
 	var progress Progress
 	err = postgres.Transaction(ctx, p.DB, sql.TxOptions{}, func(tx *sql.Tx) error {
 		// Serializes with other writes under this lease, including a delayed batch from an old owner. The
@@ -144,7 +147,7 @@ func (p *Projector) projectPrefix(ctx context.Context, sessionID uuid.UUID, leas
 		if len(page.GetEntries()) == 0 {
 			progress, err = p.projectEmptyPage(ctx, tx, sessionID, summary, page, after, removedSuffix)
 		} else {
-			progress, err = p.projectEntries(ctx, tx, sessionID, summary, page)
+			progress, err = p.projectEntries(ctx, tx, sessionID, summary, page, environments)
 		}
 		return err
 	})
@@ -189,7 +192,7 @@ func (p *Projector) projectEmptyPage(
 }
 
 func (p *Projector) projectEntries(
-	ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, summary *summary, page *historypb.ReadSessionEventsResponse,
+	ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, summary *summary, page *historypb.ReadSessionEventsResponse, environments []uuid.UUID,
 ) (Progress, error) {
 	entries := page.GetEntries()
 	sourceID := entries[0].GetOrigin().GetSourceId()
@@ -216,7 +219,9 @@ func (p *Projector) projectEntries(
 			summary.LastTurnStatus = sql.NullInt64{Int64: int64(completed.GetStatus()), Valid: true}
 		}
 		summary.IdleSince = nextIdleSince(summary.IdleSince, entry.GetEvent())
-		if uid := executorhistory.RequestedEnvironment(entry.GetEvent().GetBoundaryRecord()); uid != uuid.Nil && !slices.Contains(summary.ExecutorEnvironmentUIDs, uid) {
+	}
+	for _, uid := range environments {
+		if !slices.Contains(summary.ExecutorEnvironmentUIDs, uid) {
 			summary.ExecutorEnvironmentUIDs = append(summary.ExecutorEnvironmentUIDs, uid)
 		}
 	}
