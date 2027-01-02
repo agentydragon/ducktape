@@ -72,7 +72,7 @@ def chart(app: App) -> Chart:
         chart,
         "job",
         metadata=ApiObjectMetadata(
-            name=f"{NAME}-v1", namespace=NAMESPACE, annotations={"kustomize.toolkit.fluxcd.io/force": "enabled"}
+            name=f"{NAME}-v2", namespace=NAMESPACE, annotations={"kustomize.toolkit.fluxcd.io/force": "enabled"}
         ),
         service_account=account,
         automount_service_account_token=True,
