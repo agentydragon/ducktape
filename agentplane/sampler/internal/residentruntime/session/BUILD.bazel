@@ -77,6 +77,7 @@ go_test(
         "driver_test.go",
         "integration_testmain_test.go",
         "notification_test.go",
+        "postgres_waits_test.go",
         "provider_compaction_control_test.go",
         "provider_finish_test.go",
         "settings_fixture_test.go",
