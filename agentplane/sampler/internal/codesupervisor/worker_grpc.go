@@ -190,14 +190,17 @@ func (r *workerRPC) begin() (func(), error) {
 	}, nil
 }
 
-func (r *workerRPC) Load(_ context.Context, request *codemodepb.LoadRequest) (*codemodepb.LoadResponse, error) {
+func (r *workerRPC) Load(ctx context.Context, request *codemodepb.LoadRequest) (*codemodepb.LoadResponse, error) {
 	end, err := r.begin()
 	if err != nil {
 		return nil, err
 	}
 	defer end()
-	value, err := r.host.Load(request.GetKey())
+	value, err := r.host.Load(ctx, request.GetKey())
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, status.FromContextError(ctx.Err()).Err()
+		}
 		return nil, r.callbackError("load", err)
 	}
 	return &codemodepb.LoadResponse{ValueJson: value}, nil
