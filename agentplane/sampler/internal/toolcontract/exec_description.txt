@@ -2,11 +2,11 @@ Run JavaScript to call tools and return results to the model.
 - Each new cell runs an async module in a fresh V8 isolate. Use top-level `await` and use `store` and `load` to carry values between cells.
 - Call nested tools on the global `tools` object, for example `await tools.exec_command({cmd: "pwd"})`. Use each tool's declared name and argument type. Calls return Promises.
 - JavaScript has no Node APIs, module imports, direct filesystem access, or direct network access. Use nested tools for external work and `text()` for output; `console` is unavailable.
-- On the PostgreSQL worker, use `new ArrayBuffer(n)` or `new SharedArrayBuffer(n)` for fixed-size buffers. Passing `maxByteLength` to either constructor throws. WebAssembly is unavailable.
+- Use `new ArrayBuffer(n)` or `new SharedArrayBuffer(n)` for fixed-size buffers. Passing `maxByteLength` to either constructor throws. WebAssembly is unavailable.
 {{ input_contract }}
 - `yield_time_ms` limits how long the tool waits for output, not how long the cell runs. A new cell defaults to {{ default_exec_yield_time_ms }} ms; the server may cap the wait.
 - `max_output_tokens` sets an approximate output budget for this tool result. Defaults to {{ default_output_tokens }} tokens.
-- Await tool calls and timers you need before the cell ends. On the PostgreSQL worker, completion waits for output, yield, and pending `store()` and `notify()` calls, but does not order those calls against other operations inside the cell.
+- Await tool calls and timers you need before the cell ends. Cell completion waits for output, yield, and pending `store()` and `notify()` calls, but does not order those calls against other operations inside the cell.
 
 Global helpers:
 - `exit()`: Stops running JavaScript. Required callbacks still finish, and a failure in one can fail the cell.
@@ -15,7 +15,7 @@ Global helpers:
 - `audio(value)`: Appends audio from an inline base64 `data:audio/...` URL, an object with `audio_url`, or a block with `mimeType` and base64 `data`. Pass one audio block from an MCP result at a time.
 - `generatedImage(value)`: Appends a generated image from the same inline image inputs as `image()`. An object may include a string `output_hint`. It does not generate an image.
 - `await store(key, value)`: Saves a JSON-serializable value under a string key for later cells in the same Session.
-- `await load(key)`: Reads the stored value, or `undefined` if it is missing. Always await both storage helpers. On the PostgreSQL worker, bare `load(key)` returns a Promise, not the stored value.
+- `await load(key)`: Reads the stored value, or `undefined` if it is missing. Always await both storage helpers. A bare `load(key)` returns a Promise, not the stored value.
 - `await notify(value)`: Queues a message for the active turn without interrupting it or starting another turn. Acknowledgement means queued, not displayed. Blank text is a no-op; nonblank text requires an active turn. Values are converted as in `text()`.
 - `setTimeout(callback, millis = 0)`: Schedules a callback and returns a timer ID. A pending timer alone does not keep the cell alive; await a Promise resolved by the callback if you need it to run.
 - `clearTimeout(id)`: Cancels a pending timer.
