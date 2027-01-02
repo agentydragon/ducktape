@@ -8,7 +8,7 @@ vi.setConfig({ testTimeout: 60000 });
 const mount = appMount((route) => window.launch.mountRoute(route));
 for (const [id, environment, pending, reason] of [
   ["suspended", "suspended-environment", false, "Choose a ready Environment"],
-  ["not-ready", "pending-environment", false, "Choose a ready Environment"],
+  ["waiting-for-image", "pending-environment", false, "Waiting for the environment-runtime image."],
   ["unconfirmed-create", "ready-environment", true, "Check the earlier attempt"],
 ] as const) {
   visual(`test_create_session_disabled[${id}]`, "both", async (page, capture) => {
@@ -19,6 +19,7 @@ for (const [id, environment, pending, reason] of [
     const form = page.getByRole("region", { name: "New session" });
     const message = form.getByRole("status").filter({ hasText: reason });
     await expect(message).toBeVisible();
+    if (id === "waiting-for-image") await expect(message).toContainText("Back-off pulling image");
     const button = form.getByRole("button", { name: "Create session", exact: true });
     await expect(button).toBeDisabled();
     await button.scrollIntoViewIfNeeded();
