@@ -5465,7 +5465,8 @@ data:
         "max_worker_message_bytes": 9437184,
         "max_worker_pending_requests": 32,
         "worker_reap_timeout": "2s",
-        "max_worker_log_bytes": 4096
+        "max_worker_log_bytes": 4096,
+        "max_timers": 1024
       },
       "startup_timeout": "20s",
       "health_listen": "0.0.0.0:18080"
@@ -6188,7 +6189,7 @@ data:
           processes. A large local build or indiscriminate process kill can terminate your own session.
           Prefer remote execution and target only processes you created when cleaning up.
 
-          This Sampler Session has no fixed Environment or automatic checkout. Choose an Environment by name that your Identity may use, and specify it when running commands. Work only under `workspace/<Session ID>` in that Environment, using your own Session ID. Set up the checkout there before working.
+          No automatic checkout runs for this Session. Work under `workspace/<Session ID>` in the Environment you use, with your own Session ID. Set up the checkout there before working.
 
           # Working in an authored Thread
 
@@ -7858,7 +7859,7 @@ data:
     An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
     its description. To select another allowed profile, use generic `request_action` with the profile ID.
 
-    For shell clients, run `agentplane rpc environments ListEnvironments '{"limit":50}'` or discover a Environment by name with
+    For shell clients, run `agentplane rpc environments ListEnvironments '{"limit":50}'` or discover an Environment by name with
     `agentplane environments get NAME`. Refresh the selected Environment with
     `agentplane environments get --uid UID`. Inspect the Action with
     `agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"ListEnvironments"}'`. Use
@@ -8201,7 +8202,9 @@ data:
     Filter `ALL_TOOLS` rather than printing the whole catalog, for example
     `text(ALL_TOOLS.filter(({name}) => name.startsWith("processes__")))`. Entries give the callable
     `name`, underlying `tool_name`, and a `description` with argument and result types when available.
-    Configured Actions include the full input JSON Schema. Action results are MCP `CallToolResult`s:
+    For a selected Action, read `action.input_schema` for the full JSON Schema, `action.direct` for
+    whether it can invoke the service directly, and `action.input_schema_validation` for whether the
+    Action Service enforces the schema. Any additional help is in `action.help`. Action results are MCP `CallToolResult`s:
     inspect `content`, `structuredContent`, and `isError`. Action execution failures can carry a typed
     `ExecutionError` in `structuredContent.error`; direct RPC errors use `structuredContent.rpc_error`.
 
@@ -8221,6 +8224,8 @@ data:
 
     `setTimeout(callback, millis = 0)` returns a timer ID; `clearTimeout(id)` cancels it. An unawaited
     timer does not keep the cell alive. To wait for it, await a Promise resolved by the callback.
+    The supervisor's `max_timers` setting limits pending timers per cell, separately from callback slots.
+    When that limit is reached, cancel a pending timer or let it fire before scheduling another.
     Await the tools and timers you need. Cell completion waits for output, `yield_control()`, and pending
     `store()` and `notify()` calls. It does not order them against other operations in the cell.
     `exit()` stops JavaScript. Required callbacks still finish and can fail the cell.
