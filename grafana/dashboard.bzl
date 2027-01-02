@@ -1,6 +1,6 @@
 """Foundation SDK dashboard libraries with independently cached JSON outputs."""
 
-load("@aspect_bazel_lib//lib:expand_template.bzl", "expand_template")
+load("@bazel_lib//lib:expand_template.bzl", "expand_template")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 def grafana_dashboard(name, srcs, deps = [], json_name = None, visibility = None):
