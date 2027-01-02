@@ -48,6 +48,26 @@ spec:
             target:
               kind: Deployment
               name: gitlab-sidekiq-all-in-1-v2
+          - patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: gitlab-toolbox
+              spec:
+                progressDeadlineSeconds: 1800
+            target:
+              kind: Deployment
+              name: gitlab-toolbox
+          - patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: gitlab-gitlab-shell
+              spec:
+                progressDeadlineSeconds: 1800
+            target:
+              kind: Deployment
+              name: gitlab-gitlab-shell
   timeout: 30m
   upgrade:
     remediation:
