@@ -20,7 +20,7 @@ const validInbound = {
   routeChanged: { type: "routeChanged", path: "/garden/notes%2Ffoo.md" },
   titleChanged: { type: "titleChanged", title: "Garden · Haku" },
   requestScreenshot: { type: "requestScreenshot", id: "s1" },
-} satisfies Record<Inbound["type"], Inbound>;
+} satisfies { [Message in Inbound as Message["type"]]: Message };
 
 describe("parseInbound", () => {
   it.each(Object.values(validInbound))("accepts inbound variant $type", (message) => {
@@ -38,6 +38,11 @@ describe("parseInbound", () => {
   it("rejects malformed titles", () => {
     expect(parseInbound({ type: "titleChanged", title: 42 })).toBeNull();
     expect(parseInbound({ type: "titleChanged", title: "x".repeat(513) })).toBeNull();
+  });
+
+  it("accepts the root route", () => {
+    const root = { type: "routeChanged", path: "/" };
+    expect(parseInbound(root)).toEqual(root);
   });
 
   it("rejects routeChanged payloads that aren't validated route paths", () => {
