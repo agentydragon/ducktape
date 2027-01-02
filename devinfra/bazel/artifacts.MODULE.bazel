@@ -307,71 +307,71 @@ http_file(
 http_file(
     name = "flux_kustomization_crd",
     downloaded_file_path = "kustomize.toolkit.fluxcd.io_kustomizations.yaml",
-    sha256 = "da23ca0e6b4c80d3d26a91583137491e147ef4ef1e2208aece0d0af4ef851974",
-    urls = ["https://raw.githubusercontent.com/fluxcd/kustomize-controller/v1.9.6/config/crd/bases/kustomize.toolkit.fluxcd.io_kustomizations.yaml"],
+    sha256 = "dec77e391bff9307e47898d2d7448c5083a49b85700f6f870c7849449e11aad0",
+    urls = ["https://raw.githubusercontent.com/fluxcd/kustomize-controller/v1.10.3/config/crd/bases/kustomize.toolkit.fluxcd.io_kustomizations.yaml"],
 )
 
 http_file(
     name = "flux_helmrelease_crd",
     downloaded_file_path = "helm.toolkit.fluxcd.io_helmreleases.yaml",
-    sha256 = "aa8638ac68465ceac1f93a617baf5be833c589c51fd78a7384a4a274c252becc",
-    urls = ["https://raw.githubusercontent.com/fluxcd/helm-controller/v1.6.5/config/crd/bases/helm.toolkit.fluxcd.io_helmreleases.yaml"],
+    sha256 = "6e2893d6de50837122a683d2b39de5db0f09f4a40176df3c206c66f2e1a68df1",
+    urls = ["https://raw.githubusercontent.com/fluxcd/helm-controller/v1.7.3/config/crd/bases/helm.toolkit.fluxcd.io_helmreleases.yaml"],
 )
 
 http_file(
     name = "flux_helmrepository_crd",
     downloaded_file_path = "source.toolkit.fluxcd.io_helmrepositories.yaml",
     sha256 = "0f3c34df4a25c88c7ad7825ada26d696aa53d92ec2c0ca540e1f9a05db247fa9",
-    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.6/config/crd/bases/source.toolkit.fluxcd.io_helmrepositories.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.10.3/config/crd/bases/source.toolkit.fluxcd.io_helmrepositories.yaml"],
 )
 
 http_file(
     name = "flux_gitrepository_crd",
     downloaded_file_path = "source.toolkit.fluxcd.io_gitrepositories.yaml",
-    sha256 = "bd0c08183287b2eea0d885751fc686bc4b2b583e919de6bd57859170b8d1727f",
-    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.6/config/crd/bases/source.toolkit.fluxcd.io_gitrepositories.yaml"],
+    sha256 = "ae4d504172dd9504b38d4e770842fcc086168e83707308dd56cba708f3c1daa0",
+    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.10.3/config/crd/bases/source.toolkit.fluxcd.io_gitrepositories.yaml"],
 )
 
 http_file(
     name = "flux_imagerepository_crd",
     downloaded_file_path = "image.toolkit.fluxcd.io_imagerepositories.yaml",
-    sha256 = "122a58bcaa78770fdeffef9246576513df4bc4452a98b5dba4c2bbbaf7d0f2c9",
-    urls = ["https://raw.githubusercontent.com/fluxcd/image-reflector-controller/v1.2.5/config/crd/bases/image.toolkit.fluxcd.io_imagerepositories.yaml"],
+    sha256 = "ba14caac064dfc8a75a1b4944ddc139744b502011eac2572334d414d2abb0f07",
+    urls = ["https://raw.githubusercontent.com/fluxcd/image-reflector-controller/v1.3.1/config/crd/bases/image.toolkit.fluxcd.io_imagerepositories.yaml"],
 )
 
 http_file(
     name = "flux_imagepolicy_crd",
     downloaded_file_path = "image.toolkit.fluxcd.io_imagepolicies.yaml",
     sha256 = "52e875110e00fff8f0ca865112bda52fed87b74c96ef36bf1d501909a0203480",
-    urls = ["https://raw.githubusercontent.com/fluxcd/image-reflector-controller/v1.2.5/config/crd/bases/image.toolkit.fluxcd.io_imagepolicies.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/image-reflector-controller/v1.3.1/config/crd/bases/image.toolkit.fluxcd.io_imagepolicies.yaml"],
 )
 
 http_file(
     name = "flux_imageupdateautomation_crd",
     downloaded_file_path = "image.toolkit.fluxcd.io_imageupdateautomations.yaml",
-    sha256 = "f12d1ee34ac92b0055a18152e55f91742c08c228aeedaa93b9ee4b72325c44cf",
-    urls = ["https://raw.githubusercontent.com/fluxcd/image-automation-controller/v1.2.5/config/crd/bases/image.toolkit.fluxcd.io_imageupdateautomations.yaml"],
+    sha256 = "53713d9846315c402d3245e151ab4c2d50ac88fa7db75a205e626f1ea0a34a65",
+    urls = ["https://raw.githubusercontent.com/fluxcd/image-automation-controller/v1.3.1/config/crd/bases/image.toolkit.fluxcd.io_imageupdateautomations.yaml"],
 )
 
 http_file(
     name = "flux_receiver_crd",
     downloaded_file_path = "notification.toolkit.fluxcd.io_receivers.yaml",
     sha256 = "4c8be1ad7789b78f0727557d01e5f33eef9447a1f4aa9b830a3c1cc8a1508a9b",
-    urls = ["https://raw.githubusercontent.com/fluxcd/notification-controller/v1.9.4/config/crd/bases/notification.toolkit.fluxcd.io_receivers.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/notification-controller/v1.10.2/config/crd/bases/notification.toolkit.fluxcd.io_receivers.yaml"],
 )
 
 http_file(
     name = "flux_provider_crd",
     downloaded_file_path = "notification.toolkit.fluxcd.io_providers.yaml",
-    sha256 = "243ad33ac88ed965c6cd72b342dc5a93ecf5eefde2e03f4c2ea026b52d872135",
-    urls = ["https://raw.githubusercontent.com/fluxcd/notification-controller/v1.9.4/config/crd/bases/notification.toolkit.fluxcd.io_providers.yaml"],
+    sha256 = "4234b13017d49e720f652e20c0992cfa61a2fb022fb2009b713d36bbec0f140f",
+    urls = ["https://raw.githubusercontent.com/fluxcd/notification-controller/v1.10.2/config/crd/bases/notification.toolkit.fluxcd.io_providers.yaml"],
 )
 
 http_file(
     name = "flux_alert_crd",
     downloaded_file_path = "notification.toolkit.fluxcd.io_alerts.yaml",
-    sha256 = "2b8f79249b39881bd23c49868f114c44c6e632dfcda451da576adfa16c64226f",
-    urls = ["https://raw.githubusercontent.com/fluxcd/notification-controller/v1.9.4/config/crd/bases/notification.toolkit.fluxcd.io_alerts.yaml"],
+    sha256 = "47fc8b5376074b6cbe8bf338a07a1700cc19783a6426855eeb0dabee1df63e24",
+    urls = ["https://raw.githubusercontent.com/fluxcd/notification-controller/v1.10.2/config/crd/bases/notification.toolkit.fluxcd.io_alerts.yaml"],
 )
 
 # Crossplane's Provider CRD used by cluster/cdk8s/crossplane.py. Keep this pin equal to
