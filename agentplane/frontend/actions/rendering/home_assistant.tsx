@@ -4,7 +4,7 @@ import * as z from "zod";
 
 import { homeAssistantTitles, type HomeAssistantAction } from "../schemas/home_assistant_titles";
 import { defineCallPreview, definePreview, type ArgumentsPreview } from "./entry";
-import type { ActionPresentation } from "./presentation";
+import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, renderResultPreview, type ResultPreview } from "./result_entry";
 import { JsonBlock } from "../../ui/text_block";
 import { Disclosure } from "../../../../util/frontend/disclosure";
@@ -372,6 +372,14 @@ function EntityRequest({ args }: { args: EntityRead }): ReactNode {
 }
 
 const entityRequest = definePreview(entityRead, EntityRequest);
+const compactEntityState = definePreview(
+  z.strictObject({ entity_id: strings, fields: z.unknown().optional(), attribute_keys: stringList.optional() }),
+  EntityRequest
+);
+const compactEntityDetails = definePreview(
+  z.strictObject(entityRead.shape).refine((args) => entityIds(args).length > 0 || !!args.unique_id || !!args.domain),
+  EntityRequest
+);
 
 function entityCall<S extends z.ZodType>(
   resultView: ResultPreview<S>,
@@ -413,6 +421,81 @@ function readScope(keys: readonly (readonly [string, string])[]): ArgumentsPrevi
     />
   ));
 }
+
+function compactRead(preview: ArgumentsPreview): Partial<ActionPresentation> {
+  return {
+    pane: { collapsed: preview },
+    compactCardExpands: expandsForRejectedArguments(preview.schema),
+    offersCardDecisionButtons: (args) => preview.schema.safeParse(args).success,
+  };
+}
+
+const page = { limit: z.int().optional(), offset: z.int().optional() };
+const compactDevice = definePreview(
+  z.strictObject({
+    device_id: label.optional(),
+    entity_id: label.optional(),
+    integration: label.optional(),
+    area_id: label.optional(),
+    manufacturer: label.optional(),
+    detail_level: label.optional(),
+    ...page,
+  }),
+  ({ args }) => (
+    <Text size="sm">
+      {args.device_id
+        ? `Device ${args.device_id}`
+        : args.entity_id
+          ? `Device for ${args.entity_id}`
+          : "Device inventory"}
+      {args.integration && ` in ${args.integration}`}
+      {args.area_id && ` in area ${args.area_id}`}
+      {args.manufacturer && ` from ${args.manufacturer}`}
+    </Text>
+  )
+);
+const compactSearch = definePreview(
+  z.strictObject({
+    query: label,
+    search_types: stringList.optional(),
+    domain_filter: strings.optional(),
+    area_filter: strings.optional(),
+    state_filter: label.optional(),
+    ...page,
+  }),
+  ({ args }) => (
+    <Text size="sm" lineClamp={1}>
+      “{args.query}”
+    </Text>
+  )
+);
+const compactOverview = definePreview(
+  z.strictObject({
+    domains: strings.optional(),
+    include_state: z.boolean().optional(),
+    max_entities_per_domain: z.int().optional(),
+    ...page,
+  }),
+  ({ args }) => (
+    <Text size="sm">
+      {args.domains ? `Entities in ${[args.domains].flat().join(", ")}` : "All domains"}
+      {args.include_state && ", including current states"}
+    </Text>
+  )
+);
+const floorPlan = definePreview(
+  z.strictObject({ fields: z.unknown().optional(), area_fields: z.unknown().optional() }),
+  () => <Text size="sm">The Home Assistant room layout.</Text>
+);
+const compactServices = definePreview(
+  z.strictObject({ domain: label.optional(), query: label.optional(), ...page }),
+  ({ args }) => (
+    <Text size="sm">
+      {args.domain ? `Services in ${args.domain}` : "All service domains"}
+      {args.query && ` matching “${args.query}”`}
+    </Text>
+  )
+);
 
 const searches = z
   .object({
@@ -543,8 +626,14 @@ export const homeAssistantRenderers: readonly [string, ActionPresentation][] = [
   presentation("ha_call_service", servicePreview, controlResult, { label: serviceLabel }),
   presentation("ha_call_event", eventPreview, controlResult),
   presentation("ha_bulk_control", bulkPreview, controlResult),
-  presentation("ha_get_state", entityRequest, entityStates, { call: readEntityState }),
-  presentation("ha_get_entity", entityRequest, entityDetails, { call: inspectEntity }),
+  presentation("ha_get_state", entityRequest, entityStates, {
+    ...compactRead(compactEntityState),
+    call: readEntityState,
+  }),
+  presentation("ha_get_entity", entityRequest, entityDetails, {
+    ...compactRead(compactEntityDetails),
+    call: inspectEntity,
+  }),
   presentation(
     "ha_get_device",
     readScope([
@@ -555,7 +644,8 @@ export const homeAssistantRenderers: readonly [string, ActionPresentation][] = [
       ["manufacturer", "Manufacturer"],
       ["limit", "Limit"],
     ]),
-    deviceResult
+    deviceResult,
+    compactRead(compactDevice)
   ),
   presentation(
     "ha_search",
@@ -567,7 +657,8 @@ export const homeAssistantRenderers: readonly [string, ActionPresentation][] = [
       ["state_filter", "State"],
       ["limit", "Limit"],
     ]),
-    searchResult
+    searchResult,
+    compactRead(compactSearch)
   ),
   presentation(
     "ha_get_overview",
@@ -576,19 +667,10 @@ export const homeAssistantRenderers: readonly [string, ActionPresentation][] = [
       ["limit", "Limit"],
       ["max_entities_per_domain", "Limit per domain"],
     ]),
-    overview
+    overview,
+    compactRead(compactOverview)
   ),
-  presentation(
-    "ha_list_floors_areas",
-    definePreview(
-      z.strictObject({
-        fields: z.unknown().optional(),
-        area_fields: z.unknown().optional(),
-      }),
-      () => <Text size="sm">Show the Home Assistant room layout.</Text>
-    ),
-    topology
-  ),
+  presentation("ha_list_floors_areas", floorPlan, topology, compactRead(floorPlan)),
   presentation(
     "ha_list_services",
     readScope([
@@ -596,6 +678,7 @@ export const homeAssistantRenderers: readonly [string, ActionPresentation][] = [
       ["query", "Search"],
       ["limit", "Limit"],
     ]),
-    services
+    services,
+    compactRead(compactServices)
   ),
 ];
