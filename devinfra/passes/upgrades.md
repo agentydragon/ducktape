@@ -23,10 +23,21 @@ Nix recipes we no longer need. Follow the [shared rules](README.md) too.
 4. **Routine batch.** All patch and minor upgrades that need no change on our side, in as few PRs as CI allows.
 5. **Patches and Nix recipes.** Check every one we maintain, each week. If one is still needed, a comment beside it should
    name the upstream issue or version to look at, so that the next check is quick.
-6. **Larger upgrades,** one PR each. Start with those that fix a problem we have, or that block others. Split the rest
-   over several weeks instead of opening them all at once.
+6. **Larger upgrades,** one PR each: charts and operators, providers, toolchains, the Nix package set and major library
+   versions. Start with those that fix a problem we have, or that block others, then do all the rest.
+
+## When a run is done
+
+A run is done when everything in the `update_deps` inventory has one of the
+[outcomes the skill allows](../skills/update_deps/SKILL.md#account-for-every-candidate). Size, effort and the length of the
+run are not reasons to leave something for next week. If a turn has to end early, continue the same run in the next turn.
+Report progress until then, and don't call the run finished.
+
+Something the session can't reach, such as a repository, a host or an account, is asked for as soon as it is found. Name
+the exact access and what it is for, and carry on with the rest meanwhile.
 
 ## Report
 
 Group the PRs into ready to merge, and drafts with the one thing each needs from the user. Add the features worth a
-look, models added and removed, patches and recipes removed, and new holds. Give the number of upgrades still waiting, not a list of them.
+look, models added and removed, patches and recipes removed, and new holds. Name every upgrade without a PR, with its
+reason and what would end the wait. Group those with the same reason.
