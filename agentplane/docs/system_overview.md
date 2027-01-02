@@ -417,7 +417,7 @@ The exact `spiffe://agentplane/actions` SVID has Dispatcher component authority,
 events. It receives the EnvironmentService reader grant and a place on History's exact reader SVID list when
 an `action_service` profile calls them; session delegation alone enables neither. The Dispatcher role remains
 separate from operator authority. Actions presents that SVID for both `action_service` and caller-delegated
-Dispatcher/History requests. Delegated calls retain their typed Action/Identity envelope and the receiver checks the effective caller's authority. Sessions and Environments use
+Dispatcher/History requests. Delegated calls retain their typed Action/Identity envelope and the receiver checks the effective caller's authority. For example, the Dispatcher accepts a Session options update from an approved Action acting as a Sessions admin operator. Sessions and Environments use
 SVID admission without service-token projections or TokenReview RBAC. History's read and journal
 paths admit workload or exact service SVIDs only.
 

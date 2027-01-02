@@ -383,6 +383,11 @@ func (c Config) sessionMethods(subjects auth.SubjectResolver) (auth.Methods, err
 			byMethod[name] = append(byMethod[name], caller)
 		}
 	}
+	optionsUpdate := dispatcherpb.SessionDispatcherService_UpdateSessionOptions_FullMethodName
+	// The App's options authority is built in; effective Identity authority is checked by the handler.
+	if !slices.Contains(byMethod[optionsUpdate], peertls.AppURI) {
+		byMethod[optionsUpdate] = append(byMethod[optionsUpdate], peertls.AppURI)
+	}
 	for _, name := range slices.Sorted(maps.Keys(methods)) {
 		methods, err = methods.WithServiceCallers([]string{name}, byMethod[name])
 		if err != nil {

@@ -5,6 +5,7 @@ import (
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc/codes"
@@ -77,8 +78,8 @@ func (s *Service) UpdateSessionOptions(ctx context.Context, request *dispatcherp
 	if err != nil {
 		return nil, err
 	}
-	if !isAppCaller(caller) {
-		return nil, status.Error(codes.PermissionDenied, "only the operator may set Session options")
+	if _, admin := caller.(store.AdminActionCaller); !admin && !isAppCaller(caller) {
+		return nil, status.Error(codes.PermissionDenied, "Session options require the App or an approved Sessions admin Action")
 	}
 	if err := canonicalSessionID(request.GetSessionId()); err != nil {
 		return nil, err

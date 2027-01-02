@@ -166,7 +166,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 		t.Fatal(err)
 	}
 	methods[dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName] = appOnly
-	methods[dispatcherpb.SessionDispatcherService_UpdateSessionOptions_FullMethodName] = appOnly
+	methods[dispatcherpb.SessionDispatcherService_UpdateSessionOptions_FullMethodName] = rule
 	samplerOnly, err := auth.Services([]string{peertls.CentralSamplerURI})
 	if err != nil {
 		t.Fatal(err)

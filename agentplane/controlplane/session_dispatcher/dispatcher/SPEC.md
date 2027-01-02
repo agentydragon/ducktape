@@ -276,9 +276,10 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
 in PostgreSQL. `GetSession`, `ListSessions`, and `WatchSessions` return it in the authorized Session
 projection. Omission at creation is equivalent to the default empty message.
 
-Only the App acting for its authenticated operator may explicitly set options in `CreateSession`
-or call `UpdateSessionOptions`. Execution ownership, Session grants and approved Sessions admin
-Actions do not confer that authority. The update requires options and an explicit field mask;
+Only the App acting for its authenticated operator may explicitly set options in `CreateSession`.
+`UpdateSessionOptions` also accepts an approved Action acting as an operator Identity with a
+Sessions admin grant. Execution ownership and Session grants do not authorize updates. The update
+requires options and an explicit field mask;
 paths not in the schema or not declared mutable fail `INVALID_ARGUMENT`. The first mutable field is
 `mid_request_input`: unset and `WAIT` keep the current request running; `CUT` enables
 [Sampler request cuts](../../../sampler/SPEC.md#provider-request-steering). The central Sampler reads
