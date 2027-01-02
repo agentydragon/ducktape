@@ -57,8 +57,14 @@ WHERE r.conversation_id = sqlc.arg(conversation_id) AND r.sequence = sqlc.arg(se
 
 -- name: ContextExtends :one
 WITH RECURSIVE chain AS (
-    SELECT s.id, s.parent_id FROM sampler_context s WHERE s.id = sqlc.arg(current_id)::text
-    UNION ALL SELECT p.id, p.parent_id FROM sampler_context p JOIN chain c ON p.id = c.parent_id WHERE c.id <> sqlc.arg(base_id)::text
+    SELECT s.id, s.parent_id, s.item_count, b.item_count AS base_count
+    FROM sampler_context s JOIN sampler_context b ON b.id = sqlc.arg(base_id)::text
+    WHERE s.id = sqlc.arg(current_id)::text AND s.item_count >= b.item_count
+    UNION ALL
+    -- Each parent has one fewer record. Ancestors below the base's depth cannot match it.
+    SELECT p.id, p.parent_id, p.item_count, c.base_count
+    FROM sampler_context p JOIN chain c ON p.id = c.parent_id AND p.item_count = c.item_count - 1
+    WHERE c.item_count > c.base_count
 )
 SELECT EXISTS (SELECT 1 FROM chain WHERE chain.id = sqlc.arg(base_id)::text);
 
