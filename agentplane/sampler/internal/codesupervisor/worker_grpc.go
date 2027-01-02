@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
+
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
@@ -281,7 +283,25 @@ func (r *workerRPC) CallTool(ctx context.Context, request *codemodepb.CallToolRe
 	if err != nil {
 		return nil, err
 	}
+	started := time.Now()
 	result, err := r.host.WaitCall(ctx, seq)
+	if call.GetInvokeTool() != nil {
+		outcome := valueOutcome(err)
+		switch result.GetResult().(type) {
+		case *codemodepb.CallResult_Error:
+			outcome = "tool_error"
+		case *codemodepb.CallResult_OutcomeUnknown:
+			outcome = "outcome_unknown"
+		case nil:
+			if err == nil {
+				outcome = "missing"
+			}
+		}
+		if err == nil && uint64(proto.Size(result)) > r.host.cell.Start.GetLimits().GetCallResultBytes() {
+			outcome = "limit"
+		}
+		codemetrics.ObserveCallback(ctx, codemetrics.ToolCall, outcome, started, 0)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()

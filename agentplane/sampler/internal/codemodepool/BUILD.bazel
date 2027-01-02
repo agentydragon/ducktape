@@ -11,6 +11,7 @@ go_library(
     deps = [
         "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/postgres/wakeups",
+        "//agentplane/sampler/internal/codemetrics",
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/tooloutput",
         "//agentplane/sampler/protocol",

@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -37,6 +39,7 @@ func (t *Tool) Result(ctx context.Context, req WaitRequest, terminate bool, maxT
 	}
 	switch {
 	case window.Expired:
+		codemetrics.ExpiredWait(ctx)
 		return statusResult("Script result expired"), nil
 	case window.Collected || window.Finished && len(window.Events) == 0:
 		return statusResult("Script result already collected"), nil

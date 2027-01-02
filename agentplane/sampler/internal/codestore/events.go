@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
+
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"google.golang.org/protobuf/proto"
@@ -73,6 +75,9 @@ func (s *Store) Append(ctx context.Context, cell *Cell, events []*codemodepb.Cel
 		})
 	})
 	if err != nil {
+		if errors.Is(err, ErrOutputBackpressure) {
+			codemetrics.Backpressure(ctx)
+		}
 		return nil, err
 	}
 	return seq, nil
