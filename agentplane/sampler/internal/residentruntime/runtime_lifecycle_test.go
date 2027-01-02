@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -27,8 +26,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
-	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -36,7 +33,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
@@ -262,24 +258,11 @@ func TestRuntimeDrainDeadlineCancelsUnsettledEffect(t *testing.T) {
 	waitRuntimeDone(t, done)
 }
 
-// drainFixture is a runtime serving one Session whose turn is mid-way through a model `exec`
-// call: the fake Code Mode host answers the cell, a loopback Executor server holds the nested
-// exec_command on startGate, and the fake provider answers its one sampling request with a wait
-// on the live cell once providerRespond closes.
+// drainFixture serves one Session with a pending Code Mode tool call.
 type drainFixture struct {
-	store            *sessionstore.Store
-	session          *sessionstore.Session
-	runtime          *Runtime
-	peers            func() []*runtimetesting.CodeModePeer
-	hostLogDirectory string
-	bindingMu        sync.Mutex
-	binding          *residentsession.CodeMode
-	bindingOpenErr   string
-	startGate        chan struct{}
-	providerCalled   chan struct{}
-	providerRespond  chan struct{}
-	// released carries the live work the lease release observed under the owner fence.
-	released chan sessionstore.LiveWork
+	store   *sessionstore.Store
+	session *sessionstore.Session
+	runtime *Runtime
 }
 
 type drainLogCapture struct {
@@ -345,24 +328,11 @@ type drainOwnerSnapshot struct {
 }
 
 type drainFailureSnapshot struct {
-	CapturedAt       time.Time                    `json:"captured_at"`
-	Reason           string                       `json:"reason"`
-	SessionID        string                       `json:"session_id"`
-	Owner            *drainOwnerSnapshot          `json:"owner,omitempty"`
-	BindingError     string                       `json:"binding_error,omitempty"`
-	BindingOpenError string                       `json:"binding_open_error,omitempty"`
-	Database         map[string][]json.RawMessage `json:"database"`
-	Errors           []string                     `json:"capture_errors,omitempty"`
-}
-
-// captureFailureDiagnostics runs from a test defer registered after defer cancel, so it retains
-// the live binding, database rows, host stderr, and goroutines before deferred runtime cleanup.
-func (f *drainFixture) captureFailureDiagnostics(t *testing.T, logs *drainLogCapture) {
-	t.Helper()
-	if !t.Failed() {
-		return
-	}
-	f.writeDrainDiagnostics(t, logs)
+	CapturedAt time.Time                    `json:"captured_at"`
+	SessionID  string                       `json:"session_id"`
+	Owner      *drainOwnerSnapshot          `json:"owner,omitempty"`
+	Database   map[string][]json.RawMessage `json:"database"`
+	Errors     []string                     `json:"capture_errors,omitempty"`
 }
 
 func (f *drainFixture) writeDrainDiagnostics(t *testing.T, logs *drainLogCapture) string {
@@ -383,23 +353,15 @@ func (f *drainFixture) writeDrainDiagnostics(t *testing.T, logs *drainLogCapture
 		}
 	}
 	write("-runtime.jsonl", logs.snapshot())
-	captureErrors := []string{}
-	if hostLog, err := os.ReadFile(filepath.Join(f.hostLogDirectory, "code-mode-host.log")); err != nil {
-		// The host can fail before it creates stderr output; retain that fact in the snapshot.
-		captureErrors = append(captureErrors, fmt.Sprintf("read Code Mode host log: %v", err))
-	} else {
-		write("-code-mode-host.log", hostLog)
-	}
 	stack := make([]byte, 4<<20)
 	stackSize := runtimepkg.Stack(stack, true)
 	write("-goroutines.txt", stack[:stackSize])
 
 	snapshot := drainFailureSnapshot{
-		CapturedAt: time.Now().UTC(), Reason: "captured before deferred runtime cleanup", SessionID: f.session.ID,
+		CapturedAt: time.Now().UTC(), SessionID: f.session.ID,
 		Database: map[string][]json.RawMessage{},
 	}
 	f.captureState(t, &snapshot)
-	snapshot.Errors = append(snapshot.Errors, captureErrors...)
 	encoded, err := json.MarshalIndent(snapshot, "", "  ")
 	if err != nil {
 		t.Errorf("marshal drain failure snapshot: %v", err)
@@ -417,15 +379,6 @@ func (f *drainFixture) captureState(t *testing.T, snapshot *drainFailureSnapshot
 		owner = &value
 	}
 	f.runtime.mu.Unlock()
-	f.bindingMu.Lock()
-	binding := f.binding
-	snapshot.BindingOpenError = f.bindingOpenErr
-	f.bindingMu.Unlock()
-	if binding != nil {
-		if err := binding.Err(); err != nil {
-			snapshot.BindingError = err.Error()
-		}
-	}
 	if owner != nil {
 		snapshot.Owner = &drainOwnerSnapshot{ConversationID: owner.ConversationID, Generation: owner.Generation}
 	}
@@ -439,7 +392,9 @@ func (f *drainFixture) captureState(t *testing.T, snapshot *drainFailureSnapshot
 		{"conversation", `SELECT to_jsonb(c) FROM sampler_conversation c WHERE c.id=$1`, []any{f.session.ConversationID}},
 		{"session", `SELECT to_jsonb(s) FROM sampler_session s WHERE s.id=$1`, []any{f.session.ID}},
 		{"intents", `SELECT to_jsonb(i) FROM sampler_intent i WHERE i.conversation_id=$1 ORDER BY i.id LIMIT 100`, []any{f.session.ConversationID}},
-		{"cells", `SELECT to_jsonb(c) FROM sampler_cell c WHERE c.conversation_id=$1 ORDER BY c.generation,c.id LIMIT 100`, []any{f.session.ConversationID}},
+		{"cells", `SELECT to_jsonb(c) FROM code_mode_cell c WHERE c.session_id=$1 ORDER BY c.cell_id LIMIT 100`, []any{f.session.ID}},
+		{"cell_events", `SELECT to_jsonb(e) FROM code_mode_cell_event e WHERE e.session_id=$1 ORDER BY e.cell_id,e.seq LIMIT 100`, []any{f.session.ID}},
+		{"cell_call_results", `SELECT to_jsonb(r) FROM code_mode_call_result r WHERE r.session_id=$1 ORDER BY r.cell_id,r.seq LIMIT 100`, []any{f.session.ID}},
 		{"processes", `SELECT to_jsonb(p) FROM sampler_process p WHERE p.conversation_id=$1 ORDER BY p.generation,p.id LIMIT 100`, []any{f.session.ConversationID}},
 		{"commands", `SELECT to_jsonb(c) FROM sampler_command c WHERE c.session_id=$1 ORDER BY c.id LIMIT 100`, []any{f.session.ID}},
 		{"events", `SELECT to_jsonb(e) FROM (SELECT * FROM sampler_event WHERE session_id=$1 ORDER BY sequence DESC LIMIT 100) e ORDER BY sequence`, []any{f.session.ID}},
@@ -523,205 +478,82 @@ func (*drainExecutorServer) TerminateProcess(context.Context, *executorpb.Termin
 	return &executorpb.TerminateProcessResponse{Status: &executorpb.ExecutionStatus{Outcome: executorpb.ExecutionStatus_OUTCOME_COMPLETED}}, nil
 }
 
-func TestDrainDuringHostOpenHandsOffActiveCommand(t *testing.T) {
-	f := newDrainFixture(t, 30)
+func TestDrainDuringPoolSetupHandsOffActiveCommand(t *testing.T) {
+	f := newDrainFixture(t, nil)
 	entered, proceed := make(chan struct{}), make(chan struct{})
-	open := f.runtime.openCodeSession
-	f.runtime.openCodeSession = func(ctx context.Context, conversationID string, owner sessionstore.Owner, exec *executor.Executor) (*residentsession.CodeMode, error) {
+	unblock := sync.OnceFunc(func() { close(proceed) })
+	newExecutor := f.runtime.newExecutor
+	f.runtime.newExecutor = func(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owner, session *sessionstore.Session, settings samplersettings.Settings) (*executor.Executor, func() error, error) {
 		close(entered)
-		<-proceed
-		return open(ctx, conversationID, owner, exec)
+		select {
+		case <-proceed:
+			return newExecutor(ctx, store, owner, session, settings)
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
 	}
 	cancel, done := startRuntimeForTest(t, f.runtime)
+	defer cancel()
+	defer unblock()
 	f.runtime.Wake(f.session.ID)
-	channeltest.ClosedWithin(t, 5*time.Second, entered, "host open")
+	channeltest.ClosedWithin(t, 5*time.Second, entered, "pool executor setup")
 	cancel()
 	channeltest.ClosedWithin(t, 5*time.Second, f.runtime.draining, "runtime drain")
-	f.runtime.codeHost.StopAccepting()
-	close(proceed)
+	unblock()
 	waitRuntimeDone(t, done)
 	got, err := f.store.GetSession(t.Context(), f.session.ID, peertls.SessionsURI)
-	if err != nil || got.Blocked || got.ActiveCommand == nil || *got.ActiveCommand != "turn" {
-		t.Fatalf("handoff lost active command or blocked session: %+v err=%v", got, err)
+	if err != nil || got.Blocked || got.ActiveCommand == nil || *got.ActiveCommand != "fixture-drain-turn" {
+		t.Fatalf("handoff lost active command or blocked Session: %+v err=%v", got, err)
 	}
 	owner, err := f.store.Claim(t.Context(), f.session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.NextCommand(t.Context(), owner, f.session.ID); err != nil {
-		t.Fatalf("successor cannot continue: %v", err)
+	if command, err := f.store.NextCommand(t.Context(), owner, f.session.ID); err != nil || command == nil || command.ID != "fixture-drain-turn" {
+		t.Fatalf("successor did not pick up active command: command=%v err=%v", command, err)
+	}
+	var cells int
+	if err := f.store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM code_mode_cell WHERE session_id=$1`, f.session.ID).Scan(&cells); err != nil || cells != 0 {
+		t.Fatalf("drain dispatched %d cells before handoff: %v", cells, err)
 	}
 }
 
-func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
+func newDrainFixture(t *testing.T, handler http.HandlerFunc) *drainFixture {
 	t.Helper()
 	store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
-	storetest.AdmitInput(t, store, session.ID, "turn", "run the cell")
+	storetest.AdmitInput(t, store, session.ID, "fixture-drain-turn", "run the cell")
 	if _, err := store.NextCommand(t.Context(), seed, session.ID); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.PreparedWorkspace(t.Context(), seed, session.ID); err != nil {
+		t.Fatal(err)
+	}
 	storetest.AppendModelToolCall(t, store, seed, protocol.ToolInvocation{
-		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"await tools.exec_command({cmd:'true'})","yield_time_ms":10}`,
+		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "fixture-drain-exec",
+		Input: `{"code":"await notify('fixture-drain-notification')","yield_time_ms":4000}`,
 	})
 	if err := store.Release(t.Context(), seed); err != nil {
 		t.Fatal(err)
 	}
 
-	f := &drainFixture{
-		store: store, session: session, startGate: make(chan struct{}),
-		providerCalled: make(chan struct{}, 1), providerRespond: make(chan struct{}), released: make(chan sessionstore.LiveWork, 1),
+	if handler == nil {
+		handler = func(w http.ResponseWriter, _ *http.Request) {
+			t.Error("pool setup handoff sampled before releasing the Session")
+			w.WriteHeader(http.StatusInternalServerError)
+		}
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case f.providerCalled <- struct{}{}:
-		default:
-		}
-		select {
-		case <-f.providerRespond:
-		case <-r.Context().Done():
-			return
-		}
-		var cellID string
-		if err := store.DB().QueryRowContext(r.Context(), `SELECT id FROM sampler_cell WHERE conversation_id=$1 AND status='live'`, session.ConversationID).Scan(&cellID); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		item := responses.Item{Type: responses.ItemFunctionCall, ID: "wait-item", CallID: "wait-call", Name: "exec", Arguments: fmt.Sprintf(`{"cell_id":%q}`, cellID)}
-		w.Header().Set("Content-Type", "text/event-stream")
-		for _, event := range []any{
-			responses.Event{Type: responses.EventOutputItemAdded, Item: &item},
-			responses.Event{Type: responses.EventOutputItemDone, Item: &item},
-			map[string]any{"type": "response.completed", "response": map[string]any{"id": "resp-wait", "status": "completed"}},
-		} {
-			wire, err := json.Marshal(event)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			fmt.Fprintf(w, "data: %s\n\n", wire)
-		}
-	}))
-	t.Cleanup(server.Close)
-
+	provider := httptest.NewServer(handler)
+	t.Cleanup(provider.Close)
+	settings := providerSamplingSettings(provider.URL, 1)
+	testsupport.WithCodeModePoolLimits(settings.Settings)
+	settings.Models[session.Model].ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
 	executorServer := grpc.NewServer()
-	executorpb.RegisterExecutorServer(executorServer, &drainExecutorServer{startGate: f.startGate})
-	executorTarget := grpcserver.Serve(t, executorServer)
-	settings := samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{
-		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second), ShutdownDrainTimeout: durationpb.New(time.Duration(drainSeconds) * time.Second),
-		Executor:    &samplerconfig.Settings_InsecureLocaltestDirectExecutor{InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)}},
-		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: testsupport.BearerAuth("fixture-credential")}},
-		Models: map[string]*samplerconfig.Model{"fixture-model": {
-			Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()},
-			ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), ReasoningEfforts: []string{""},
-		}},
-	})}
-	manager, peers, hostLogDirectory := newFakeCodeModeManagerWithLogDirectory(t, 2*time.Second, 300*time.Second)
-	manager = residentsession.NewCodeModeHost(manager.Manager, store, nil, true, storetest.Settings().Tools())
-	f.runtime = New(store, settings, manager)
-	f.peers = peers
-	f.hostLogDirectory = hostLogDirectory
-	openCodeSession := f.runtime.openCodeSession
-	f.runtime.openCodeSession = func(ctx context.Context, conversationID string, owner sessionstore.Owner, executor *executor.Executor) (*residentsession.CodeMode, error) {
-		code, err := openCodeSession(ctx, conversationID, owner, executor)
-		f.bindingMu.Lock()
-		defer f.bindingMu.Unlock()
-		if err != nil && f.bindingOpenErr == "" {
-			f.bindingOpenErr = err.Error()
-		}
-		if code != nil {
-			f.binding = code
-		}
-		return code, err
+	executorpb.RegisterExecutorServer(executorServer, &drainExecutorServer{})
+	settings.Executor = &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
+		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(grpcserver.Serve(t, executorServer))},
 	}
-	f.runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
-		work, err := store.LiveWork(ctx, owner)
-		if err != nil {
-			return err
-		}
-		f.released <- work
-		return store.Release(ctx, owner)
-	}
-	return f
-}
-
-func (f *drainFixture) peer(t *testing.T) *runtimetesting.CodeModePeer {
-	t.Helper()
-	var peers []*runtimetesting.CodeModePeer
-	defer func() {
-		if len(peers) == 0 {
-			runtimetesting.DumpGoroutines(t, "code-mode-host-start-timeout")
-		}
-	}()
-	eventually.Within(t, 3*time.Second, func() (bool, string) {
-		peers = f.peers()
-		return len(peers) > 0, "fake Code Mode host did not start"
-	})
-	return peers[0]
-}
-
-func sendNestedExecCommand(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession string, id int64) {
-	t.Helper()
-	if err := peer.Send(codemode.Frame{
-		Type: codemode.DelegateRequest, ID: new(id), SessionID: codeSession,
-		Request: &codemode.Delegate{Type: "tool/invoke", CellID: "cell-1", Invocation: codemode.ToolInvocation{
-			CellID: "cell-1", ToolName: codemode.ToolName{Name: "exec_command"}, ToolKind: "function", Input: json.RawMessage(`{"cmd":"true","yield_time_ms":10}`),
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func yieldCell(t *testing.T, peer *runtimetesting.CodeModePeer, executeID int64) {
-	t.Helper()
-	started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "cell-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(executeID), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
-		t.Fatal(err)
-	}
-	observation := json.RawMessage(`{"Yielded":{"cell_id":"cell-1","content_items":[]}}`)
-	if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(executeID), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func completeCell(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession string, waitID int64) {
-	t.Helper()
-	completed, err := json.Marshal(codemode.HostResponse{
-		Type: "wait/completed", SessionID: codeSession,
-		Outcome: json.RawMessage(`{"LiveCell":{"Result":{"cell_id":"cell-1","content_items":[{"type":"input_text","text":"done"}]}}}`),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(waitID), Result: &codemode.WireResult{Status: "ok", Value: completed}}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// drainWithDispatchedNestedCommand starts the fixture, reaches the incident state, begins the
-// drain while the provider request is in flight, then lets the provider answer with a wait on
-// the live cell. It returns once the owner has asked the host to wait on the cell.
-func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel context.CancelFunc, done <-chan error) (*runtimetesting.CodeModePeer, string, int64) {
-	t.Helper()
-	f.runtime.Wake(f.session.ID)
-	peer := f.peer(t)
-	execute := runtimetesting.ReceiveCodeOperationRequest(t, peer, "", "session/execute")
-	codeSessionID := execute.Operation.SessionID
-	sendNestedExecCommand(t, peer, codeSessionID, 9001)
-	yieldCell(t, peer, execute.ID)
-	channeltest.ReceiveWithin(t, 5*time.Second, f.providerCalled, "model sampling after the cell yielded")
-	cancel()
-	channeltest.ClosedWithin(t, time.Second, f.runtime.draining, "runtime drain")
-	close(f.providerRespond)
-	// The driver commits the provider result before issuing the wait. Let the
-	// runtime's drain deadline bound that work, including on a busy database.
-	wait, issued := runtimetesting.ReceiveCodeOperationRequestBefore(t, peer, codeSessionID, "session/wait", done)
-	if !issued {
-		t.Fatalf("runtime stopped before asking Code Mode session %q to wait", codeSessionID)
-	}
-	return peer, codeSessionID, wait.ID
+	settings.Settings.ShutdownDrainTimeout = durationpb.New(20 * time.Second)
+	return &drainFixture{store: store, session: session, runtime: NewPool(store, settings, nil)}
 }
 
 func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
@@ -918,41 +750,59 @@ func testRuntimePoolDrain(t *testing.T, expires bool) {
 	}
 }
 
-func TestDrainDiagnosticsRetainBindingAndDatabaseAfterDriverRelease(t *testing.T) {
-	f := newDrainFixture(t, 1)
+func TestDrainDiagnosticsRetainPoolEvidenceAfterDriverRelease(t *testing.T) {
+	f := newDrainFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := writeSamplingSuccess(w, "fixture-drain-diagnostics", "finished"); err != nil && r.Context().Err() == nil {
+			t.Errorf("write provider response: %v", err)
+		}
+	})
 	outputs := t.TempDir()
 	t.Setenv("TEST_UNDECLARED_OUTPUTS_DIR", outputs)
 	logs := captureDrainRuntimeLogs(t)
-	// Keep the failed binding available for inspection instead of starting a successor driver.
-	var claimed atomic.Bool
-	claim := f.runtime.claimLease
-	f.runtime.claimLease = func(ctx context.Context, conversationID string, lease time.Duration) (sessionstore.Owner, error) {
-		if !claimed.CompareAndSwap(false, true) {
-			return sessionstore.Owner{}, context.Canceled
-		}
-		return claim(ctx, conversationID, lease)
-	}
-	releaseCompleted := make(chan error, 1)
+	releaseCompleted, finishRelease := make(chan error, 1), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(finishRelease) })
 	f.runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
 		err := f.store.Release(ctx, owner)
 		releaseCompleted <- err
+		<-finishRelease
 		return err
 	}
 	cancel, done := startRuntimeForTest(t, f.runtime)
 	defer cancel()
+	defer unblock()
 	f.runtime.Wake(f.session.ID)
-	peer := f.peer(t)
-	runtimetesting.ReceiveCodeOperationRequest(t, peer, "", "session/execute")
-	if err := peer.Close(); err != nil {
-		t.Fatalf("close fake Code Mode peer: %v", err)
-	}
-	select {
-	case err := <-releaseCompleted:
-		if !errors.As(err, new(*sessionstore.LostOwnershipError)) {
-			t.Fatalf("driver release after automatic recovery = %v, want fenced owner", err)
+
+	worker := codestore.New(f.store.DB())
+	var cell *codestore.Cell
+	incarnation := uuid.New()
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		var err error
+		cell, err = worker.Claim(t.Context(), incarnation, 1, 1, time.Minute)
+		if err != nil {
+			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("runtime did not complete the owner release")
+		return cell != nil, "no pool cell was scheduled"
+	})
+	maxEventBytes := f.runtime.settings.GetCodeModeCellLimits().GetUnreadOutputBytes()
+	seq, err := worker.Append(t.Context(), cell, []*codemodepb.CellEvent{{Payload: &codemodepb.CellEvent_Call{
+		Call: &codemodepb.Call{Request: &codemodepb.Call_Notify{Notify: &codemodepb.Notify{Text: "fixture-drain-notification"}}},
+	}}}, maxEventBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply := waitForPoolFixtureCall(t, worker, cell, seq[0]); reply.GetCommitted() == nil {
+		t.Fatalf("notification returned %v, want committed", reply)
+	}
+	if err := worker.Finish(t.Context(), cell, &codemodepb.Finished{
+		Status:             codemodepb.Finished_STATUS_INTERRUPTED,
+		InterruptionReason: codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST,
+	}, maxEventBytes); err != nil {
+		t.Fatal(err)
+	}
+	waitProviderCommandOutcome(t, f.store, f.session.ID, "fixture-drain-turn", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	cancel()
+	if err := channeltest.ReceiveWithin(t, 5*time.Second, releaseCompleted, "driver lease release"); err != nil {
+		t.Fatalf("release driver lease: %v", err)
 	}
 	select {
 	case err := <-done:
@@ -961,7 +811,7 @@ func TestDrainDiagnosticsRetainBindingAndDatabaseAfterDriverRelease(t *testing.T
 	}
 
 	outputDirectory := f.writeDrainDiagnostics(t, logs)
-	cancel()
+	unblock()
 	waitRuntimeDone(t, done)
 	testName := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
 	readArtifact := func(suffix string) []byte {
@@ -972,17 +822,15 @@ func TestDrainDiagnosticsRetainBindingAndDatabaseAfterDriverRelease(t *testing.T
 		}
 		return data
 	}
-	if got := string(readArtifact("-runtime.jsonl")); !strings.Contains(got, `"msg":"central sampler execution stopped"`) {
-		t.Fatal("runtime log artifact omitted the driver error")
+	if got := string(readArtifact("-runtime.jsonl")); !strings.Contains(got, `"msg":"central sampler drain releasing Session"`) {
+		t.Fatal("runtime log artifact omitted the drain exit")
 	}
-	_ = readArtifact("-code-mode-host.log")
 	if got := string(readArtifact("-goroutines.txt")); !strings.Contains(got, "goroutine ") {
 		t.Fatal("goroutine stack artifact has no goroutine records")
 	}
 	var snapshot struct {
-		BindingError string                       `json:"binding_error"`
-		Database     map[string][]json.RawMessage `json:"database"`
-		Errors       []string                     `json:"capture_errors"`
+		Database map[string][]json.RawMessage `json:"database"`
+		Errors   []string                     `json:"capture_errors"`
 	}
 	if err := json.Unmarshal(readArtifact("-database.json"), &snapshot); err != nil {
 		t.Fatalf("decode database snapshot: %v", err)
@@ -990,10 +838,7 @@ func TestDrainDiagnosticsRetainBindingAndDatabaseAfterDriverRelease(t *testing.T
 	if len(snapshot.Errors) != 0 {
 		t.Fatalf("database snapshot had capture errors: %v", snapshot.Errors)
 	}
-	if snapshot.BindingError == "" {
-		t.Fatal("database snapshot omitted the Code Mode binding error")
-	}
-	for _, table := range []string{"conversation", "session", "intents", "events"} {
+	for _, table := range []string{"conversation", "session", "intents", "events", "cells", "cell_events", "cell_call_results"} {
 		if len(snapshot.Database[table]) == 0 {
 			t.Fatalf("database snapshot artifact has no %s rows", table)
 		}
@@ -1005,16 +850,4 @@ func TestDrainDiagnosticsRetainBindingAndDatabaseAfterDriverRelease(t *testing.T
 	if conversation["owner"] != nil {
 		t.Fatalf("conversation owner is still set after driver release: %v", conversation["owner"])
 	}
-}
-
-func newFakeCodeModeManager(t *testing.T, acknowledge ...string) (*residentsession.CodeModeHost, func() []*runtimetesting.CodeModePeer) {
-	t.Helper()
-	manager, peers, _ := newFakeCodeModeManagerWithLogDirectory(t, 2*time.Second, 300*time.Second, acknowledge...)
-	return manager, peers
-}
-
-func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, maxYieldTime time.Duration, acknowledge ...string) (*residentsession.CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
-	t.Helper()
-	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, maxYieldTime, integrationDatabase.DumpWaitSnapshot, acknowledge...)
-	return residentsession.NewCodeModeHost(manager, nil, nil, true, storetest.Settings().Tools()), peers, directory
 }
