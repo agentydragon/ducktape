@@ -14,6 +14,7 @@ go_library(
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/actionstate",
         "//agentplane/cli/internal/invocation",
+        "//agentplane/internal/contextwait",
         "@com_github_google_uuid//:uuid",
         "@com_github_sethvargo_go_retry//:go-retry",
         "@com_github_spf13_cobra//:cobra",
