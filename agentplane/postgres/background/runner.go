@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/lib/pq"
@@ -91,7 +92,7 @@ func (r *Runner) Run(ctx context.Context) {
 		if progressed {
 			continue
 		}
-		if wait(ctx, r.options.Poll) != nil {
+		if contextwait.Wait(ctx, r.options.Poll) != nil {
 			return
 		}
 	}
@@ -172,7 +173,7 @@ func (r *Runner) finish(ctx context.Context, d driver) error {
 			return nil
 		case outcome.passEnded:
 			log.InfoContext(ctx, "Background migration pass left rows for another pass")
-			if err := wait(ctx, r.options.PassDelay); err != nil {
+			if err := contextwait.Wait(ctx, r.options.PassDelay); err != nil {
 				return err
 			}
 		default:
@@ -180,7 +181,7 @@ func (r *Runner) finish(ctx context.Context, d driver) error {
 				log.InfoContext(ctx, "Background migration progressing")
 				logged = time.Now()
 			}
-			if err := wait(ctx, r.options.BatchDelay); err != nil {
+			if err := contextwait.Wait(ctx, r.options.BatchDelay); err != nil {
 				return err
 			}
 		}
@@ -207,15 +208,4 @@ func (r *Runner) pause(ctx context.Context) (bool, error) {
 		r.paused = reason
 	}
 	return p != nil, nil
-}
-
-func wait(ctx context.Context, delay time.Duration) error {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }

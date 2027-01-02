@@ -17,6 +17,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import String, case, cast, func
+from sqlalchemy.orm import Session
 
 from openai_utils.api_shape import LLMApiShape
 from props.backend.auth import CallerDb
@@ -40,6 +41,12 @@ from props.db.snapshots import LocationAnchor
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+def _get_run_or_404(session: Session, run_id: UUID) -> AgentRun:
+    if (run := session.get(AgentRun, run_id)) is not None:
+        return run
+    raise HTTPException(status_code=404, detail=f"Agent run {run_id} not found")
 
 
 class RunSortKey(StrEnum):
@@ -444,9 +451,7 @@ def list_runs(
 def get_run(run_id: UUID, caller_db: CallerDb) -> AgentRunDetail:
     """Get details of a specific agent run. RLS enforces access."""
     with caller_db.session() as session:
-        run = session.get(AgentRun, run_id)
-        if run is None:
-            raise HTTPException(status_code=404, detail=f"Agent run {run_id} not found")
+        run = _get_run_or_404(session, run_id)
 
         # Count LLM API calls for this run
         llm_call_count = session.query(LLMRequest).filter(LLMRequest.agent_run_id == run_id).count()
@@ -585,9 +590,7 @@ def get_run(run_id: UUID, caller_db: CallerDb) -> AgentRunDetail:
 def get_run_llm_requests(run_id: UUID, caller_db: CallerDb) -> LLMRequestsResponse:
     """Get LLM requests for a specific agent run. RLS filters visible requests."""
     with caller_db.session() as session:
-        run = session.get(AgentRun, run_id)
-        if run is None:
-            raise HTTPException(status_code=404, detail=f"Agent run {run_id} not found")
+        _get_run_or_404(session, run_id)
 
         requests = (
             session.query(LLMRequest)
@@ -614,9 +617,7 @@ async def get_run_logs(run_id: UUID, caller_db: CallerDb) -> RunLogsResponse:
     run's pod label. (The LLM transcript is read separately from /llm_requests.)
     """
     with caller_db.session() as session:
-        run = session.get(AgentRun, run_id)
-        if run is None:
-            raise HTTPException(status_code=404, detail=f"Agent run {run_id} not found")
+        run = _get_run_or_404(session, run_id)
         start, end = run_log_window(
             created_at=run.created_at,
             last_status_change=run.updated_at,

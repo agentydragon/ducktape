@@ -1,7 +1,5 @@
 # loom Plan
 
-Last trimmed: 2026-06-12.
-
 The proposed `loom` pipeline converts prediction-market marginals plus dated
 evidence into forecastable worlds. Augur is a prospective consumer, not the owner:
 the proposed bridge maps generic artifacts into Augur's own bundles. These
@@ -58,7 +56,6 @@ pipeline proposals do not gate Augur's current experiments or override its
 
 ## Proposed pipeline and separate eval work
 
-These retain the earlier design, not a fresh dispatch or an Augur priority order.
 Current gym/Wayback operations remain with the local trackers linked below.
 
 1. **Market task harvesting.** Complete the active work in

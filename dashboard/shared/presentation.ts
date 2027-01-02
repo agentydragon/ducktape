@@ -62,6 +62,13 @@ export function formatDeadline(expiry: string | Date, now: Date, details = false
   return Math.abs(date.getTime() - now.getTime()) > DEADLINE_DATE_ONLY_AFTER_MS ? label : `${label}, ${clock}`;
 }
 
+function knownResetExpiries(expiries: (string | Date)[]): Date[] {
+  return expiries
+    .map((expiry) => new Date(expiry))
+    .filter((date) => !Number.isNaN(date.getTime()))
+    .sort((a, b) => a.getTime() - b.getTime());
+}
+
 // Keep the default visibility rule in sync with render/view_model.py.
 export function showResetCredits(
   count: number | null,
@@ -85,10 +92,7 @@ export function formatResetCreditSummary(
 ): string {
   if (count === 0) return "0";
   const parts = [String(count)];
-  const known = expiries
-    .map((expiry) => new Date(expiry))
-    .filter((date) => !Number.isNaN(date.getTime()))
-    .sort((a, b) => a.getTime() - b.getTime());
+  const known = knownResetExpiries(expiries);
   if (known.length && !details && !expiryLookupFailed && count > known.length) {
     return `${count} · expiry: next known ${formatDeadline(known[0], now)}, ${count - known.length} unknown`;
   }
@@ -109,10 +113,7 @@ export function formatResetCreditSummary(
 
 /** Exact known expiries for the reset row's disclosure; count and unknowns stay in its summary. */
 export function formatKnownResetExpiries(expiries: (string | Date)[], now: Date): string | null {
-  const known = expiries
-    .map((expiry) => new Date(expiry))
-    .filter((date) => !Number.isNaN(date.getTime()))
-    .sort((a, b) => a.getTime() - b.getTime());
+  const known = knownResetExpiries(expiries);
   return known.length ? `Known expiries: ${known.map((date) => formatDeadline(date, now, true)).join(", ")}` : null;
 }
 
