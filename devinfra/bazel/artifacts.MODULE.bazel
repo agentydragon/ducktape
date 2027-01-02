@@ -790,19 +790,19 @@ http_file(
     urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.2/config/crd/bases/keda.sh_scaledobjects.yaml"],
 )
 
-# Match the altinity-clickhouse-operator chart 0.27.4 in cluster/cdk8s/clickhouse/operator.py.
+# Match the altinity-clickhouse-operator chart 0.28.1 in cluster/cdk8s/clickhouse/operator.py.
 http_file(
     name = "clickhouse_installation_crd",
     downloaded_file_path = "CustomResourceDefinition-clickhouseinstallations.clickhouse.altinity.com.yaml",
-    sha256 = "f3ca16a026cd85faf3db77ce00f507eb82cf2dd3d1ce8872ba67574a92f5e478",
-    urls = ["https://raw.githubusercontent.com/Altinity/clickhouse-operator/release-0.27.4/deploy/helm/clickhouse-operator/crds/CustomResourceDefinition-clickhouseinstallations.clickhouse.altinity.com.yaml"],
+    sha256 = "9bbb90a84c18b3364c6dc4366bc134cf2a39f4ccda82449829f5beeb19414a90",
+    urls = ["https://raw.githubusercontent.com/Altinity/clickhouse-operator/release-0.28.1/deploy/helm/clickhouse-operator/crds/CustomResourceDefinition-clickhouseinstallations.clickhouse.altinity.com.yaml"],
 )
 
 http_file(
     name = "clickhouse_keeper_installation_crd",
     downloaded_file_path = "CustomResourceDefinition-clickhousekeeperinstallations.clickhouse-keeper.altinity.com.yaml",
-    sha256 = "4f7d9901d76884407eddc4de35cb32dec1125d45c93b14665f0dd80540641a6e",
-    urls = ["https://raw.githubusercontent.com/Altinity/clickhouse-operator/release-0.27.4/deploy/helm/clickhouse-operator/crds/CustomResourceDefinition-clickhousekeeperinstallations.clickhouse-keeper.altinity.com.yaml"],
+    sha256 = "56db556535436ecb68a7a459310e92ee1d2db540770be16c54decd8401850bb9",
+    urls = ["https://raw.githubusercontent.com/Altinity/clickhouse-operator/release-0.28.1/deploy/helm/clickhouse-operator/crds/CustomResourceDefinition-clickhousekeeperinstallations.clickhouse-keeper.altinity.com.yaml"],
 )
 
 # Grocy OpenAPI 3.1 spec — fetched verbatim from the upstream repo so
