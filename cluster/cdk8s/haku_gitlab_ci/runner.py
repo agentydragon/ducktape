@@ -168,7 +168,7 @@ def _add_network_policies(chart: Chart) -> None:
     )
 
 
-_CHART = ChartPin(repository="https://charts.gitlab.io", chart="gitlab-runner", version="0.95.3")
+_CHART = ChartPin(repository="https://charts.gitlab.io", chart="gitlab-runner", version="0.96.0")
 
 
 def chart(app: App) -> Chart:
