@@ -4684,22 +4684,6 @@ data:
           ],
           "exec_tool_encoding": "EXEC_ENCODING_JSON"
         },
-        "antigravity/ant-messages/gemini-3-flash": {
-          "connection": "llm-ingress",
-          "provider_model": "antigravity/ant-messages/gemini-3-flash",
-          "api": "responses",
-          "responses": {
-            "api_dialect": "RESPONSES_DIALECT_STANDARD"
-          },
-          "reasoning_efforts": [
-            "",
-            "high",
-            "low",
-            "medium",
-            "minimal"
-          ],
-          "exec_tool_encoding": "EXEC_ENCODING_JSON"
-        },
         "antigravity/ant-messages/gemini-3.5-flash-lite": {
           "connection": "llm-ingress",
           "provider_model": "antigravity/ant-messages/gemini-3.5-flash-lite",
@@ -4713,6 +4697,21 @@ data:
             "low",
             "medium",
             "minimal"
+          ],
+          "exec_tool_encoding": "EXEC_ENCODING_JSON"
+        },
+        "antigravity/ant-messages/gemini-3.8-flash-tiered": {
+          "connection": "llm-ingress",
+          "provider_model": "antigravity/ant-messages/gemini-3.8-flash-tiered",
+          "api": "responses",
+          "responses": {
+            "api_dialect": "RESPONSES_DIALECT_STANDARD"
+          },
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "medium"
           ],
           "exec_tool_encoding": "EXEC_ENCODING_JSON"
         },
@@ -5021,7 +5020,7 @@ data:
       "context_compatibility_route_groups": {
         "antigravity-gemini-flash": {
           "routes": [
-            "antigravity/ant-messages/gemini-3-flash",
+            "antigravity/ant-messages/gemini-3.8-flash-tiered",
             "antigravity/ant-messages/gemini-3.5-flash-lite"
           ]
         },
@@ -5511,8 +5510,8 @@ data:
             - low
             - medium
             - high
-        - model: antigravity/ant-messages/gemini-3-flash
-          display_name: Gemini 3 Flash
+        - model: antigravity/ant-messages/gemini-3.8-flash-tiered
+          display_name: Gemini 3.8 Flash
           reasoning_efforts:
             - low
             - medium
@@ -5616,14 +5615,14 @@ data:
           - openai/oai-responses/gpt-6.1-terra
           - openai/oai-responses/gpt-6-luna
           - antigravity/ant-messages/claude-sonnet-4-6
-          - antigravity/ant-messages/gemini-3-flash
+          - antigravity/ant-messages/gemini-3.8-flash-tiered
           - antigravity/ant-messages/gemini-3.5-flash-lite
           - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
           - basalt/oai-chat/mistral-5-nano-mxfp4-1m
           - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
         HARNESS_CLAUDE:
           - antigravity/ant-messages/claude-sonnet-4-6
-          - antigravity/ant-messages/gemini-3-flash
+          - antigravity/ant-messages/gemini-3.8-flash-tiered
           - antigravity/ant-messages/gemini-3.5-flash-lite
         HARNESS_CODEX:
           - chatgpt-sub/oai-responses/gpt-6-luna
@@ -5635,14 +5634,14 @@ data:
           - openai/oai-responses/gpt-6.1-terra
           - openai/oai-responses/gpt-6-luna
           - antigravity/ant-messages/claude-sonnet-4-6
-          - antigravity/ant-messages/gemini-3-flash
+          - antigravity/ant-messages/gemini-3.8-flash-tiered
           - antigravity/ant-messages/gemini-3.5-flash-lite
       route_groups:
         - id: antigravity
           display_name: Google Antigravity
           models:
             - antigravity/ant-messages/claude-sonnet-4-6
-            - antigravity/ant-messages/gemini-3-flash
+            - antigravity/ant-messages/gemini-3.8-flash-tiered
             - antigravity/ant-messages/gemini-3.5-flash-lite
         - id: chatgpt-sub
           display_name: ChatGPT
@@ -13084,7 +13083,7 @@ spec:
       - llmRoute:
           names:
             - antigravity/ant-messages/claude-sonnet-4-6
-            - antigravity/ant-messages/gemini-3-flash
+            - antigravity/ant-messages/gemini-3.8-flash-tiered
             - antigravity/ant-messages/gemini-3.5-flash-lite
             - antigravity/ant-messages/gemini-3.1-flash-image
 ---

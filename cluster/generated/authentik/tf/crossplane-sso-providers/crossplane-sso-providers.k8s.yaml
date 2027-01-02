@@ -459,10 +459,10 @@ spec:
         required_providers {
           authentik = {
             source = "goauthentik/authentik"
-            # Authentik is pinned to 2026.8.x in the cluster. Keep the provider on
-            # the matching minor line; `~> 2026.8` would also admit later provider
-            # releases whose API schema is incompatible with the 2026.8 server.
-            version = "~> 2026.8.0"
+            # Authentik is pinned to 2026.11.x in the cluster. Keep the provider on
+            # the matching minor line; `~> 2026.11` would also admit later provider
+            # releases whose API schema is incompatible with the 2026.11 server.
+            version = "~> 2026.11.0"
           }
           kubernetes = {
             source  = "hashicorp/kubernetes"
@@ -615,7 +615,7 @@ spec:
         # No interactive redirects. The generated client secret is never distributed.
       }
 
-      # TODO(authentik-meta-hide): Now that the 2026.8 provider is active, consider
+      # TODO(authentik-meta-hide): Now that the 2026.11 provider is active, consider
       # `meta_hide = true`; this action-only federation target is not a user-facing
       # launcher entry. Verify this changes presentation only.
       resource "authentik_application" "agentplane_actions" {

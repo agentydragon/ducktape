@@ -182,7 +182,7 @@ spec:
       - anthropic-api/ant-messages/claude-haiku-5-5
       - anthropic-api/ant-messages/claude-fable-5-2
       - antigravity/ant-messages/claude-sonnet-4-6
-      - antigravity/ant-messages/gemini-3-flash
+      - antigravity/ant-messages/gemini-3.8-flash-tiered
       - antigravity/ant-messages/gemini-3.5-flash-lite
       - antigravity/ant-messages/gemini-3.1-flash-image
       - whisper-large-v3
@@ -523,7 +523,7 @@ spec:
       - anthropic-max20/ant-messages/claude-fable-5-2
       - anthropic-max20/ant-messages/claude-haiku-5-5
       - antigravity/ant-messages/claude-sonnet-4-6
-      - antigravity/ant-messages/gemini-3-flash
+      - antigravity/ant-messages/gemini-3.8-flash-tiered
       - antigravity/ant-messages/gemini-3.5-flash-lite
       - antigravity/ant-messages/gemini-3.1-flash-image
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
@@ -640,7 +640,7 @@ spec:
       - google/goog-generate/gemini-3.7-flash
       - google/goog-generate/gemini-3.5-flash-lite
       - antigravity/ant-messages/claude-sonnet-4-6
-      - antigravity/ant-messages/gemini-3-flash
+      - antigravity/ant-messages/gemini-3.8-flash-tiered
       - antigravity/ant-messages/gemini-3.5-flash-lite
       - antigravity/ant-messages/gemini-3.1-flash-image
       - google/goog-embed/gemini-embedding-2
@@ -853,7 +853,7 @@ spec:
       name: litellm-key-metadata-antigravity-clients
     models:
       - antigravity/ant-messages/claude-sonnet-4-6
-      - antigravity/ant-messages/gemini-3-flash
+      - antigravity/ant-messages/gemini-3.8-flash-tiered
       - antigravity/ant-messages/gemini-3.5-flash-lite
       - antigravity/ant-messages/gemini-3.1-flash-image
     teamIdRef:

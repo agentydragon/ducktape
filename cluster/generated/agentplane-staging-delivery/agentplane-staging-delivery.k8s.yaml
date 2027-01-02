@@ -427,8 +427,8 @@ data:
                 - low
                 - medium
                 - high
-            - model: antigravity/ant-messages/gemini-3-flash
-              display_name: Gemini 3 Flash
+            - model: antigravity/ant-messages/gemini-3.8-flash-tiered
+              display_name: Gemini 3.8 Flash
               reasoning_efforts:
                 - low
                 - medium
@@ -532,14 +532,14 @@ data:
               - openai/oai-responses/gpt-6.1-terra
               - openai/oai-responses/gpt-6-luna
               - antigravity/ant-messages/claude-sonnet-4-6
-              - antigravity/ant-messages/gemini-3-flash
+              - antigravity/ant-messages/gemini-3.8-flash-tiered
               - antigravity/ant-messages/gemini-3.5-flash-lite
               - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
               - basalt/oai-chat/mistral-5-nano-mxfp4-1m
               - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
             HARNESS_CLAUDE:
               - antigravity/ant-messages/claude-sonnet-4-6
-              - antigravity/ant-messages/gemini-3-flash
+              - antigravity/ant-messages/gemini-3.8-flash-tiered
               - antigravity/ant-messages/gemini-3.5-flash-lite
             HARNESS_CODEX:
               - chatgpt-sub/oai-responses/gpt-6-luna
@@ -551,14 +551,14 @@ data:
               - openai/oai-responses/gpt-6.1-terra
               - openai/oai-responses/gpt-6-luna
               - antigravity/ant-messages/claude-sonnet-4-6
-              - antigravity/ant-messages/gemini-3-flash
+              - antigravity/ant-messages/gemini-3.8-flash-tiered
               - antigravity/ant-messages/gemini-3.5-flash-lite
           route_groups:
             - id: antigravity
               display_name: Google Antigravity
               models:
                 - antigravity/ant-messages/claude-sonnet-4-6
-                - antigravity/ant-messages/gemini-3-flash
+                - antigravity/ant-messages/gemini-3.8-flash-tiered
                 - antigravity/ant-messages/gemini-3.5-flash-lite
             - id: chatgpt-sub
               display_name: ChatGPT
