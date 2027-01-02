@@ -6,7 +6,6 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
-from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, cast
 
 import pytest
@@ -14,14 +13,11 @@ import pytest_bazel
 from fastapi.testclient import TestClient
 from python.runfiles import Runfiles
 
+from finance.augur.testing.money import usd_quanta
 from finance.augur.testing.server import run_server
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
 # gazelle:include_dep @pypi//httpx
-
-
-def _usd_quanta(value: float | int) -> str:
-    return str(int((Decimal(str(value)) / Decimal("0.01")).to_integral_value(rounding=ROUND_HALF_UP)))
 
 
 @pytest.fixture(scope="module")
@@ -278,7 +274,7 @@ def test_backend_server_retains_stop_book_and_marks_terminal_wealth_unobserved(s
     assert "rollout_summaries" not in fan
     assert fan["monthly_metric_fan"]["month_index"] == [0, 1, 2, 3]
     assert fan["monthly_metric_fan"]["observed_count"] == [1, 0, 0, 0]
-    assert fan["monthly_metric_fan"]["value_quanta"] == [_usd_quanta(1_260_500.0), None, None, None]
+    assert fan["monthly_metric_fan"]["value_quanta"] == [usd_quanta(1_260_500.0), None, None, None]
     assert fan["terminal_metric_percentiles"] == {"percentile": [50.0], "value_quanta": [None]}
     assert fan["completed_count"] == 0
     assert terminal_distribution["failed_count"] == 1
@@ -293,31 +289,31 @@ def test_backend_server_retains_stop_book_and_marks_terminal_wealth_unobserved(s
     assert terminal["failed_month_index"] == 0
     assert terminal["snapshot_index"] == 1
     # Month-0 coupons precede the unpaid demand: 100k * 2% / 2 + 50k * 3.5% / 2 = 1,875.
-    assert terminal["cash_quanta"] == _usd_quanta(251_875.0)
-    assert terminal["holding_value_quanta"] == _usd_quanta(835_500.0)
-    assert terminal["net_worth_quanta"] == _usd_quanta(1_262_375.0)
-    assert terminal["shortfall_quanta"] == _usd_quanta(300_000.0)
+    assert terminal["cash_quanta"] == usd_quanta(251_875.0)
+    assert terminal["holding_value_quanta"] == usd_quanta(835_500.0)
+    assert terminal["net_worth_quanta"] == usd_quanta(1_262_375.0)
+    assert terminal["shortfall_quanta"] == usd_quanta(300_000.0)
     columns = detail["rollout"]["monthly_metrics"]
     assert columns["month_index"] == [0, 1]
-    assert columns["cash_quanta"] == [_usd_quanta(250_000.0), _usd_quanta(251_875.0)]
-    assert columns["holding_value_quanta"] == [_usd_quanta(835_500.0)] * 2
-    assert columns["net_worth_quanta"] == [_usd_quanta(1_260_500.0), _usd_quanta(1_262_375.0)]
+    assert columns["cash_quanta"] == [usd_quanta(250_000.0), usd_quanta(251_875.0)]
+    assert columns["holding_value_quanta"] == [usd_quanta(835_500.0)] * 2
+    assert columns["net_worth_quanta"] == [usd_quanta(1_260_500.0), usd_quanta(1_262_375.0)]
     expense, failure = detail["rollout"]["events"]
     assert expense == {
         "month_index": 0,
-        "amount_quanta": _usd_quanta(0.0),
+        "amount_quanta": usd_quanta(0.0),
         "kind": "monthly_expense",
-        "amount_due_quanta": _usd_quanta(300_000.0),
-        "amount_paid_quanta": _usd_quanta(0.0),
-        "shortfall_quanta": _usd_quanta(300_000.0),
+        "amount_due_quanta": usd_quanta(300_000.0),
+        "amount_paid_quanta": usd_quanta(0.0),
+        "shortfall_quanta": usd_quanta(300_000.0),
     }
     assert failure == {
         "month_index": 0,
-        "amount_quanta": _usd_quanta(300_000.0),
+        "amount_quanta": usd_quanta(300_000.0),
         "kind": "failure",
-        "amount_due_quanta": _usd_quanta(300_000.0),
-        "amount_paid_quanta": _usd_quanta(0.0),
-        "shortfall_quanta": _usd_quanta(300_000.0),
+        "amount_due_quanta": usd_quanta(300_000.0),
+        "amount_paid_quanta": usd_quanta(0.0),
+        "shortfall_quanta": usd_quanta(300_000.0),
     }
 
 
@@ -346,12 +342,12 @@ def test_backend_server_product_zero_width_band_sells_exactly_the_required_spend
 
     assert detail["rollout"]["failed"] is False
     columns = detail["rollout"]["monthly_metrics"]
-    assert columns["cash_quanta"] == [_usd_quanta(value) for value in [250_000.0, 0.0]]
-    assert columns["holding_value_quanta"][0] == _usd_quanta(835_500.0)
+    assert columns["cash_quanta"] == [usd_quanta(value) for value in [250_000.0, 0.0]]
+    assert columns["holding_value_quanta"][0] == usd_quanta(835_500.0)
     assert int(columns["holding_value_quanta"][1]) > 0
     terminal = detail["rollout"]["ending_metrics"]
-    assert terminal["cash_quanta"] == _usd_quanta(0.0)
-    assert terminal["shortfall_quanta"] == _usd_quanta(0.0)
+    assert terminal["cash_quanta"] == usd_quanta(0.0)
+    assert terminal["shortfall_quanta"] == usd_quanta(0.0)
     # Bonds are the third term now: net worth is liquid + home equity + PE + bonds, and with
     # cash at zero and no property the identity is holdings + PE + bonds.
     assert int(terminal["net_worth_quanta"]) == (
@@ -362,22 +358,22 @@ def test_backend_server_product_zero_width_band_sells_exactly_the_required_spend
     sale, expense = detail["rollout"]["events"]
     assert sale == {
         "month_index": 0,
-        "amount_quanta": _usd_quanta(48_125.0),
+        "amount_quanta": usd_quanta(48_125.0),
         "kind": "holding_sale",
         "asset": {"kind": "security", "symbol": "VOO"},
         "asset_label": "SP500 Proxy (VOO)",
         "units": pytest.approx(96.25),
-        "proceeds_quanta": _usd_quanta(48_125.0),
+        "proceeds_quanta": usd_quanta(48_125.0),
         # 96.25 units out of the $400/unit lot.
-        "cost_basis_quanta": _usd_quanta(38_500.0),
+        "cost_basis_quanta": usd_quanta(38_500.0),
     }
     assert expense == {
         "month_index": 0,
-        "amount_quanta": _usd_quanta(300_000.0),
+        "amount_quanta": usd_quanta(300_000.0),
         "kind": "monthly_expense",
-        "amount_due_quanta": _usd_quanta(300_000.0),
-        "amount_paid_quanta": _usd_quanta(300_000.0),
-        "shortfall_quanta": _usd_quanta(0.0),
+        "amount_due_quanta": usd_quanta(300_000.0),
+        "amount_paid_quanta": usd_quanta(300_000.0),
+        "shortfall_quanta": usd_quanta(0.0),
     }
 
 
@@ -407,7 +403,7 @@ def test_api_product_rollout_includes_private_equity_protocol_event_and_forced_s
     assert pe_event["asset_label"] == "Private Holding A (PHA)"
     assert pe_event["event_kind"] == "acquisition_cashout"
     assert pe_event["regime"] == "acquired"
-    assert pe_event["mark_quanta"] == _usd_quanta(25.0)
+    assert pe_event["mark_quanta"] == usd_quanta(25.0)
     assert pe_event["forced_sale_fraction"] == pytest.approx(0.25)
 
     [sale] = [
@@ -417,7 +413,7 @@ def test_api_product_rollout_includes_private_equity_protocol_event_and_forced_s
         and event["asset"] == {"kind": "private_equity", "issuer_id": "private_holding_a"}
     ]
     assert sale["units"] == pytest.approx(250.0)
-    assert sale["proceeds_quanta"] == _usd_quanta(6_250.0)
+    assert sale["proceeds_quanta"] == usd_quanta(6_250.0)
 
 
 def test_api_product_metric_fan_respects_private_equity_tender_capacity(
@@ -447,7 +443,7 @@ def test_api_product_metric_fan_respects_private_equity_tender_capacity(
     assert projection_response.status_code == 200
     projection = projection_response.json()
     fan = projection["metric_fan"]
-    assert fan["terminal_metric_percentiles"] == {"percentile": [50.0], "value_quanta": [_usd_quanta(256_125.0)]}
+    assert fan["terminal_metric_percentiles"] == {"percentile": [50.0], "value_quanta": [usd_quanta(256_125.0)]}
     assert "rollout_summaries" not in fan
 
     rollout_response = capacity_limited_private_equity_client.post(
@@ -456,14 +452,14 @@ def test_api_product_metric_fan_respects_private_equity_tender_capacity(
 
     assert rollout_response.status_code == 200
     detail = rollout_response.json()
-    assert detail["rollout"]["ending_metrics"]["cash_quanta"] == _usd_quanta(256_125.0)
-    assert detail["rollout"]["ending_metrics"]["private_equity_value_quanta"] == _usd_quanta(18_750.0)
+    assert detail["rollout"]["ending_metrics"]["cash_quanta"] == usd_quanta(256_125.0)
+    assert detail["rollout"]["ending_metrics"]["private_equity_value_quanta"] == usd_quanta(18_750.0)
     [opportunity] = [event for event in detail["rollout"]["events"] if event["kind"] == "private_equity_opportunity"]
     assert opportunity["event_kind"] == "tender"
     assert opportunity["outcome"] == "sold"
     assert opportunity["sellable_units"] == pytest.approx(250.0)
     assert opportunity["target_units"] == pytest.approx(250.0)
-    assert opportunity["proceeds_quanta"] == _usd_quanta(6_250.0)
+    assert opportunity["proceeds_quanta"] == usd_quanta(6_250.0)
 
 
 def test_backend_server_product_cash_band_refills_to_the_ceiling_from_the_overweight_sleeve(server_url: str) -> None:
@@ -494,24 +490,24 @@ def test_backend_server_product_cash_band_refills_to_the_ceiling_from_the_overwe
     columns = detail["rollout"]["monthly_metrics"]
     # Landing on the ceiling, not back on the floor: refilling to the floor would put the owner
     # right back at the trigger next month.
-    assert columns["cash_quanta"] == [_usd_quanta(value) for value in [250_000.0, 280_000.0]]
-    assert detail["rollout"]["ending_metrics"]["cash_quanta"] == _usd_quanta(280_000.0)
-    assert detail["rollout"]["ending_metrics"]["shortfall_quanta"] == _usd_quanta(0.0)
+    assert columns["cash_quanta"] == [usd_quanta(value) for value in [250_000.0, 280_000.0]]
+    assert detail["rollout"]["ending_metrics"]["cash_quanta"] == usd_quanta(280_000.0)
+    assert detail["rollout"]["ending_metrics"]["shortfall_quanta"] == usd_quanta(0.0)
     # Exactly two events: btc is inside the target but underweight, so it is not touched.
     sale, expense = detail["rollout"]["events"]
     assert sale == {
         "month_index": 0,
-        "amount_quanta": _usd_quanta(29_125.0),
+        "amount_quanta": usd_quanta(29_125.0),
         "kind": "holding_sale",
         "asset": {"kind": "security", "symbol": "VOO"},
         "asset_label": "SP500 Proxy (VOO)",
         # 62 units at the $500 anchor, FIFO out of the $400/unit 2020 lot.
         "units": pytest.approx(58.25),
-        "proceeds_quanta": _usd_quanta(29_125.0),
-        "cost_basis_quanta": _usd_quanta(23_300.0),
+        "proceeds_quanta": usd_quanta(29_125.0),
+        "cost_basis_quanta": usd_quanta(23_300.0),
     }
     assert expense["kind"] == "monthly_expense"
-    assert expense["amount_paid_quanta"] == _usd_quanta(1_000.0)
+    assert expense["amount_paid_quanta"] == usd_quanta(1_000.0)
 
 
 def test_backend_server_product_rollout_includes_zero_tax_accrual_events_without_taxable_income(
@@ -530,7 +526,7 @@ def test_backend_server_product_rollout_includes_zero_tax_accrual_events_without
     tax_accruals = [event for event in detail["rollout"]["events"] if event["kind"] == "tax_accrual"]
     assert {event["jurisdiction_id"] for event in tax_accruals} == {"federal_us", "california"}
     assert {event["month_index"] for event in tax_accruals} == {11}
-    assert all(event["amount_quanta"] == _usd_quanta(0.0) for event in tax_accruals)
+    assert all(event["amount_quanta"] == usd_quanta(0.0) for event in tax_accruals)
     assert [event for event in detail["rollout"]["events"] if event["kind"] == "tax_payment"] == []
 
 
@@ -566,7 +562,7 @@ def test_backend_server_product_rollout_includes_federal_and_california_tax_even
     federal = next(event for event in tax_accruals if event["jurisdiction_id"] == "federal_us")
     california = next(event for event in tax_accruals if event["jurisdiction_id"] == "california")
     assert int(federal["capital_gain_tax_quanta"]) > 0
-    assert california["capital_gain_tax_quanta"] == _usd_quanta(0.0)
+    assert california["capital_gain_tax_quanta"] == usd_quanta(0.0)
     assert int(california["ordinary_tax_quanta"]) > 0
 
     tax_payments = [event for event in events if event["kind"] == "tax_payment"]
@@ -575,7 +571,7 @@ def test_backend_server_product_rollout_includes_federal_and_california_tax_even
     assert tax_payment["obligation_type"] == "tax_true_up"
     assert int(tax_payment["amount_due_quanta"]) == sum(int(event["amount_quanta"]) for event in tax_accruals)
     assert tax_payment["amount_paid_quanta"] == tax_payment["amount_due_quanta"]
-    assert tax_payment["shortfall_quanta"] == _usd_quanta(0.0)
+    assert tax_payment["shortfall_quanta"] == usd_quanta(0.0)
 
 
 def test_backend_server_product_outside_rent_re_pegs_yearly(server_url: str) -> None:
@@ -594,9 +590,9 @@ def test_backend_server_product_outside_rent_re_pegs_yearly(server_url: str) -> 
     rent_events = [event for event in detail["rollout"]["events"] if event["kind"] == "outside_rent"]
     assert len(rent_events) == 13
     year_zero = [event for event in rent_events if event["month_index"] < 12]
-    assert {event["amount_paid_quanta"] for event in year_zero} == {_usd_quanta(3000.0)}
+    assert {event["amount_paid_quanta"] for event in year_zero} == {usd_quanta(3000.0)}
     [year_one_event] = [event for event in rent_events if event["month_index"] == 12]
-    assert year_one_event["amount_paid_quanta"] != _usd_quanta(3000.0)
+    assert year_one_event["amount_paid_quanta"] != usd_quanta(3000.0)
 
 
 def test_backend_server_product_rent_rejects_unknown_location(server_url: str) -> None:

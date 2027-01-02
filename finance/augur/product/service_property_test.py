@@ -24,13 +24,7 @@ from finance.augur.product.scenarios import (
     locations_by_id,
     resolve_primary_agent_id,
 )
-from finance.augur.product.service_fixtures import (
-    CountingModel,
-    make_scenario_key,
-    quanta_int,
-    rollout_request,
-    usd_quanta,
-)
+from finance.augur.product.service_fixtures import CountingModel, make_scenario_key, quanta_int, rollout_request
 from finance.augur.product.wire import (
     DEFAULT_ANNUAL_INSURANCE_PCT,
     DEFAULT_ANNUAL_MAINTENANCE_PCT,
@@ -55,6 +49,7 @@ from finance.augur.product.wire import (
 from finance.augur.sim.ids import PropertyId
 from finance.augur.sim.market_path import IndexedAmount
 from finance.augur.sim.schedule import Once, Recurring
+from finance.augur.testing.money import usd_quanta
 
 # Shared fixtures are registered per module rather than in conftest (STYLE.md Testing).
 pytest_plugins = ("finance.augur.product.service_fixtures",)

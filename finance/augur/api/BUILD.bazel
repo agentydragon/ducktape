@@ -251,6 +251,7 @@ py_test(
         ":conftest",
         "//:conftest",
         "//finance/augur:conftest",
+        "//finance/augur/testing:money",
         "//finance/augur/testing:server",
         "@pypi//fastapi",
         "@pypi//httpx",

@@ -45,7 +45,7 @@ from finance.augur.product.scenarios import (
     locations_by_id,
     resolve_primary_agent_id,
 )
-from finance.augur.product.service_fixtures import BTC, VOO, make_scenario_key, rollout_request, usd_quanta
+from finance.augur.product.service_fixtures import BTC, VOO, make_scenario_key, rollout_request
 from finance.augur.product.testing import TEST_CONFIG_LEVEL_PLACEHOLDERS
 from finance.augur.product.wire import (
     FundingPolicy,
@@ -59,6 +59,7 @@ from finance.augur.product.wire import (
 )
 from finance.augur.sim.ids import AccountId, LotId, PortfolioId
 from finance.augur.sim.testing.tlh import NO_HARVEST
+from finance.augur.testing.money import usd_quanta
 
 # Shared fixtures are registered per module rather than in conftest (STYLE.md Testing).
 pytest_plugins = ("finance.augur.product.service_fixtures",)

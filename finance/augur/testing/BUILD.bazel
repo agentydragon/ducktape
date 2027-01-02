@@ -19,3 +19,9 @@ py_library(
     name = "property_lifecycle",
     srcs = ["property_lifecycle.py"],
 )
+
+py_library(
+    name = "money",
+    srcs = ["money.py"],
+    deps = ["//finance/augur/sim:money"],
+)
