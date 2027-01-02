@@ -245,8 +245,8 @@
       "sha256": "E1vAryDqghXIAXUEX5NR02t5Iua+BjgSJNUEBnIvQ4o="
     },
     "skill-update_models": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-update_models%2Fsha256-2d5efa85933e/update_models.skill",
-      "sha256": "LV76hZM+DSg6xfSYwPCEsUderE0VLLCV4fvMeentmNk="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-update_models%2Fsha256-aca67f9100c5/update_models.skill",
+      "sha256": "rKZ/kQDFMnqkpuBV12ZRCqoe7oxhDaWy/OPo/YKCeWM="
     }
   }
 }
