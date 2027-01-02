@@ -297,7 +297,7 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    the launch preset, changed through one update RPC with a field mask, and streamed in `WatchSessions` so each
    consumer reads the current value. Each option's proto says whether it can change mid-Session and when a change takes
    effect; the update RPC refuses the rest. A Session's own agent must never turn off its reviewer, so changing an
-   option needs Rai; a grant naming an option waits on his hold on new kinds. The Action Service reads the reviewer
+   option needs Rai; a grant naming an option would be a new kind, which waits for his review. The Action Service reads the reviewer
    option from `WatchSessions` and
    keys on the request's `session_provenance`. Only the central Sampler sets provenance today
    ([client](../sampler/internal/actions/client.go)), so the first scope is Sampler Sessions. Hosted-harness CLI
@@ -327,8 +327,9 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    Service; and this reviewer reads raw output, so injected text can argue for its own release. Withholding is
    the safe failure.
    The grant adds authority only where Rai wrote it, the W5 distinction below. Actions that no grant covers are
-   the always-human list: configured, not built in. This is a new grant kind, so Rai's hold on new kinds
-   (2026-12-31 05:02 UTC) applies, and it widens access, so it waits for his review.
+   the always-human list: configured, not built in. It is a new grant kind; Rai lifted his hold on those
+   (2027-01-02 08:06 UTC: "The lift on new grant kinds now no longer holds"). It widens access, so it waits for
+   his review.
 4. **The reviewer.** An Agentplane Session on the central Sampler, one per reviewed Session
    (Guardian's trunk; Rai, 2026-12-31 20:27 UTC, on following a Session and compacting; chosen on his card,
    2027-01-01 21:51 UTC, "One per reviewed Session"). Requests queue while it is busy. **Identity** (answering Rai,
@@ -448,16 +449,16 @@ Changes, as separate PRs:
   `caller_identity`; append the inbox entry and repeat nudges up to the configured count (required setting). Let
   a reviewer caller read its assigned Session's requests and call `DecideActionRequest` for them, recorded as a
   shadow verdict table, never a `Decision`. No new state and no new decider yet.
-- **Policy.** A reviewer Identity and a `session_access` read binding on the reviewed Identity, an existing kind.
-  It widens access, so it waits for Rai's review. The new reviewer grant kind waits for going live.
-- **App config.** A reviewer SessionPreset: model route (required), instructions with the rule text, and the
-  read and decide tools. The rule text lives here only for the pilot, since the reviewer kind is held; a rule
-  change means a new reviewer Session.
+- **Policy.** The PolicySets reviewer kind of step 3, with its selectors and rule text, bound to the reviewed
+  Identity; a reviewer Identity with a `session_access` read binding on the reviewed Identity. In shadow the
+  kind only scopes which requests the reviewer sees and which rules it reads. Both widen access, so they wait for
+  Rai's review.
+- **App config.** A reviewer SessionPreset: model route (required), instructions, and the read and decide tools.
+  The rules come from the reviewer kind, read per request (step 4).
 - **Evaluation.** The step 10 cases as a manual target, and a dashboard of shadow verdicts against Rai's
   Decisions.
 
-Going live adds the PolicySets reviewer kind (Rai's hold on new kinds applies), `REVIEW_PENDING`, the reviewer
-decider, the breaker and the failure path of step 9.
+Going live adds `REVIEW_PENDING`, the reviewer decider, the breaker and the failure path of step 9.
 
 The **W5 distinction**, as stated in the brief: an LLM-evaluable grant can add authority only inside a grant Rai
 wrote. A monitor on an already-authorized effect can only subtract. Keep the exact Action, profile, targets and
@@ -513,7 +514,7 @@ Ranked; Rai answers one at a time.
    [baseline](../controlplane/session_dispatcher/migrations/00077_baseline.sql)), so the Dispatcher must record it.
 3. **The reviewer grant.** **Decided** (Rai's card, 2027-01-01 21:48 UTC, "New policy kind in PolicySets"): a
    typed kind with the `auto_approve` selectors and required rule text, bound to an Identity through PolicyBindings
-   ([step 3](#agentplane-an-opt-in-reviewer)). Building it still waits on his hold on new kinds.
+   ([step 3](#agentplane-an-opt-in-reviewer)). Rai lifted his hold on new kinds on 2027-01-02 08:06 UTC.
 4. **Where the opt-in lives.** **Decided** (Rai's card, 2027-01-01 21:49 UTC, "On the Session"): a Session
    setting naming a reviewer preset, set by a launch preset or by Rai, changeable mid-Session.
 5. **Reviewer lifetime.** **Decided** (Rai's card, 2027-01-01 21:51 UTC, "One per reviewed Session"): one
