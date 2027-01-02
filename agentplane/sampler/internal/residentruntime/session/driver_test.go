@@ -8,24 +8,53 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
+func claimedDriverSession(t *testing.T) (*sessionstore.Store, *sessionstore.Session, sessionstore.Owner, string) {
+	t.Helper()
+	store, dsn := storetest.NewWithDSN(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, session, owner, dsn
+}
+
+func driverPoolFixture(t *testing.T, store *sessionstore.Store, dsn string, settings samplersettings.Settings) Dependencies {
+	t.Helper()
+	testsupport.WithCodeModePoolLimits(settings.Settings)
+	limits := settings.GetCodeModePoolReader()
+	hub := testwakeups.NewHub(t, dsn, codemodepool.ActivityChannel)
+	return Dependencies{
+		Store: store, Settings: settings, ClaimLease: store.Claim, ReleaseLease: store.Release,
+		NewExecutor: executor.New,
+		CodeModePoolReader: &CodeModePoolReader{
+			Observer: codemodepool.NewObserver(store, hub, limits.GetRecoveryBatch()), MaxEventWindow: limits.GetMaxEventWindow(),
+		},
+		CodeModePoolTools: NewCodeModeToolBinder(store, nil, settings.Tools()),
+	}
+}
+
 // A table lock that outlasts the Store's deadline while a successor settles an older owner's
 // sampling request leaves that work for the next claim. Failing the execution instead blocked
 // the Session on a provider request, which is not an external effect.
 func TestReconcileTimeoutLeavesSessionForNextClaim(t *testing.T) {
-	store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
+	store, session, seed, dsn := claimedDriverSession(t)
 	const commandID = "cut-by-stall"
 	storetest.AdmitInput(t, store, session.ID, commandID, "Start")
 	if _, err := store.NextCommand(t.Context(), seed, session.ID); err != nil {
@@ -49,14 +78,11 @@ func TestReconcileTimeoutLeavesSessionForNextClaim(t *testing.T) {
 	}
 
 	timed := sessionstore.New(store.DB(), time.Second, storetest.Settings())
-	host, _ := newFakeCodeModeManager(t)
-	host.store = timed
-	driver := New(Dependencies{
-		// Shorten the deadline for the blocked reconciliation, not for lease
-		// admission and release, which use the ordinary fixture budgets.
-		Store: timed, Settings: fixtureSettings(), ClaimLease: store.Claim, ReleaseLease: store.Release,
-		NewExecutor: executor.New, OpenCodeSession: host.OpenSession, CodeHost: host,
-	}, drainOnlySlot{drain: make(chan struct{})})
+	deps := driverPoolFixture(t, timed, dsn, fixtureSettings())
+	// Shorten the deadline for the blocked reconciliation, not for lease
+	// admission and release, which use the ordinary fixture budgets.
+	deps.ClaimLease, deps.ReleaseLease = store.Claim, store.Release
+	driver := New(deps, drainOnlySlot{drain: make(chan struct{})})
 	driver.Drive(t.Context(), session.ID)
 
 	got, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
