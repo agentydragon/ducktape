@@ -128,6 +128,7 @@ func TestObserverRecoversAnExpiredClaimAndReturnsPartialOutput(t *testing.T) {
 func TestObserverRecoversKilledSupervisor(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
+	requireRecoverySandbox(ctx, t)
 	fixture := newLossFixture(ctx, t)
 	const cellID = "fixture-supervisor-loss"
 	const partial = "fixture output before supervisor loss"
@@ -156,6 +157,21 @@ func TestObserverRecoversKilledSupervisor(t *testing.T) {
 		lost.Events[1].GetFinished().GetInterruptionReason() != codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST ||
 		lost.Cursor == nil || lost.Cursor.AfterSeq != 0 || lost.Cursor.ThroughSeq != 2 {
 		t.Fatalf("lost supervisor window = %+v, %v", lost, err)
+	}
+}
+
+func requireRecoverySandbox(ctx context.Context, t *testing.T) {
+	t.Helper()
+	path, err := runfiles.Rlocation(os.Getenv("CODE_MODE_LOSS_SANDBOX_PROBE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := filepath.Join(t.TempDir(), "fixture-private")
+	if err := os.WriteFile(fixture, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(ctx, path, fixture).CombinedOutput(); err != nil {
+		t.Fatalf("Code Mode recovery requires working Landlock ABI 6 or newer on the test runner: %v\n%s", err, out)
 	}
 }
 
