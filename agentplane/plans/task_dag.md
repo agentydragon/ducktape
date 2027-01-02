@@ -478,8 +478,9 @@ advanced while REST and GraphQL were polled for 12 minutes. Where the new base c
 22–41 seconds. The Observer takes that answer with its own base-branch read, so it would have notified. In the
 [October run](../github_observer/debug/github_mergeability_live_acceptance_20261028.md), the same kind of conflict
 stayed hidden behind a stale positive for 10 minutes. Where the new base still merged, every positive kept its test
-merge on the old base, so the Observer stays `UNKNOWN`: a base change that resolves a conflict gets no notice. The
-PR's own base SHA never moved in either run.
+merge on the old base, so the Observer stays `UNKNOWN`. No notice is due there, but the Observer can't tell such a
+positive from the one that hid the October conflict. Neither run tested a base change that clears a conflict. The PR's
+own base SHA never moved in either run.
 
 The operator, 2027-01-02 03:01 UTC: "We will need to see whether there's eg any way for us to ask GitHub to provide
 the mergeability info. It does so on pull requests in its own frontend at least. If it turns out to not be possible
