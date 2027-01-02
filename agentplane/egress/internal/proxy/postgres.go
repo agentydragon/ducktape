@@ -154,7 +154,7 @@ func (p *Proxy) authorizePostgres(ctx context.Context, client *connection, calle
 		}
 		return pgwire.SessionLease{Context: active, Close: stop}, nil
 	}
-	up.RegisterCancel = func(sessionCtx context.Context, pid, secret uint32) (uint32, uint32, func(), error) {
+	up.RegisterCancel = func(sessionCtx context.Context, pid uint32, secret []byte) (uint32, uint32, func(), error) {
 		return p.options.PostgresCancels.Register(caller.subject.Identity.Name, caller.subject.Identity.UID, func(cancelCtx context.Context) {
 			// p.track owns revocation and cancels sessionCtx when the session stops being
 			// authorized. Recheck known policy as well, so a locally observed revocation wins
@@ -170,7 +170,7 @@ func (p *Proxy) authorizePostgres(ctx context.Context, client *connection, calle
 
 // sendPostgresCancel sends the real cancellation key only to the original pinned upstream, over
 // a newly verified TLS connection. The client is given a different opaque handle.
-func (p *Proxy) sendPostgresCancel(ctx context.Context, pin upstream.Pin, host string, pid, secret uint32) error {
+func (p *Proxy) sendPostgresCancel(ctx context.Context, pin upstream.Pin, host string, pid uint32, secret []byte) error {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(pin.Address.String(), strconv.Itoa(pin.Port)))
 	if err != nil {
 		return err

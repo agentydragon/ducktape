@@ -99,10 +99,10 @@ func testServeConn(t *testing.T, directTLS bool) {
 		t.Fatal(err)
 	}
 	backendKey, statuses := readStartupComplete(t, frontend)
-	if backendKey.ProcessID != clientBackendPID || backendKey.SecretKey != clientBackendSecret {
+	if backendKey.ProcessID != clientBackendPID || !bytes.Equal(backendKey.SecretKey, secretKeyBytes(clientBackendSecret)) {
 		t.Fatalf("client received backend key %+v, want mapped key %d/%d", backendKey, clientBackendPID, clientBackendSecret)
 	}
-	if backendKey.ProcessID == postgresBackendPID || backendKey.SecretKey == postgresBackendSecret {
+	if backendKey.ProcessID == postgresBackendPID || bytes.Equal(backendKey.SecretKey, secretKeyBytes(postgresBackendSecret)) {
 		t.Fatalf("client received an upstream backend key: %+v", backendKey)
 	}
 	if statuses["server_version"] != "17.1" {
@@ -303,7 +303,7 @@ func TestServeConnBoundsStartupAndHandlesCancelWithoutForwarding(t *testing.T) {
 				return nil
 			}, Options{HandshakeTimeout: time.Second})
 		}()
-		encoded, err := (&pgproto3.CancelRequest{ProcessID: clientBackendPID, SecretKey: clientBackendSecret}).Encode(nil)
+		encoded, err := (&pgproto3.CancelRequest{ProcessID: clientBackendPID, SecretKey: secretKeyBytes(clientBackendSecret)}).Encode(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -656,8 +656,8 @@ func testUpstream(port uint16, roots *x509.CertPool, cleanup func()) *Upstream {
 		Password:       actualPassword,
 		ClientPassword: clientPassword,
 		TLSConfig:      &tls.Config{RootCAs: roots},
-		RegisterCancel: func(_ context.Context, pid, secret uint32) (uint32, uint32, func(), error) {
-			if pid != postgresBackendPID || secret != postgresBackendSecret {
+		RegisterCancel: func(_ context.Context, pid uint32, secret []byte) (uint32, uint32, func(), error) {
+			if pid != postgresBackendPID || !bytes.Equal(secret, secretKeyBytes(postgresBackendSecret)) {
 				return 0, 0, nil, errors.New("unexpected actual backend key")
 			}
 			return clientBackendPID, clientBackendSecret, cleanup, nil
@@ -676,7 +676,7 @@ func startFakePostgres(t *testing.T, certificate tls.Certificate) (peer struct {
 	peer.clientSNI = make(chan string, 1)
 	peer.startup = make(chan map[string]string, 1)
 	peer.port = pgtest.Start(t, certificate, pgtest.Script{
-		Key:      pgproto3.BackendKeyData{ProcessID: postgresBackendPID, SecretKey: postgresBackendSecret},
+		Key:      pgproto3.BackendKeyData{ProcessID: postgresBackendPID, SecretKey: secretKeyBytes(postgresBackendSecret)},
 		Password: actualPassword,
 		Accept: func() {
 			select {

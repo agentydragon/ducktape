@@ -1,6 +1,6 @@
 module github.com/agentydragon/ducktape
 
-go 1.26.2
+go 1.27.0
 
 // Terminal rendering for workspace-gc
 require (
@@ -78,7 +78,7 @@ require (
 
 // Direct dependencies for the Agentplane PostgreSQL egress wire core.
 require (
-	github.com/jackc/pgx/v5 v5.7.5
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/xdg-go/scram v1.4.0
 	github.com/xdg-go/stringprep v1.0.4 // indirect
 )
