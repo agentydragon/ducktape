@@ -73,8 +73,30 @@ message Settings {
   // The same for a VM. Omitted where VMs are unavailable: an Environment that asks for one then does not start.
   string vm_setup_config_map = 16 [(buf.validate.field).string.min_len = 1];
 
+  // Required even when empty, which permits no caller-supplied selectors.
+  PodNodeSelectorAllowlist pod_node_selector_allowlist = 17 [(buf.validate.field).required = true];
+
   reserved 9, 10;
   reserved runner_gateway_target, runner_gateway_token_file;
+}
+
+// Exact pairs a caller may put in a Pod node selector.
+message PodNodeSelectorAllowlist {
+  message Values {
+    repeated string values = 1 [(buf.validate.field).repeated = {
+      min_items: 1
+      unique: true
+      items: {string: {pattern: "^$|^[a-zA-Z0-9](?:[-_.a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$"}}
+    }];
+  }
+  map<string, Values> labels = 1 [
+    (buf.validate.field).map.keys.string.pattern = "^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*/)?[a-zA-Z0-9](?:[-_.a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$",
+    (buf.validate.field).map.keys.cel = {
+      id: "node_selector.label_prefix_length"
+      message: "the label key's DNS prefix must have at most 253 characters"
+      expression: "!this.contains('/') || this.matches('^[^/]{1,253}/')"
+    }
+  ];
 }
 
 // Disabled makes no claim call and takes no limits; enabled takes both.

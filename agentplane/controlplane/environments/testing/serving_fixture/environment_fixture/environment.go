@@ -131,7 +131,7 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		ServiceDelegation:            delegation,
 	}
 	reconcile := os.Getenv("ENVIRONMENTS_TEST_RECONCILE") == "1"
-	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, environmentclaims.Disabled(), registrations, records, nil)
+	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, environmentclaims.Disabled(), registrations, records, nil, "", nil)
 	if err != nil {
 		return err
 	}

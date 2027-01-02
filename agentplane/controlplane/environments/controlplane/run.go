@@ -168,6 +168,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	}
 	server, err := serving.New(
 		s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records, c.shared,
+		s.GetPodSetupConfigMap(), s.GetPodNodeSelectorAllowlist(),
 	)
 	if err != nil {
 		return err

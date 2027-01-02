@@ -132,7 +132,7 @@ var appCreator = recordstore.CreateActor{ServiceSPIFFEID: "spiffe://agentplane/a
 
 func accessOver(t *testing.T, rows environmentRows, records Records) *Access {
 	t.Helper()
-	access, err := New(namespace, records, agentView(t), environmentclaims.Disabled(), time.Minute)
+	access, err := New(namespace, records, agentView(t), environmentclaims.Disabled(), time.Minute, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	rows := newEnvironmentRows(t)
 	policy := policyservicetesting.New(t, namespace, peertls.EnvironmentControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
-	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), time.Minute)
+	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), time.Minute, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 		}
 		return nil
 	}}
-	access, err := New(namespace, records, policy.View(), environmentclaims.Disabled(), time.Minute)
+	access, err := New(namespace, records, policy.View(), environmentclaims.Disabled(), time.Minute, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

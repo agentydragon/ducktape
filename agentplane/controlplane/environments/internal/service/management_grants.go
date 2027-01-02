@@ -69,6 +69,7 @@ func checkGrantedCreateSpec(request *environmentpb.CreateEnvironmentRequest) err
 	}
 	pod := spec.GetKubernetesPod()
 	pod.Resources = nil
+	pod.NodeSelector = nil // Checked against the deployment allowlist for every caller.
 	if proto.Equal(pod, &environmentpb.KubernetesPod{}) {
 		spec.Backend = nil
 	}
@@ -76,7 +77,7 @@ func checkGrantedCreateSpec(request *environmentpb.CreateEnvironmentRequest) err
 		extra.Spec = nil
 	}
 	if !proto.Equal(extra, &environmentpb.CreateEnvironmentRequest{}) {
-		return status.Error(codes.PermissionDenied, "grant-backed create permits only the name, Identity UID, Volume UIDs and Pod resources")
+		return status.Error(codes.PermissionDenied, "grant-backed create permits only the name, Identity UID, Volume UIDs, Pod resources and an allowed node selector")
 	}
 	return nil
 }

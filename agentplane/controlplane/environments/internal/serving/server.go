@@ -118,7 +118,7 @@ type PolicyView struct {
 func New(
 	settings *environmentsconfig.EnvironmentService, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme,
 	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *environmentclaims.Owner,
-	inspector requester.Inspector, records *recordstore.Store, shared *PolicyView,
+	inspector requester.Inspector, records *recordstore.Store, shared *PolicyView, podSetup string, selectorAllowlist *environmentsconfig.PodNodeSelectorAllowlist,
 ) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
@@ -182,10 +182,15 @@ func New(
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
 	}
+	allowedSelectors := make(map[string][]string, len(selectorAllowlist.GetLabels()))
+	for key, values := range selectorAllowlist.GetLabels() {
+		allowedSelectors[key] = values.GetValues()
+	}
 	serviceOptions := environmentservice.Options{
 		WatchWriteTimeout: settings.GetWatchWriteTimeout().AsDuration(),
 		Claims:            claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
 		MinimumIdleSuspendAfter: settings.GetMinimumIdleSuspendAfter().AsDuration(),
+		PodPlacement:            environmentservice.PodPlacement{SetupConfigMap: podSetup, AllowedSelectors: allowedSelectors},
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server

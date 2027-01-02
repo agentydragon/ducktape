@@ -10,6 +10,20 @@ the Kubernetes API at each start, so a running Environment keeps its images and 
 resume. A missing or invalid setup holds a start at `SetupInvalid`, rechecked every minute, and does not disturb a running
 Environment.
 
+## Pod placement
+
+A Pod Environment may specify an immutable `kubernetes_pod.node_selector`. The Pod must
+match every requested label and every selector set by the deployment's Pod setup. Creation
+refuses a key already owned by the setup, even if the value matches. GetEnvironment and
+ListEnvironments return the selector with the spec. VM placement is unchanged.
+
+The required `pod_node_selector_allowlist` setting lists the exact label keys and values
+callers may select. Use `pod_node_selector_allowlist: {}` to permit no caller-supplied selector.
+An existing workspace PV may restrict which nodes can run the Environment. When the workspace
+is already placed, create refuses a selector that matches no node compatible with that Volume.
+A claim waiting for its first placement can follow the Pod. If labels or storage placement change
+after admission, readiness reports the scheduler's unschedulable condition while the Pod is Pending.
+
 ## Deployment settings
 
 The controller reads YAML settings from the read-only file named by

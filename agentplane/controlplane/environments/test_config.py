@@ -35,6 +35,7 @@ def _settings() -> config_pb2.Settings:
         quiesce_timeout=duration_pb2.Duration(seconds=12),
         lifecycle_gateway_target="runtime-gateway.test.svc:8080",
         pod_setup_config_map="test-pod-setup",
+        pod_node_selector_allowlist=config_pb2.PodNodeSelectorAllowlist(),
         runner_gateway_tls=peertls_pb2.ClientTLS(
             ca_file="/run/test/ca.crt",
             server_uri="spiffe://agentplane/session-dispatcher",
@@ -216,6 +217,7 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
         _no_environment_service,
         lambda settings: settings.ClearField("lifecycle_gateway_target"),
         lambda settings: settings.ClearField("pod_setup_config_map"),
+        lambda settings: settings.ClearField("pod_node_selector_allowlist"),
         lambda settings: settings.environment_service.ClearField("environment_ownership_duration"),
         lambda settings: settings.environment_service.ClearField("environment_writer_timeout"),
         lambda settings: settings.environment_service.ClearField("minimum_idle_suspend_after"),

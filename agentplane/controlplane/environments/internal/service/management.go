@@ -36,7 +36,7 @@ func (s *Service) managementCaller(ctx context.Context) (recordstore.CreateActor
 }
 
 func (s *Service) managementAccess() (*management.Access, error) {
-	return management.New(s.namespace, s.writes, s.identities, s.claims, s.minimumIdleSuspend)
+	return management.New(s.namespace, s.writes, s.identities, s.claims, s.minimumIdleSuspend, s.checkPodPlacement)
 }
 
 func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {

@@ -39,6 +39,7 @@ type Access struct {
 	reader     *environmentreader.Reader
 	// minimumIdleSuspend is the shortest idle suspend duration a caller may set.
 	minimumIdleSuspend time.Duration
+	checkPodPlacement  func(context.Context, *environmentapi.Environment) error
 }
 
 // Records reads and writes the Environments, as recordstore.Records does.
@@ -56,6 +57,7 @@ type Records interface {
 // binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set. Callers authorize each mutation.
 func New(
 	namespace string, records Records, identities auth.IdentityUIDReader, claims *environmentclaims.Owner, minimumIdleSuspend time.Duration,
+	checkPodPlacement func(context.Context, *environmentapi.Environment) error,
 ) (*Access, error) {
 	if namespace == "" || records == nil || identities == nil || claims == nil || minimumIdleSuspend <= 0 {
 		return nil, errors.New("Environment namespace, Environment records, Identity reader, Identity claims and a positive minimum idle suspend duration are required")
@@ -66,7 +68,7 @@ func New(
 	}
 	return &Access{
 		namespace: namespace, identities: identities, claims: claims, records: records, reader: reader,
-		minimumIdleSuspend: minimumIdleSuspend,
+		minimumIdleSuspend: minimumIdleSuspend, checkPodPlacement: checkPodPlacement,
 	}, nil
 }
 
@@ -119,6 +121,14 @@ func (a *Access) Create(ctx context.Context, creator recordstore.CreateActor, re
 	resource, err := environmentForCreate(request, a.namespace, identity)
 	if err != nil {
 		return nil, err
+	}
+	if pod := resource.Spec.Backend.KubernetesPod; pod != nil && len(pod.NodeSelector) != 0 {
+		if a.checkPodPlacement == nil {
+			return nil, status.Error(codes.PermissionDenied, "Pod placement is not configured")
+		}
+		if err := a.checkPodPlacement(ctx, resource); err != nil {
+			return nil, err
+		}
 	}
 	if err := a.records.CreateWithReceipt(ctx, resource, creator, request); err != nil {
 		existing, retryErr := a.retry(ctx, creator, request)

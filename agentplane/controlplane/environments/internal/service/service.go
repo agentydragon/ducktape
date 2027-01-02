@@ -61,6 +61,7 @@ type Service struct {
 	workloadInspector      requester.Inspector
 	registrationWatch      policypb.PolicyServiceClient
 	minimumIdleSuspend     time.Duration
+	podPlacement           PodPlacement
 }
 
 // New serves namespace's Environments; identities resolves the live incarnation of Identities in namespace.
@@ -92,6 +93,7 @@ func New(
 		workloadInspector:      options.WorkloadInspector,
 		registrationWatch:      options.RegistrationWatch,
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
+		podPlacement:           options.PodPlacement,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
 }
@@ -113,6 +115,7 @@ type Options struct {
 	RegistrationWatch policypb.PolicyServiceClient
 	// MinimumIdleSuspendAfter is the shortest idle suspend duration a caller may set; required.
 	MinimumIdleSuspendAfter time.Duration
+	PodPlacement            PodPlacement
 }
 
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.

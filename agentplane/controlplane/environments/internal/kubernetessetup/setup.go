@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -29,6 +31,22 @@ func (e *InvalidError) Error() string { return "invalid Environment setup: " + e
 // current then.
 func LoadPod(ctx context.Context, reader client.Reader, key client.ObjectKey) (*corev1.PodTemplateSpec, error) {
 	return load(ctx, reader, key, podKey, podImages)
+}
+
+// MergeNodeSelector adds caller-supplied labels without letting a caller take ownership of setup labels.
+func MergeNodeSelector(setup, chosen map[string]string) (map[string]string, error) {
+	for _, key := range slices.Sorted(maps.Keys(chosen)) {
+		if _, owned := setup[key]; owned {
+			return nil, fmt.Errorf("node selector key %q is set by the Pod setup", key)
+		}
+	}
+	if len(chosen) == 0 {
+		return setup, nil
+	}
+	merged := make(map[string]string, len(setup)+len(chosen))
+	maps.Copy(merged, setup)
+	maps.Copy(merged, chosen)
+	return merged, nil
 }
 
 // LoadVM is LoadPod for a VirtualMachine.

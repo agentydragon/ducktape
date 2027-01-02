@@ -50,7 +50,8 @@ type KubernetesVM struct{}
 // KubernetesPod is what a caller chooses about an Environment's Pod.
 type KubernetesPod struct {
 	// Resources are those of the container where commands run.
-	Resources corev1.ResourceRequirements
+	Resources    corev1.ResourceRequirements
+	NodeSelector map[string]string
 }
 
 // IdentityRef identifies the Environment's exact acting Identity incarnation by its UID. The record store persists the UID

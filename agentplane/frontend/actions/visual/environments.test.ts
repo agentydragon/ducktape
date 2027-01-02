@@ -130,6 +130,7 @@ presentations("environments", [
         backend: {
           case: "kubernetesPod",
           value: {
+            nodeSelector: { "placement.test.example/node": "test-node" },
             resources: {
               requests: { cpu: "2", memory: "8Gi" },
               limits: { cpu: "4", memory: "16Gi", ephemeralStorage: "20Gi" },
@@ -143,6 +144,7 @@ presentations("environments", [
     },
     pendingText: [
       "A Pod acting as example-, requesting 2 CPU and 8Gi memory, limited to 4 CPU, 16Gi memory, and 20Gi ephemeral storage.",
+      "It runs on a node matching placement.test.example/node=test-node.",
       "Its workspace is new-work.",
       "Its harness store is new-harn.",
       "It suspends after 30 minutes idle, and a new message resumes it.",

@@ -57,6 +57,7 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		HealthProbeBindAddress:       proto.String(":9091"),
 		LifecycleGatewayTarget:       proto.String("runtime-gateway:8443"),
 		PodSetupConfigMap:            proto.String("test-pod-setup"),
+		PodNodeSelectorAllowlist:     &environmentsconfig.PodNodeSelectorAllowlist{},
 		EnvironmentService:           c.settings.GetEnvironmentService(),
 		RuntimeWatchHeartbeatTimeout: durationpb.New(1500 * time.Millisecond),
 		QuiesceTimeout:               durationpb.New(7 * time.Second),

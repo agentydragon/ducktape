@@ -3,6 +3,7 @@ package environmentapi
 import (
 	"errors"
 	"fmt"
+	"maps"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	corev1 "k8s.io/api/core/v1"
@@ -60,7 +61,10 @@ func parseKubernetesPod(message *environmentpb.KubernetesPod) (*KubernetesPod, e
 			return nil, fmt.Errorf("%s request %s exceeds its limit %s", name, request.String(), limit.String())
 		}
 	}
-	return &KubernetesPod{Resources: corev1.ResourceRequirements{Requests: requests, Limits: limits}}, nil
+	return &KubernetesPod{
+		Resources:    corev1.ResourceRequirements{Requests: requests, Limits: limits},
+		NodeSelector: maps.Clone(message.GetNodeSelector()),
+	}, nil
 }
 
 func parseResources(field string, message *environmentpb.KubernetesResources) (corev1.ResourceList, error) {
@@ -88,9 +92,12 @@ func parseResources(field string, message *environmentpb.KubernetesResources) (c
 }
 
 func (p *KubernetesPod) message() *environmentpb.KubernetesPod {
-	return &environmentpb.KubernetesPod{Resources: &environmentpb.KubernetesResourceRequirements{
-		Requests: resourcesMessage(p.Resources.Requests), Limits: resourcesMessage(p.Resources.Limits),
-	}}
+	return &environmentpb.KubernetesPod{
+		Resources: &environmentpb.KubernetesResourceRequirements{
+			Requests: resourcesMessage(p.Resources.Requests), Limits: resourcesMessage(p.Resources.Limits),
+		},
+		NodeSelector: maps.Clone(p.NodeSelector),
+	}
 }
 
 func resourcesMessage(list corev1.ResourceList) *environmentpb.KubernetesResources {

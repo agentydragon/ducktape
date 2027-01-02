@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +35,10 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *testing.T) {
@@ -231,6 +236,13 @@ func TestDelegatedEnvironmentControlFollowsGrants(t *testing.T) {
 
 func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	ctx := t.Context()
+	const (
+		placementKey = "placement.test.example/node"
+		setupKey     = "setup.test.example/zone"
+		testNode     = "test-node-one"
+		otherNode    = "test-node-two"
+		setupName    = "test-pod-setup"
+	)
 	objects := readerWithEnvironments(t)
 	policy := newPolicy(t)
 	ownerWorkload := workloadauthtesting.NewWorkload(t, watchAPI, policy, discoveryNamespace, "test-launch-owner")
@@ -267,7 +279,12 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, err := New(discoveryNamespace, objects.objects, policy.View(), runtimeconfig.Catalog{}, manager,
-		objects.options(Options{Claims: environmentclaims.Disabled()}))
+		objects.options(Options{
+			Claims: environmentclaims.Disabled(),
+			PodPlacement: PodPlacement{SetupConfigMap: setupName, AllowedSelectors: map[string][]string{
+				placementKey: {testNode, otherNode}, setupKey: {"test-zone"},
+			}},
+		}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,6 +307,55 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	asPeer := delegatedServiceContext(t, peertls.ActionsURI, peer)
 	spec := recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, owner.UID)
 	request := &environmentpb.CreateEnvironmentRequest{Name: "test-own-launch", ActingIdentityUid: owner.UID, Spec: spec}
+	_, pin, err := objects.rows.Volume(ctx, uuid.MustParse(spec.GetWorkspace().GetVolumeUid()))
+	if err != nil || pin == nil {
+		t.Fatalf("test workspace pin: %v, %v", pin, err)
+	}
+	const pvName = "test-local-workspace"
+	for _, object := range []client.Object{
+		&corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: setupName, Namespace: discoveryNamespace},
+			Data:       map[string]string{"pod.json": `{"spec":{"nodeSelector":{"setup.test.example/zone":"test-zone"}}}`},
+		},
+		&corev1.PersistentVolumeClaim{
+			ObjectMeta: metav1.ObjectMeta{Name: pin.Name, Namespace: pin.Namespace, UID: types.UID(pin.UID)},
+			Spec:       corev1.PersistentVolumeClaimSpec{VolumeName: pvName},
+		},
+		&corev1.PersistentVolume{
+			ObjectMeta: metav1.ObjectMeta{Name: pvName},
+			Spec: corev1.PersistentVolumeSpec{
+				ClaimRef: &corev1.ObjectReference{Name: pin.Name, Namespace: pin.Namespace, UID: types.UID(pin.UID)},
+				NodeAffinity: &corev1.VolumeNodeAffinity{Required: &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{{
+					MatchFields: []corev1.NodeSelectorRequirement{{Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{testNode}}},
+				}}}},
+			},
+		},
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testNode, Labels: map[string]string{placementKey: testNode, setupKey: "test-zone"}}},
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: otherNode, Labels: map[string]string{placementKey: otherNode, setupKey: "test-zone"}}},
+	} {
+		if err := objects.objects.Create(ctx, object); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		key, value, message string
+		code                codes.Code
+	}{
+		{key: "unknown.test.example/node", value: testNode, message: "unknown.test.example/node", code: codes.PermissionDenied},
+		{key: placementKey, value: "test-unlisted", message: placementKey, code: codes.PermissionDenied},
+		{key: setupKey, value: "test-zone", message: setupKey, code: codes.InvalidArgument},
+		{key: placementKey, value: otherNode, message: "conflicts with the workspace Volume", code: codes.FailedPrecondition},
+	} {
+		rejected := proto.CloneOf(request)
+		rejected.GetSpec().GetKubernetesPod().NodeSelector = map[string]string{tc.key: tc.value}
+		if _, err := rpc.CreateEnvironment(asOwner, rejected); status.Code(err) != tc.code || !strings.Contains(status.Convert(err).Message(), tc.message) {
+			t.Fatalf("create with selector %q=%q = %v; want %v mentioning %q", tc.key, tc.value, err, tc.code, tc.message)
+		}
+		if _, err := objects.rows.Get(ctx, types.NamespacedName{Namespace: discoveryNamespace, Name: rejected.GetName()}); !errors.Is(err, recordstore.ErrNotFound) {
+			t.Fatalf("denied placement left an Environment: %v", err)
+		}
+	}
+	request.GetSpec().GetKubernetesPod().NodeSelector = map[string]string{placementKey: testNode}
 
 	rejectCreate := func(caller context.Context, req *environmentpb.CreateEnvironmentRequest, want codes.Code) {
 		t.Helper()
@@ -328,6 +394,10 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	}
 
 	row := objects.environment(t, request.GetName())
+	got, err := rpc.GetEnvironment(asOwner, &environmentpb.GetEnvironmentRequest{EnvironmentUid: first.GetUid()})
+	if err != nil || !maps.Equal(got.GetEnvironment().GetConfiguration().GetSpec().GetKubernetesPod().GetNodeSelector(), request.GetSpec().GetKubernetesPod().GetNodeSelector()) {
+		t.Fatalf("GetEnvironment after create = %v, %v; want the requested selector", got, err)
+	}
 	if first.GetUid() != string(row.UID) || row.Spec.Identity.UID != owner.UID {
 		t.Fatalf("created %v with binding %+v", first, row.Spec.Identity)
 	}

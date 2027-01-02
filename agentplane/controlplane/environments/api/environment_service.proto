@@ -244,6 +244,16 @@ message KubernetesPod {
     (buf.validate.field).required = true,
     (agentplane.proto.agent_field_description) = "Resources of the container where commands run."
   ];
+  map<string, string> node_selector = 2 [
+    (agentplane.proto.agent_field_description) = "Run the Pod on a node with every specified Kubernetes label and exact value. Only deployment-allowed pairs are accepted; the workspace Volume may already constrain the node.",
+    (buf.validate.field).map.keys.string.pattern = "^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*/)?[a-zA-Z0-9](?:[-_.a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$",
+    (buf.validate.field).map.keys.cel = {
+      id: "node_selector.label_prefix_length"
+      message: "the label key's DNS prefix must have at most 253 characters"
+      expression: "!this.contains('/') || this.matches('^[^/]{1,253}/')"
+    },
+    (buf.validate.field).map.values.string.pattern = "^$|^[a-zA-Z0-9](?:[-_.a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$"
+  ];
 }
 
 // A KubeVirt VM in Agentplane's own namespace. Agentplane supplies its images, configuration and certificates.
