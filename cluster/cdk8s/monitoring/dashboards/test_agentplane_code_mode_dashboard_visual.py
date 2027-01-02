@@ -46,6 +46,11 @@ def _samples() -> str:
                 samples.series("code_mode_cells_finished_total", labels, 6, counter=True)
             for bucket, count in (("0.1", 3), ("1", 6), ("+Inf", 6)):
                 samples.series(f"code_mode_{metric}_seconds_bucket", f'{labels},le="{bucket}"', count, counter=True)
+    samples.series("code_mode_worker_exits_total", f'{supervisor},reason="exited"', 6, counter=True)
+    for bucket, count in (("16777216", 2), ("33554432", 5), ("+Inf", 6)):
+        samples.series(
+            "code_mode_worker_sampled_peak_pss_bytes_bucket", f'{supervisor},le="{bucket}"', count, counter=True
+        )
     return samples.render()
 
 

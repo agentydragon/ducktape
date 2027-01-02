@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -155,5 +157,26 @@ func TestWorkerLockdownDeniesFileAndParentSignal(t *testing.T) {
 	}
 	if err != nil {
 		t.Fatalf("worker isolation probe: %v: %s", err, output)
+	}
+}
+
+func TestWorkerProcAccounting(t *testing.T) {
+	for _, tc := range []struct {
+		status syscall.WaitStatus
+		want   string
+	}{
+		{workerSeccompSetupExit << 8, "seccomp_setup"},
+		{workerLandlockSetupExit << 8, "landlock_setup"},
+		{syscall.WaitStatus(syscall.SIGKILL), "sigkill"},
+		{syscall.WaitStatus(syscall.SIGSYS), "sigsys"},
+		{1 << 8, "exit_error"},
+	} {
+		if got := processExitReason(tc.status); got != tc.want {
+			t.Errorf("exit reason = %q, want %q", got, tc.want)
+		}
+	}
+	fixture := "Rss: 128 kB\nPss: 18 kB\nPss_Anon: 7 kB\n"
+	if got, ok := readPSS(strings.NewReader(fixture)); !ok || got != 18*1024 {
+		t.Fatalf("readPSS() = %d, %t, want %d, true", got, ok, 18*1024)
 	}
 }
