@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-// ErrComplete tells ReadSSE to commit the terminal frame before returning success.
+// ErrComplete tells the stream readers to commit the terminal frame before returning success.
 var ErrComplete = errors.New("provider response complete")
 
 type Batch struct {
@@ -29,6 +29,23 @@ func (b *Batch) Add(r protocol.EvidenceRecord, terminal json.RawMessage) {
 		b.metrics.Parsed(terminal)
 	}
 	b.records = append(b.records, r)
+}
+
+// finish settles the last dispatch, whether it completed the response or failed to parse.
+func (b *Batch) finish(ctx context.Context, sink protocol.EvidenceSink, hooks protocol.ProviderHooks, api protocol.APIStyle, eventErr error) error {
+	complete := errors.Is(eventErr, ErrComplete)
+	if complete && hooks.ResponseComplete != nil {
+		hooks.ResponseComplete()
+	}
+	b.terminal = api == protocol.APIStyleResponses && complete
+	// Preserve the valid prefix on parse failure. A failed write takes precedence.
+	if err := b.flush(ctx, sink, hooks); err != nil {
+		return err
+	}
+	if complete {
+		return nil
+	}
+	return eventErr
 }
 
 func (b *Batch) flush(ctx context.Context, sink protocol.EvidenceSink, hooks protocol.ProviderHooks) error {
@@ -106,18 +123,7 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 				eventErr := dispatch(strings.Join(data, "\n"), &batch)
 				data = nil
 				if eventErr != nil {
-					if errors.Is(eventErr, ErrComplete) && hooks.ResponseComplete != nil {
-						hooks.ResponseComplete()
-					}
-					batch.terminal = api == protocol.APIStyleResponses && errors.Is(eventErr, ErrComplete)
-					// Preserve the valid prefix on parse failure. A failed write takes precedence.
-					if err := batch.flush(ctx, sink, hooks); err != nil {
-						return err
-					}
-					if errors.Is(eventErr, ErrComplete) {
-						return nil
-					}
-					return eventErr
+					return batch.finish(ctx, sink, hooks, api, eventErr)
 				}
 			}
 			if line == "" && batch.metrics != nil {
