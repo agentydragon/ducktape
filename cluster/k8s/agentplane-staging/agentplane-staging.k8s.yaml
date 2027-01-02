@@ -6111,7 +6111,6 @@ data:
         title: Public coder / Threads / Central sampler
         harness: HARNESS_CENTRAL_SAMPLER
         model: chatgpt-sub/oai-responses/gpt-6-luna
-        cwd: /state/workspaces/{session_id}
         reasoning_effort: medium
         instructions: |-
           Work as a public-repository coding agent. You will usually work on the public GitHub repository
@@ -6189,6 +6188,8 @@ data:
           processes. A large local build or indiscriminate process kill can terminate your own session.
           Prefer remote execution and target only processes you created when cleaning up.
 
+          This Sampler Session has no fixed Environment or automatic checkout. Choose an Environment by name that your Identity may use, and specify it when running commands. Work only under `workspace/<Session ID>` in that Environment, using your own Session ID. Set up the checkout there before working.
+
           # Working in an authored Thread
 
           Use this guidance when the launch instructions give you an authored Thread ID. Otherwise
@@ -6225,44 +6226,7 @@ data:
 
           Verify publication before finishing. On a conflict or uncertain write, reread before retrying
           to avoid duplicate replies.
-        setup_script: |
-          #!/bin/sh
-          # Setup runs once per Session, from its dedicated workspace. Leave an existing checkout
-          # and its uncommitted changes alone when a Session is resumed or an operator supplied one.
-          set -eu
-          if [ ! -d .git ]; then
-            if [ -n "$(ls -A)" ]; then
-              echo 'ducktape setup: nonempty directory is not a checkout; refusing to clone over it' >&2
-              exit 1
-            fi
-            git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
-          fi
-          if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
-            echo 'ducktape setup: expected a checkout rooted in the Session workspace' >&2
-            exit 1
-          fi
-
-          # Keep the public upstream as the source of truth while making the dedicated bot fork the
-          # durable write and BuildBuddy source. A second remote without these settings makes `bbr`
-          # prompt for a remote in a non-interactive worker, and an inherited push remote can act as the
-          # wrong GitHub identity.
-          fork_url='https://github.com:443/agentydragon-agent/ducktape.git'
-          if git remote get-url agent-fork >/dev/null 2>&1; then
-            git remote set-url agent-fork "$fork_url"
-          else
-            git remote add agent-fork "$fork_url"
-          fi
-          git config --local remote.pushDefault agent-fork
-          git config --local buildbuddy.remote-bazel-remote-name agent-fork
-          git config --local buildbuddy.remote-bazel-default-branch devel
-
-          # The placeholder is substituted only when the request crosses the Agentplane egress proxy.
-          # It is local checkout configuration and must never be replaced with or printed as the real PAT.
-          git config --local --unset-all credential.helper 2>/dev/null || true
-          git config --local --add credential.helper '!f() { if test "$1" = get; then printf "%s\\n" username=agentydragon-agent password=agentplane-credential-github-pat; fi; }; f'
-
-          # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
-          pre-commit install
+        existing_identity: public-coder
     new_environment_defaults:
       wake_on_send: true
       idle_suspend_after: 900s
@@ -7433,7 +7397,8 @@ data:
     - `tools.actions__ListActionRequestEvents({arguments: {request_id: id, limit: 20}})` reads your request's progress.
       After recording a page, pass its last `sequence` as `after_sequence` (a decimal string).
 
-    MCP also offers `get_action_policy` and `list_action_request_events`. `identity_uid` in the policy RPC
+    MCP offers the same `actions__GetActionPolicy` and `actions__ListActionRequestEvents` tools.
+    Pass the RPC arguments directly in MCP. `identity_uid` in the policy RPC
     selects whose policy to inspect. An Actions admin Action can query other Identities' Action requests
     and events. Only the submitting Identity can cancel its request.
 
@@ -7755,7 +7720,8 @@ data:
     `run_as_identity_uid`. A different Identity gets `rpc_error.code: NOT_FOUND` and does not withdraw
     the request.
 
-    Cancel your own request with `agentplane actions cancel ID` (or MCP `cancel_action_request(request_id)`).
+    Cancel your own request with `agentplane actions cancel ID` (or MCP `actions__CancelActionRequest`
+    with `{"request_id":"ID"}`).
     Inspect both `outcome` and the returned request receipt; the command exits `0` for `cancelled` and
     `already_cancelled`, `16` for `too_late` and `17` for `already_finished`:
 
@@ -7887,7 +7853,7 @@ data:
     `request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). For named approval, use a tool whose live schema accepts the named UID, or the
     [Action submission RPC](/actions/action_lifecycle.md#submit-once). Under the caller profile
     without a named operator, History checks your Identity even after the Action is approved. Check the
-    corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`.
+    corresponding rule with MCP `actions__GetActionPolicy` or `agentplane rpc actions GetActionPolicy '{}'`.
 
     An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
     its description. To select another allowed profile, use generic `request_action` with the profile ID.
