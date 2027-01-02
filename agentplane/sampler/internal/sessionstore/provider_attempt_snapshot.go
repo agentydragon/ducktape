@@ -116,13 +116,12 @@ func (s *Store) beginPreparedSampling(ctx context.Context, tx *sql.Tx, owner Own
 
 // SamplingHandoff describes a possible fresh request after the last tool result.
 type SamplingHandoff struct {
-	Drain        <-chan struct{}
-	HostInstance string
-	SessionID    string
-	CommandID    string
-	Request      IntentPayload
-	Preparation  *providerrequest.Preparation
-	Policy       ProviderAttemptPolicy
+	Drain       <-chan struct{}
+	SessionID   string
+	CommandID   string
+	Request     IntentPayload
+	Preparation *providerrequest.Preparation
+	Policy      ProviderAttemptPolicy
 }
 
 type toolSettlement struct {
@@ -212,7 +211,7 @@ func (tool *toolSettlement) canBeginSampling(ctx context.Context, tx *sql.Tx, ow
 		return false, err
 	}
 	host, err := readCodeHostState(ctx, tx, owner)
-	if err != nil || host.staleWork || host.previous == nil || *host.previous != tool.HostInstance {
+	if err != nil || host.staleWork || host.previous != nil {
 		return false, err
 	}
 	var state ProviderAdvanceState
@@ -244,10 +243,10 @@ type InvalidSamplingContinuationError struct{ Cause error }
 func (e *InvalidSamplingContinuationError) Error() string { return e.Cause.Error() }
 func (e *InvalidSamplingContinuationError) Unwrap() error { return e.Cause }
 
-// CellHandoff is the first validated model call for an already connected host.
+// CellHandoff is the leading exec eligible for dispatch to the pool.
 type CellHandoff struct {
-	HostInstance string
-	Call         protocol.ToolInvocation
+	Call  protocol.ToolInvocation
+	Drain <-chan struct{}
 }
 
 // CellDispatch authorizes one execution only after its intent has committed.
@@ -262,9 +261,9 @@ type samplingSettlement struct {
 	dispatch *CellDispatch
 }
 
-// FinishPreparedSampling validates the new transcript under the owner lock. A ready
-// host may take the first call directly, without a second transaction or a second
-// scan of pending calls. An uncertain commit never grants permission to execute.
+// FinishPreparedSampling validates the new transcript under the owner lock.
+// A leading pool exec may get its intent in the same transaction. An uncertain
+// commit never grants permission to execute.
 func (s *Store) FinishPreparedSampling(ctx context.Context, owner Owner, intentID string, snapshot *ProviderAttemptSnapshot,
 	result *intentrecord.ProviderResult, records []json.RawMessage, contextTokens *int, validate func(protocol.Context) (*CellHandoff, error),
 ) (*CellDispatch, error) {
@@ -301,8 +300,13 @@ func (s *Store) publishSettlement(ctx context.Context, tx *sql.Tx, owner Owner, 
 	if err != nil {
 		return err
 	}
-	if host.staleWork || host.previous == nil || *host.previous != sampling.next.HostInstance {
+	if host.staleWork || host.previous != nil {
 		return s.updateConversation(ctx, tx, conversation)
+	}
+	select {
+	case <-sampling.next.Drain:
+		return s.updateConversation(ctx, tx, conversation)
+	default:
 	}
 	dispatch := &CellDispatch{IntentID: uuid.NewString(), Call: sampling.next.Call}
 	request := IntentPayload{Kind: PendingIntentCell, Call: &dispatch.Call}

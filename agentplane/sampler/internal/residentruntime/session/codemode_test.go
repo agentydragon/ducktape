@@ -965,26 +965,21 @@ func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, maxYieldTi
 	return NewCodeModeHost(manager, nil, nil, true, storetest.Settings().Tools()), peers, directory
 }
 
-func TestPoolAdvanceSamplesExecutesAndResamples(t *testing.T) {
+func TestOnePoolAdvanceSamplesExecutesAndResamples(t *testing.T) {
 	ctx := t.Context()
 	store, session, owner, runtime, tools := newPoolAdvanceFixture(t, protocol.ToolInvocation{})
 	admitProviderCommand(t, store, owner, session.ID, "turn", false)
 	runtime.settings.Models[session.Model].ExecToolEncoding = testsupport.ExecToolEncoding(protocol.ExecEncodingFreeform)
 	requests := serveToolContinuation(t, runtime, true)
-	if result, err := advanceFixture(t, runtime, owner, session); err != nil || result != sessionstore.TurnSample || requests.Load() != 1 {
-		t.Fatalf("first advance=%q err=%v requests=%d", result, err, requests.Load())
-	}
 	session, err := store.GetSessionForConversation(ctx, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result, err := advanceWithPoolWorker(t, runtime, owner, session, func() {
+	result, err := advanceWithPoolWorker(t, runtime, owner, session, func() {
 		claimFixtureAdvanceCell(t, runtime, tools).finishWithText(t, "output-from-execution")
-	}); err != nil || result != sessionstore.TurnCell || requests.Load() != 1 {
-		t.Fatalf("cell advance=%q err=%v requests=%d", result, err, requests.Load())
-	}
-	if result, err := advanceFixture(t, runtime, owner, session); err != nil || result != sessionstore.TurnSample || requests.Load() != 2 {
-		t.Fatalf("continuation advance=%q err=%v requests=%d", result, err, requests.Load())
+	})
+	if err != nil || result != sessionstore.TurnSample || requests.Load() != 2 {
+		t.Fatalf("advance=%q err=%v requests=%d; want both provider requests in one advance", result, err, requests.Load())
 	}
 	conversation, err := store.Read(ctx, owner)
 	if err != nil || conversation.Pending != nil || !conversation.Transcript.TurnComplete() {
