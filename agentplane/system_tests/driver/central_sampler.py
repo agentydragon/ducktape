@@ -63,12 +63,15 @@ class CentralStack:
         return session
 
     async def wait_for_runner(self, incarnation_uid: str) -> None:
-        """Prove the Gateway has a callable connection to this workload, without replaying mutations."""
+        """Wait for both proxies to have a callable connection to this incarnation."""
         async with asyncio.timeout(15):
             while True:
                 try:
                     await self.runner.list_sessions(expected_incarnation_uid=incarnation_uid)
+                    await self.runner.status(expected_incarnation_uid=incarnation_uid)
                     return
+                except TimeoutError:
+                    pass
                 except ServiceError as error:
                     if error.code not in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.ABORTED):
                         raise
@@ -249,8 +252,7 @@ async def central_stack(cluster: Cluster, *, backend: Backend) -> AsyncIterator[
                 private_key=base64.b64decode(sampler_client.data["tls.key"]),
                 certificate_chain=base64.b64decode(sampler_client.data["tls.crt"]),
             )
-            # Environment Ready proves leader observation; independently prove the every-replica
-            # Environments proxy has a callable snapshot before starting setup.
+            # Environment Ready proves leader observation, not that both proxies can reach the Runtime.
             # Dispatcher commands and History observations use App; raw reads use the fixture-only reader.
             caller_credentials = await service_svid_credentials(cluster, "app-workload-tls")
             gateway = EnvironmentControlClient(
