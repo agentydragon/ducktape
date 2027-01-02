@@ -1,4 +1,5 @@
 import { environments } from "../transport/environments_client";
+import { storagePools } from "./storage_pool_pages";
 import { required } from "../transport/response_fields";
 import { create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
@@ -106,12 +107,7 @@ function isDefiniteRefusal(error: unknown): error is ConnectError {
 
 export async function listStoragePools(): Promise<StoragePool[]> {
   const pools: StoragePool[] = [];
-  let afterUid = "";
-  do {
-    const page = await environments.listStoragePools({ afterUid });
-    pools.push(...page.pools);
-    afterUid = page.nextAfterUid;
-  } while (afterUid);
+  for await (const pool of storagePools((afterUid) => environments.listStoragePools({ afterUid }))) pools.push(pool);
   return pools;
 }
 

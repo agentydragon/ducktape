@@ -1,5 +1,6 @@
 import { AppService } from "../../../app/api/app_service_pb";
 import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
+import { storagePools } from "../../environments/storage_pool_pages";
 import { binaryClient } from "../../transport/connect";
 import type { RecordNames } from "../notifications/types";
 
@@ -17,6 +18,13 @@ export function recordNames(signal: AbortSignal): RecordNames {
         async () => (await environments.getEnvironment({ environmentUid: uid }, options)).environment?.name || undefined
       ),
     volume: (uid) => lookup("volume", async () => (await environments.getVolume({ uid }, options)).volume),
+    storagePoolName: (uid) =>
+      lookup("storage pool", async () => {
+        for await (const pool of storagePools((afterUid) => environments.listStoragePools({ afterUid }, options))) {
+          if (pool.uid === uid) return pool.name || undefined;
+        }
+        return undefined;
+      }),
     sessionTitle: (id) =>
       lookup(
         "Session",

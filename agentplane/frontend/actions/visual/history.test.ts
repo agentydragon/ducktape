@@ -74,7 +74,7 @@ presentations("history", [
   rpcExample(methods.readEntityEvidence, {
     copy: { title: "Inspect the response evidence", description: "Read observations for the selected item." },
     scopedRead: true,
-    compact: ["ITEM test-item"],
+    compact: ["item test-item"],
     arguments: { sessionId: EXAMPLE_SESSION, entity: exampleEntity, projectionEpoch: "test-epoch", limit: 10 },
     result: { observations: [{ observationCursor: 47n, hasNative: true }] },
     resultText: "Returned one observation.",
@@ -83,7 +83,7 @@ presentations("history", [
   rpcExample(methods.readNativeFrames, {
     copy: { title: "Inspect the original response frames", description: "Read native frames for the selected item." },
     scopedRead: true,
-    compact: ["ITEM test-item"],
+    compact: ["item test-item"],
     arguments: {
       sessionId: EXAMPLE_SESSION,
       entity: exampleEntity,
@@ -91,8 +91,8 @@ presentations("history", [
       observationCursor: 47n,
       limit: 10,
     },
-    result: { frames: [] },
-    resultText: "Returned 0 frames.",
+    result: { frames: [{}] },
+    resultText: "Returned 1 frame.",
     compactCardExpands: false,
   }),
 ]);

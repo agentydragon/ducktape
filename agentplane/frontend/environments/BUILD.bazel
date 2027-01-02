@@ -233,6 +233,13 @@ ts_library(
 )
 
 ts_library(
+    name = "storage_pool_pages",
+    srcs = ["storage_pool_pages.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//agentplane/controlplane/environments/api:environment_service_pb"],
+)
+
+ts_library(
     name = "storage_pool_inventory",
     srcs = ["storage_pool_inventory.ts"],
     tsconfig = TSCONFIG,
@@ -521,6 +528,7 @@ ts_library(
     srcs = ["client.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":storage_pool_pages",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//agentplane/controlplane/environments/api:environment_service_pb",

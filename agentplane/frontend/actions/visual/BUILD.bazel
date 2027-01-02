@@ -188,6 +188,16 @@ agentplane_ts_visual_test(
 )
 
 ts_library(
+    name = "environment_fixtures",
+    srcs = ["environment_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/testing:connect_fetch",
+    ],
+)
+
+ts_library(
     name = "policy_fixtures",
     srcs = ["policy_fixtures.ts"],
     tsconfig = TSCONFIG,

@@ -42,7 +42,7 @@ _SPEC_DEPS = {
     "actions": ["//agentplane/action_service/api:action_service_pb"],
     "egress_admin": ["//agentplane/egress/api:egress_admin_pb"],
     "egress_rules": ["//agentplane/egress/api:egress_rules_pb"],
-    "environments": ["//agentplane/controlplane/environments/api:environment_service_pb", "//agentplane/proto:volume_pb"],
+    "environments": [":environment_fixtures", "//agentplane/controlplane/environments/api:environment_service_pb", "//agentplane/proto:volume_pb"],
     "history": ["//agentplane/history_service/api:history_service_pb", "//agentplane/proto:event_pb"],
     "home_assistant": [":manage_updates"],
     "policy": [":policy_fixtures", "//agentplane/policy/api:policy_service_pb"],
@@ -53,9 +53,13 @@ def visual_groups():
     """Give each renderer group its own suite, with the same host components as the App."""
     for group, module, binding, target, shards in _GROUPS:
         entry = group + "_entry.js"
-        fixtures = [":policy_fixtures"] if group == "policy" else []
-        imports = ['import { policyRoutes } from "./policy_fixtures";'] if fixtures else []
-        routes = ", policyRoutes" if fixtures else ""
+        route_fixture = {
+            "environments": ("environment_fixtures", "environmentRoutes"),
+            "policy": ("policy_fixtures", "policyRoutes"),
+        }.get(group)
+        fixtures = [":" + route_fixture[0]] if route_fixture else []
+        imports = ['import { %s } from "./%s";' % (route_fixture[1], route_fixture[0])] if route_fixture else []
+        routes = ", " + route_fixture[1] if route_fixture else ""
         write_file(
             name = group + "_entry",
             out = entry,

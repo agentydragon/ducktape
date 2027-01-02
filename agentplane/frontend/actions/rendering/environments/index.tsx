@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import {
   type CreateEnvironmentRequest,
+  type CreateVolumeRequest,
   type EnvironmentDescriptor,
   EnvironmentService,
   type KubernetesResources,
@@ -28,6 +29,7 @@ import {
 import { EnvironmentResultActions } from "../../../environments/environment_menu";
 import { EnvironmentLink, IdentityLink, SessionLink, VolumeLabel } from "../../../references/links";
 import { environmentOperatingMode, environmentPhase } from "../../../environments/environment_status";
+import { useStoragePoolInventory } from "../../../environments/storage_pool_inventory";
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
 import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
@@ -100,6 +102,23 @@ function resourceText({ cpu, memory, ephemeralStorage }: KubernetesResources): s
     [`${cpu} CPU`, `${memory} memory`, ephemeralStorage && `${ephemeralStorage} ephemeral storage`].filter(
       (part) => part !== ""
     )
+  );
+}
+
+function NewVolume({ args }: { args: CreateVolumeRequest }): ReactNode {
+  const { poolNames } = useStoragePoolInventory();
+  return (
+    <Text size="sm">
+      A {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
+      {args.identityUid && (
+        <>
+          {" "}
+          for <IdentityLink uid={args.identityUid} />
+        </>
+      )}{" "}
+      in storage pool {poolNames?.get(args.poolUid) ?? args.poolUid}.
+      {args.layout !== VolumeLayout.UNSPECIFIED && ` Layout: ${VolumeLayout[args.layout]}.`}
+    </Text>
   );
 }
 
@@ -303,19 +322,7 @@ export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGro
         (purpose === VolumePurpose.WORKSPACE || purpose === VolumePurpose.HARNESS_STORE) &&
         layout !== VolumeLayout.UNSPECIFIED &&
         VolumeLayout[layout] !== undefined,
-      args: ({ args }) => (
-        <Text size="sm">
-          A {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
-          {args.identityUid && (
-            <>
-              {" "}
-              for <IdentityLink uid={args.identityUid} />
-            </>
-          )}{" "}
-          in storage pool {args.poolUid}.
-          {args.layout !== VolumeLayout.UNSPECIFIED && ` Layout: ${VolumeLayout[args.layout]}.`}
-        </Text>
-      ),
+      args: ({ args }) => <NewVolume args={args} />,
       result: ({ result }) => <VolumeResult volume={result.volume} />,
     }),
     rpcCall(methods.deleteVolume, {

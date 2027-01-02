@@ -96,10 +96,17 @@ ts_library(
 )
 
 ts_library(
+    name = "count",
+    srcs = ["count.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "session_reads",
     srcs = ["reads/sessions.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":count",
         ":rpc",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
@@ -110,6 +117,7 @@ ts_library(
     srcs = ["reads/history.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":count",
         ":rpc",
         "//agentplane/history_service/api:history_service_pb",
     ],
