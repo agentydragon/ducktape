@@ -7,6 +7,8 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
 
 **Design principles:** [`docs/principles.md`](docs/principles.md). Check new designs against it.
 
+**Decision log:** [Agentplane direction changes](docs/direction_changes.md).
+
 ## Services
 
 Staging runs one Deployment per row.
