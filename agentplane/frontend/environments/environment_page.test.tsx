@@ -365,6 +365,7 @@ async function render({
       rpcRoute(environments.watchEnvironmentIdentityRecord, (_, signal) => rpcWatch([readIdentity()], signal)),
       rpcRoute(appMethods.getSessionMetadata, readMetadata),
       rpcRoute(HistoryService.method.getSessionSummary, readSummary),
+      rpcRoute(HistoryService.method.findSessions, () => ({})),
       rpcRoute(dispatcher.archiveSession, ({ sessionId }) => {
         archiveRequests.push({ archive: true, sessionId });
         return {};

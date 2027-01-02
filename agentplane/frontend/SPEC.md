@@ -525,6 +525,10 @@ Environment**. Its composer does not depend on the Environment watch; input stil
 by Session ID. Session search and the notification drawer resolve Environment names from inventory.
 A Session never links to a same-name replacement of its Environment.
 
+An Environment's Sessions tab combines exact-UID live placement with the Sessions History reports
+for that UID. Load more pages History on demand. Dispatcher and Environment watches still supply
+live status; returning to the Environment page refreshes its History membership.
+
 ## Session command outcomes
 
 The Session shows command failures, refusals, unconfirmed Dispatcher receipts and unknown delivery
