@@ -448,7 +448,6 @@ py_library(
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/testing:retry",
         "//agentplane/testing:scripted_model",
-        "@pypi//more_itertools",
         "@pypi//protobuf",
     ],
 )

@@ -2,18 +2,16 @@
 
 import asyncio
 import json
-import shlex
 from uuid import UUID, uuid4
 
 from google.protobuf import json_format
-from more_itertools import one
 
 from agentplane.action_service.api import action_service_pb2
 from agentplane.app.testing.client import Client
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
-from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, CLI, assert_retired_submission, json_command
+from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, CLI, assert_retired_submission
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, Environments
@@ -22,7 +20,7 @@ from agentplane.system_tests.driver.policy_objects import POLICY_SYNC_SECONDS, P
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.testing.retry import exception_attempts
-from agentplane.testing.scripted_model import ShellCall, Text
+from agentplane.testing.scripted_model import Text
 
 
 async def an_identity_drives_a_session_it_was_granted(
@@ -149,7 +147,7 @@ async def an_identity_drives_a_session_it_was_granted(
         wait=True,
     )
     assert waited.state == action_service_pb2.ACTION_STATE_SUCCEEDED, waited
-    await _verify_action_replay(delegator, str(waited.id))
+    await _verify_action_replay(cluster, delegator_view.kubernetes_diagnostics.pod.name, delegator, str(waited.id))
 
     await policy_objects.delete_binding(grant)
     # Wait for the History policy reader to observe the withdrawal.
@@ -163,68 +161,76 @@ async def an_identity_drives_a_session_it_was_granted(
 # gazelle:include_dep @pypi//protobuf
 
 
-async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
-    """Subscribe after completion and answer the model request that sees the replay notice."""
+async def _verify_action_replay(cluster: Cluster, pod: str, agent: ScriptedAgent, request_id: str) -> None:
+    """Replay a completed Action and let the platform notice drive the idle Session."""
     session = str(agent.agent.session_id)
-    body = json.dumps(
-        {
+    # Create the watch as the same Environment Identity, without a user turn
+    # that can race the inbox delivery and leave a model exchange unanswered.
+    raw = await cluster.kubectl(
+        "exec",
+        "-i",
+        pod,
+        "-c",
+        ENVIRONMENT_RUNTIME_CONTAINER,
+        "--",
+        CLI,
+        "notifications",
+        "subscribe",
+        "create",
+        "--request-file",
+        "-",
+        body={
             "sessionId": session,
             "idempotencyKey": f"replay-{request_id}",
-            "source": {"actions": {"requestId": request_id, "afterSequence": 0}},
-        }
+            "source": {"actions": {"requestId": request_id}},
+        },
     )
-    create = json_command("notifications", "subscribe", "create", "--request-file", "-")
-    subscribe = f"printf %s {shlex.quote(body)} | {create}"
-    async with asyncio.TaskGroup() as turns:
-        turns.create_task(agent.agent.run("Check delivery of the completed Action."))
-        request = await agent.model.request()
+    subscription = json_format.Parse(raw, session_dispatcher_pb2.MailboxSubscription())
 
-        async def command(cmd: str) -> str:
-            nonlocal request
-            call = ShellCall(call_id=f"call-{uuid4().hex[:8]}", command=cmd)
-            await agent.model.reply(request, call)
-            request = await agent.model.request()
-            output = one(o for o in request.tool_outputs if o.call_id == call.call_id)
-            return one(line for block in output.blocks for line in block.splitlines() if line.startswith("{"))
-
-        subscription = json_format.Parse(await command(subscribe), session_dispatcher_pb2.MailboxSubscription())
-        async for attempt in exception_attempts(timeout=30, interval=1):
-            with attempt:
-                raw = await command(
-                    json_command("rpc", "sessions", "ReadMailbox", json.dumps({"sessionId": session, "limit": 100}))
-                )
-                inbox = json_format.Parse(raw, session_dispatcher_pb2.ReadMailboxResponse())
-                replay = [
-                    entry
-                    for entry in inbox.entries
-                    if entry.event.provider == "actions" and entry.event.source_event_key.startswith(f"{request_id}:")
-                ]
-                assert replay, "no replayed Action events"
-                terminal = replay[-1]
-                action_event = json_format.Parse(terminal.event.payload, action_service_pb2.ActionEvent())
-                assert action_event.state == action_service_pb2.ACTION_STATE_SUCCEEDED, action_event
-
-                # Acknowledgement doesn't withdraw an inbox notice already queued for the harness.
-                # Keep driving model requests until one actually includes the notice for this cursor.
-                prefix = "Agentplane inbox notice: "
-                notices = [
-                    json.loads(text.removeprefix(prefix)) for text in request.user_texts if text.startswith(prefix)
-                ]
-                assert any(
-                    notice["inbox_id"] == inbox.mailbox.mailbox_id
-                    and notice["through_at_preparation"] >= terminal.cursor
-                    for notice in notices
-                ), "the model has not received the terminal replay notice"
-
-        assert list(terminal.event.subscription_ids) == [subscription.subscription_id]
-        acknowledged = await command(
-            json_command(
-                "rpc",
-                "sessions",
-                "AcknowledgeMailbox",
-                json.dumps({"sessionId": session, "throughCursor": str(terminal.cursor)}),
-            )
+    async def mailbox(method: str, arguments: dict[str, object]) -> str:
+        return await cluster.exec(
+            pod,
+            CLI,
+            "rpc",
+            "sessions",
+            method,
+            json.dumps({"sessionId": session, **arguments}),
+            container=ENVIRONMENT_RUNTIME_CONTAINER,
         )
-        receipt = json_format.Parse(acknowledged, session_dispatcher_pb2.AcknowledgeMailboxResponse())
-        assert receipt.mailbox.acknowledged == terminal.cursor
-        await agent.model.reply(request, Text("Read and acknowledged."))
+
+    async with asyncio.timeout(TURN_SECONDS):
+        while True:
+            request = await agent.model.request()
+            await agent.model.reply(request, Text("Read the replay notice."))
+            await agent.agent.next_turn()
+            prefix = "Agentplane inbox notice: "
+            notices = [json.loads(text.removeprefix(prefix)) for text in request.user_texts if text.startswith(prefix)]
+            assert notices, "the notice did not reach the model"
+
+            inbox = json_format.Parse(
+                await mailbox("ReadMailbox", {"limit": 100}), session_dispatcher_pb2.ReadMailboxResponse()
+            )
+            through = max(
+                notice["through_at_preparation"] for notice in notices if notice["inbox_id"] == inbox.mailbox.mailbox_id
+            )
+            terminal = next(
+                (
+                    entry
+                    for entry in reversed(inbox.entries)
+                    if entry.cursor <= through
+                    and entry.event.provider == "actions"
+                    and entry.event.source_event_key.startswith(f"{request_id}:")
+                ),
+                None,
+            )
+            if terminal is None:
+                continue
+            event = json_format.Parse(terminal.event.payload, action_service_pb2.ActionEvent())
+            if event.state != action_service_pb2.ACTION_STATE_SUCCEEDED:
+                continue
+
+            assert list(terminal.event.subscription_ids) == [subscription.subscription_id]
+            acknowledged = await mailbox("AcknowledgeMailbox", {"throughCursor": str(terminal.cursor)})
+            break
+    receipt = json_format.Parse(acknowledged, session_dispatcher_pb2.AcknowledgeMailboxResponse())
+    assert receipt.mailbox.acknowledged == terminal.cursor
