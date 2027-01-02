@@ -22,6 +22,167 @@ pub fn initialize() {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::thread::{self, JoinHandle};
+
+    use tokio::sync::{mpsc as async_mpsc, oneshot};
+    use transport::{Callback, OutputContent};
+
+    use super::{FromIsolate, Input, Request, ToIsolate};
+
+    struct Cell {
+        requests: async_mpsc::UnboundedReceiver<FromIsolate>,
+        results: mpsc::Sender<ToIsolate>,
+        worker: JoinHandle<anyhow::Result<()>>,
+    }
+
+    impl Cell {
+        fn start(source: &str, tools_json: &[u8], max_pending: usize) -> Self {
+            let (results, inbound) = mpsc::channel();
+            let (outbound, requests) = async_mpsc::unbounded_channel();
+            let (started, handle) = oneshot::channel();
+            let input = Input {
+                source: source.to_owned(),
+                session_id: "fixture-session".to_owned(),
+                tools_json: tools_json.to_vec(),
+                heap_bytes: 16 * 1024 * 1024,
+                external_bytes: 4096,
+                max_pending,
+            };
+            let worker = thread::spawn(move || super::run(input, started, outbound, inbound));
+            handle.blocking_recv().unwrap();
+            Self {
+                requests,
+                results,
+                worker,
+            }
+        }
+
+        fn acknowledge(&self, id: u64, answer: Option<Vec<u8>>) {
+            self.results
+                .send(ToIsolate::Result {
+                    id,
+                    answer: Ok(answer),
+                })
+                .unwrap();
+        }
+
+        fn expect_text(&mut self, expected: &str) {
+            let Some(FromIsolate::Request {
+                id,
+                request: Request::Callback(Callback::Output(output)),
+            }) = self.requests.blocking_recv()
+            else {
+                panic!("missing output callback");
+            };
+            assert_eq!(
+                output.content,
+                Some(OutputContent::Text(expected.to_owned()))
+            );
+            self.acknowledge(id, None);
+        }
+
+        fn finish(mut self) {
+            self.worker.join().unwrap().unwrap();
+            assert!(self.requests.blocking_recv().is_none());
+        }
+    }
+
+    #[test]
+    fn synchronous_outputs_above_the_cap_arrive_in_dispatch_order() {
+        let mut cell = Cell::start("for (let i = 0; i < 20; i++) text(i);", b"[]", 4);
+        for i in 0..20 {
+            cell.expect_text(&i.to_string());
+        }
+        cell.finish();
+    }
+
+    #[test]
+    fn promise_all_resolves_tool_calls_above_the_cap() {
+        let mut cell = Cell::start(
+            r#"
+                const values = await Promise.all(Array.from({ length: 10 }, (_, i) => tools.fixture_echo({ i })));
+                text(values.map(({ i }) => i).join(","));
+            "#,
+            br#"[{"name":"fixture_echo","tool_name":{"name":"fixture_echo","namespace":null}}]"#,
+            4,
+        );
+        for i in 0..10 {
+            let Some(FromIsolate::Request {
+                id,
+                request:
+                    Request::Callback(Callback::Tool {
+                        name,
+                        arguments_json,
+                        ..
+                    }),
+            }) = cell.requests.blocking_recv()
+            else {
+                panic!("missing tool callback");
+            };
+            assert_eq!(name, "fixture_echo");
+            assert_eq!(arguments_json, format!(r#"{{"i":{i}}}"#).as_bytes());
+            cell.acknowledge(id, Some(arguments_json));
+        }
+        cell.expect_text("0,1,2,3,4,5,6,7,8,9");
+        cell.finish();
+    }
+
+    #[test]
+    fn exit_drains_required_output_without_starting_queued_tools() {
+        let mut cell = Cell::start(
+            r#"
+                void tools.fixture_echo({ i: 0 });
+                void tools.fixture_echo({ i: 1 });
+                text("required output");
+                exit();
+            "#,
+            br#"[{"name":"fixture_echo","tool_name":{"name":"fixture_echo","namespace":null}}]"#,
+            1,
+        );
+        let Some(FromIsolate::Request {
+            id,
+            request: Request::Callback(Callback::Tool { arguments_json, .. }),
+        }) = cell.requests.blocking_recv()
+        else {
+            panic!("missing first tool callback");
+        };
+        assert_eq!(arguments_json, br#"{"i":0}"#);
+        cell.acknowledge(id, Some(arguments_json));
+        cell.expect_text("required output");
+        cell.finish();
+    }
+
+    #[test]
+    fn abandoned_timer_frees_a_slot_and_cleared_queued_timer_is_not_sent() {
+        let mut cell = Cell::start(
+            r#"
+                const sent = setTimeout(() => text("sent timer"));
+                const queued = setTimeout(() => text("queued timer"));
+                text("first output");
+                clearTimeout(queued);
+                clearTimeout(sent);
+                text("second output");
+                exit();
+            "#,
+            b"[]",
+            1,
+        );
+        let Some(FromIsolate::Request {
+            id,
+            request: Request::Timer(_),
+        }) = cell.requests.blocking_recv()
+        else {
+            panic!("missing first timer");
+        };
+        assert!(
+            matches!(cell.requests.blocking_recv(), Some(FromIsolate::Abandon(abandoned)) if abandoned == id)
+        );
+        cell.expect_text("first output");
+        cell.expect_text("second output");
+        cell.finish();
+    }
+
     #[test]
     fn pinned_v8_initializes_with_its_sandbox() {
         super::initialize();
