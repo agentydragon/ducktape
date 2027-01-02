@@ -40,15 +40,8 @@ ConfigMap rollout behavior; serialization changes can change hashes and restart 
 
 ### Close validation gaps before moving checks
 
-`reference_kind_mismatches` only rejects a reference when the same name exists as
-the other kind in the same explicit namespace in that App. Unknown names pass.
-It does not establish that every Secret or ConfigMap reference resolves.
-
-ESO store/consumer checks use the rendered-tree boundary; close the remaining gaps in
-[TODO.md](TODO.md). Assess other reference resolution by namespace, including optional
-references and controller-created outputs.
-Keep authorization grants explicit; observing a consumer must not automatically grant it
-access to a store.
+Close the [ESO and fleet reference gaps](TODO.md) at the rendered-tree boundary.
+Keep grants explicit: observing a consumer must not grant it access to a store.
 
 Do not infer a Flux readiness dependency from every application reference. Required
 CRDs, webhooks, security setup, substitutions and bounded bootstrap jobs differ from
