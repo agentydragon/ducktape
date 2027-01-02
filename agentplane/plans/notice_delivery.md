@@ -1,8 +1,47 @@
 # When can the agent process another inbox notice?
 
-Design before changing [Dispatcher timing](../controlplane/session_dispatcher/dispatcher/README.md#contract).
-Today a notice can clear the in-flight check while the model is still working from a request
-that predates it. A burst then consumes context with repeated prompts to read the same inbox.
+[Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md#contract) can clear
+the in-flight check while the model is still working from a request that predates the
+notice. A burst can then consume context with repeated prompts to read the same inbox.
+
+## What to try first
+
+Keep the [class-based deadlines](https://github.com/agentydragon/ducktape/pull/29411)
+and [longer CI window](https://github.com/agentydragon/ducktape/pull/29415) while we
+measure their effect. GitHub Observer marks routine CI progress and benign results
+batchable (15 s quiet, 30 s maximum). Failures, reviews, Thread edits and unclassified
+updates use the default (2 s quiet, 10 s maximum). The earliest deadline covers both
+classes. These are per-entry decisions: one PR watch can deliver both kinds of updates.
+
+The [seven-day replay](../x/inbox_delivery/README.md#which-delay-to-target) suggests
+31–34% fewer prompts than the original policy. For the slow worker, the p95 delay
+to read CI rose from 7.6 s to 31.6 s. How much of that time was the worker idle?
+
+1. **Measure idle time with a useful result waiting.** Start with the last required
+   check turning green. If the result arrives at second 0, a turn ends at 24 and the
+   next turn starts at 30, count 6 s idle. If a turn stays active throughout, count
+   zero. Stop counting if the worker reads the result first. Report time with
+   [unknown activity](#when-evidence-stops-applying) separately. An active turn can
+   include a tool wait; it doesn't prove useful progress. If idle delay is common,
+   test an early wake for that transition. Waking on every green check can split
+   the burst back into one prompt per update.
+2. **Test operator corrections in parallel.** [Compare](../x/inbox_delivery/prior_art.md)
+   cursor-only prompts with ones leading with authorized edit text or a revision to
+   fetch. Keep send times fixed. Change “prepare A” to “prepare B” during a tool wait
+   and just after a read. [Score the choice](#test-whether-workers-act-on-updates)
+   before the worker acts on A, even if it acknowledges the edit.
+3. **Use the remaining cost to pick the next experiment.** If repeated statuses dominate
+   read tokens, try a [latest-state view](../x/inbox_delivery/latest.md) per check,
+   retaining failures, comments and raw history. This alone saves no prompts. If
+   prompts often find an empty inbox, try holding repeat CI notices until the prior
+   acknowledgement or the batch deadline, whichever comes first. Preserve the
+   default deadline and explicit acknowledgement.
+
+For reads we could pair through Actions, most of the wait came between sampler
+admission and the first read request. In a [Langfuse sample](../x/inbox_delivery/README.md#when-did-the-notice-enter-a-model-call),
+about a third of observed read requests started before the first model call carrying
+the notice. Score first read and first model opportunity separately. Include workers
+that keep reading during a turn when testing whether to suppress a repeat prompt.
 
 ## What each harness knows
 
@@ -57,7 +96,13 @@ today's eligibility checks, including the in-flight guard and wake policy. Reche
 new entries even after a response. Only explicit acknowledgement advances the handled
 prefix.
 
-## Coalesce before tuning timers
+## What a new harness needs
+
+See [Inbox delivery interfaces](inbox_delivery_interfaces.md) for the proposed text input
+contract, optional observations and serial harness replay. The timing experiments below
+must also work when the harness reports no turns.
+
+## Experiments to reduce repeat prompts
 
 1. While we know the model has had no chance to process the previous notice, keep collecting
    entries without submitting another notice. For example, three checks finish during a tool
@@ -68,8 +113,7 @@ prefix.
    if a request fails or a turn ends before the model responds. Specify a bounded fallback
    for missing evidence. Preserve wake authority, command reconciliation and explicit
    acknowledgement. Admission, a model request and successful handling are distinct.
-3. Only then compare longer quiet windows or grouping by PR and commit where the signals
-   justify it. Measure idle wake latency separately. Compare optional agent controls via Code
+3. Measure idle wake latency separately. Compare optional agent controls via Code
    Mode, including a background poller with a completion signal. Account for the lifetime of
    `notify()` when a turn ends, cancellation, missed or duplicate signals and restart.
 
@@ -85,3 +129,6 @@ fails this test even if it read the inbox.
 Compare wakes, notices per model request, delay to the first opportunity and delay to action
 against today's delivery. Aim for immediate attention to failures, reviews and merges at the
 first available opportunity. Report missed work separately from duplicate delivery.
+
+Run the [timing experiments and worker replay](../x/inbox_delivery/README.md) to compare
+prompt volume with the time to read a correction. The scheduler gets no urgency labels.
