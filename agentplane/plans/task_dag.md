@@ -263,6 +263,7 @@ flowchart LR
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
     NOTIFICATION_WAKE_FILTER_DESIGN[Unscheduled inputs: reliable wake, watch lifetime, notice filtering]
     NOTIFICATION_WAKE_FILTER_DESIGN -. agent-run filters .-> COMMAND_WATCH_SUBSCRIPTION_DESIGN
+    SESSION_SUBSCRIPTION_FIELD_FILTER[Unscheduled: filter Session subscriptions by status fields]
     SESSION_GOAL_LOOP[Unscheduled nice-to-have: keep a Session working toward a goal]
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
     WAKE_ON_DELIVERY_DESIGN -. wake rule .-> ACTION_WAKE_AS_IDENTITY
@@ -385,6 +386,16 @@ machinery, agent-written filters, a Code Mode handler run per notification, a ca
 long Persistent-style turn with a "get PRs green" instruction and no notification mechanism, for the operator to trial.
 Notice timing stays with `SAMPLER_NOTICE_DELIVERY_DESIGN`, and running an agent's command with
 `COMMAND_WATCH_SUBSCRIPTION_DESIGN`. Add no implementation nodes until a trial shows how it would work.
+
+### `SESSION_SUBSCRIPTION_FIELD_FILTER` — filter Session subscriptions by status fields
+
+**Unscheduled; operator, 2027-01-02 06:47 UTC,** on the named Session events (`SessionSource.events` in
+[`notifications.proto`](../subscriptions/api/notifications.proto), [#30206](https://github.com/agentydragon/ducktape/pull/30206)):
+"leave a to-do that this is a bit unprincipled. I think I might rather just replace this with a proto field filter on
+what parts of the status you care about." The subscriber would name the `SessionStatus` fields it follows. A design
+also decides how the current events' guarantees carry over: a turn end survives an observation gap, and a watch on an
+already closed or failed Session wakes at once. The enforcement and backfill layers (#30207, #30209, #30210) assume
+`events` stays.
 
 ### `SESSION_GOAL_LOOP` — keep a Session working toward a goal
 
@@ -961,6 +972,8 @@ flowchart LR
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
     LITELLM_WS_FRAME_METADATA -. one answer for WebSocket steps .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
+    AGENTPLANE_OFF_LITELLM[Unscheduled: consider moving Agentplane off LiteLLM]
+    AGENTPLANE_OFF_LITELLM -. own Langfuse traces .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
@@ -1442,6 +1455,19 @@ via a LiteLLM issue or PR. Once supported, send step and attempt IDs per frame.
 **Exit.** A LiteLLM release we run merges frame metadata into turn logging and a WebSocket generation in
 Langfuse names its step and attempt, or upstream declined and the reason is recorded under
 `SAMPLER_LANGFUSE_COVERAGE_DESIGN`.
+
+### `AGENTPLANE_OFF_LITELLM` — consider moving Agentplane off LiteLLM
+
+**Unscheduled; operator, 2027-01-02 07:49 UTC,** after the
+[steer probe](../sampler/docs/provider_continuation.md#direct-api-and-subscription-websocket-steer): "Sounds like
+we might consider migrating off litellm then and sending otel traces on our own to langfuse, leave as to-do to
+consider later". On the direct API route, LiteLLM wraps response IDs in its WebSocket events but restores them
+only in `response.create`, so OpenAI refused a steer that named the wrapped ID. A design lists what LiteLLM does
+for Agentplane traffic behind LLM ingress, where each part would move, and how those calls would reach Langfuse
+as OpenTelemetry traces without it. LiteLLM also serves clients outside Agentplane
+([key roster](../../cluster/cdk8s/litellm/crossplane_keys.py)).
+
+**Exit.** A chosen design, or a recorded reason to stay on LiteLLM.
 
 ### `CENTRAL_SAMPLER_PROMPT_COMPACTION` — extend sampler-managed compaction
 
@@ -3381,6 +3407,7 @@ flowchart LR
     RUNNER_LAYERING_VM[Paused: layered VM guest, section 7] --> K3S_TEST_GUEST_RETIRE[Blocked: delete the k3s test guest]
     HISTORY_SERVICE_RENAME[Unscheduled rename, section 8] -. takes its name .-> HISTORY_DATABASE_RENAME[Deferred: rename the sandbox_service database and role]
     CONTROL_PLANE_MIGRATIONS_MERGE[Unscheduled: one migration history for the control plane]
+    ENUM_NAME_STRINGS[Unscheduled: stop building and trimming enum names outside the CLI]
 ```
 
 ### Unblocked
@@ -3399,6 +3426,20 @@ with one baseline adopted at both recorded versions. Decide whether `environment
 `public`.
 Keep every row in place, and check that a fresh install and an adopted copy of staging end with the
 same schema.
+
+#### `ENUM_NAME_STRINGS` — stop building and trimming enum names outside the CLI
+
+**Unscheduled; found 2027-01-02 reviewing [#30251](https://github.com/agentydragon/ducktape/pull/30251),** which
+applied the operator's pick ("Full proto names, in and out") to the `agentplane` CLI only. Two other places still
+build or trim protobuf enum names as strings:
+
+- [`recordstore/runtime_assignments.go`](../controlplane/environments/internal/recordstore/runtime_assignments.go)
+  stores Runtime admission without its `RUNTIME_ADMISSION_` prefix and rebuilds the name on read. The
+  `runtime_assignment_admission_check` constraint lists the short names, so a change needs a migration.
+- [`history_service/cmd/config.go`](../history_service/cmd/config.go) `eventPackers` reads
+  `event_block_target_bytes_by_kind` keys as `EVENT_KIND_` plus the uppercased key.
+
+The operator has not yet said whether these should change.
 
 ### Awaiting operator review
 
