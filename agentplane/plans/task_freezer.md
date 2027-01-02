@@ -345,12 +345,12 @@ to-do to reconsider what to do with those if we ever in the future care again wi
 it's not trivial data"). Trigger:** a Code Mode host bug or audit needs the frames the host sent and
 received.
 
-Staging runs with [`journal_code_mode_frames`](../sampler/README.md#code-mode-host-frames) off, and
-the stored frames are rewritten away. **Warning: this is not trivial data.** Each `session/execute`
+The serving Sampler no longer runs that host, the `journal_code_mode_frames` setting is gone, and
+[the stored frames are emptied](../sampler/README.md#code-mode-host-frames). **Warning: this is not trivial data.** Each `session/execute`
 frame carries the whole tool catalog (~0.8 MiB with staging's Actions on 2026-12-19); the frames had
 reached ~69 GiB, 38% of each PostgreSQL instance
-([census](../debug/storage/README.md#inside-postgresql-december-19)). Before turning
-the setting back on, store each distinct catalog once per Session journal and record only its
+([census](../debug/storage/README.md#inside-postgresql-december-19)). Before
+journaling such frames again, store each distinct catalog once per Session journal and record only its
 SHA-256 digest in each frame. That removes ~62% of each journal in the December 19 sample and keeps
 History's copy self-contained. [Draft #19800](https://github.com/agentydragon/ducktape/pull/19800)
 tried shared catalogs before. Interning in `sampler_content` or a shared table would not reach
