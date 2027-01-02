@@ -53,12 +53,12 @@ func ParseProviderRetryAfter(value string) time.Duration {
 func ProviderStatusError(ctx context.Context, response *http.Response, api protocol.APIStyle, requestIDHeader string, limit int64) error {
 	// Classify a bounded prefix and drain the remainder up to the API's size limit.
 	reader := io.LimitReader(response.Body, limit)
-	body, err := io.ReadAll(io.LimitReader(reader, 1<<20))
-	if err != nil {
-		return ProviderTransportError(ctx, err)
+	body, bodyErr := io.ReadAll(io.LimitReader(reader, 1<<20))
+	if bodyErr == nil {
+		_, bodyErr = io.Copy(io.Discard, reader)
 	}
-	if _, err := io.Copy(io.Discard, reader); err != nil {
-		return ProviderTransportError(ctx, err)
+	if bodyErr != nil && (ctx.Err() != nil || errors.Is(bodyErr, context.Canceled)) {
+		return ProviderTransportError(ctx, bodyErr)
 	}
 	status := response.StatusCode
 	message := fmt.Sprintf("%s returned HTTP %d", api.DisplayName(), status)
@@ -77,6 +77,7 @@ func ProviderStatusError(ctx context.Context, response *http.Response, api proto
 	return &protocol.ProviderFailure{
 		Kind: statusFailureKind(status, envelope.Error), Message: message,
 		RetryAfter: ParseProviderRetryAfter(response.Header.Get("Retry-After")), HTTPStatus: status,
+		Cause: bodyErr,
 	}
 }
 

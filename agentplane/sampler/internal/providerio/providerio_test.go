@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 	"unicode/utf8"
@@ -87,6 +88,47 @@ func TestHTTPFailureKinds(t *testing.T) {
 		if !errors.As(err, &failure) || failure.Kind != test.kind || failure.RetryAfter != 4*time.Second {
 			t.Fatalf("HTTP %d %s: failure=%#v, want kind %s with Retry-After 4s", test.status, test.body, err, test.kind)
 		}
+	}
+}
+
+func TestHTTPFailureKeepsStatusWhenBodyIsShort(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		bytes  int
+		kind   protocol.ProviderFailureKind
+	}{
+		{"short prefix", http.StatusUnauthorized, 8, protocol.ProviderFailureRejected},
+		{"short drain", http.StatusTooManyRequests, 1 << 20, protocol.ProviderFailureRateLimited},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response := &http.Response{
+				StatusCode: test.status,
+				Header:     http.Header{"Retry-After": {"4"}},
+				Body:       io.NopCloser(io.MultiReader(strings.NewReader(strings.Repeat(" ", test.bytes)), iotest.ErrReader(io.ErrUnexpectedEOF))),
+			}
+			err := ProviderStatusError(t.Context(), response, protocol.APIStyleResponses, "x-request-id", 2<<20)
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.Kind != test.kind ||
+				failure.HTTPStatus != test.status || failure.RetryAfter != 4*time.Second ||
+				!errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("failure = %#v, want %s, HTTP %d, Retry-After 4s, and the truncated body cause", err, test.kind, test.status)
+			}
+		})
+	}
+}
+
+func TestHTTPFailureKeepsCallerCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	response := &http.Response{
+		StatusCode: http.StatusTooManyRequests,
+		Body:       io.NopCloser(iotest.ErrReader(ctx.Err())),
+	}
+	err := ProviderStatusError(ctx, response, protocol.APIStyleResponses, "x-request-id", 1<<20)
+	var failure *protocol.ProviderFailure
+	if !errors.Is(err, context.Canceled) || errors.As(err, &failure) {
+		t.Fatalf("failure = %#v, want caller cancellation", err)
 	}
 }
 
