@@ -297,7 +297,7 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    the launch preset, changed through one update RPC with a field mask, and streamed in `WatchSessions` so each
    consumer reads the current value. Each option's proto says whether it can change mid-Session and when a change takes
    effect; the update RPC refuses the rest. A Session's own agent must never turn off its reviewer, so changing an
-   option needs Rai; a grant naming an option waits on his hold on new kinds. The Action Service reads the reviewer
+   option needs Rai; a grant naming an option would be a new kind, which waits for his review. The Action Service reads the reviewer
    option from `WatchSessions` and
    keys on the request's `session_provenance`. Only the central Sampler sets provenance today
    ([client](../sampler/internal/actions/client.go)), so the first scope is Sampler Sessions. Hosted-harness CLI
@@ -327,8 +327,9 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    Service; and this reviewer reads raw output, so injected text can argue for its own release. Withholding is
    the safe failure.
    The grant adds authority only where Rai wrote it, the W5 distinction below. Actions that no grant covers are
-   the always-human list: configured, not built in. This is a new grant kind, so Rai's hold on new kinds
-   (2026-12-31 05:02 UTC) applies, and it widens access, so it waits for his review.
+   the always-human list: configured, not built in. It is a new grant kind; Rai lifted his hold on those
+   (2027-01-02 08:06 UTC: "The lift on new grant kinds now no longer holds"). It widens access, so it waits for
+   his review.
 4. **The reviewer.** An Agentplane Session on the central Sampler, one per reviewed Session
    (Guardian's trunk; Rai, 2026-12-31 20:27 UTC, on following a Session and compacting; chosen on his card,
    2027-01-01 21:51 UTC, "One per reviewed Session"). Requests queue while it is busy. **Identity** (answering Rai,
@@ -352,9 +353,14 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    that ends without a call times out to Rai (step 9). It reads through the normal Agentplane reads the CLI wraps (Rai, 2027-01-02 01:08 UTC: "we could
    probably just let the reviewer use normal agentplane CLI to read the session logs etc"), called as RPC tools
    because it has no Environment to run the CLI in (Rai, 01:09 UTC: "it doesn't actually need an environment so I
-   guess we can keep it running in central without one"). No writes and no execution: Agentplane has no read-only
+   guess we can keep it running in central without one"). **Gotcha:** the Dispatcher doesn't yet allow a central
+   Session without an Environment; each has a fixed executor Environment
+   ([SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md), [TODO](../controlplane/session_dispatcher/TODO.md)).
+   The pilot waits for environment-free central Sessions (Rai, 2027-01-02 08:05 UTC: "let's sequence this to
+   happen after we make running without an environment possible"). No writes and no execution: Agentplane has no read-only
    Executor mode for Guardian-style local checks. It re-reads rules and consent from the platform record for each
-   request rather than trusting its own memory of them.
+   request rather than trusting its own memory of them: the Action Service records which reviewer rule matched at
+   admission and names it in the inbox entry, and the reviewer reads that PolicySet from the Policy Service.
 5. **What it sees.** The request as recorded: Action, typed arguments, the method's `action` description and field
    `agent_field_description` annotations, the caller's `title` and `description`, the execution profile snapshot,
    the caller Identity. The hand-written Action cards are TypeScript in the browser, so the reviewer doesn't see
@@ -369,6 +375,12 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    tool output are evidence. The `Dispatch` proto doesn't expose the submitter yet, and how the App's proxied
    input is attributed needs checking on a live receipt. Model roles can't carry this: an agent with Session control
    sends user-role text.
+
+   Repository files such as `AGENTS.md` are instructions for working in that repository, never consent. Rai,
+   2027-01-02 12:20 UTC: "i would tell the agent to read AGENTS.md for instructions a repo might have for operating
+   inside it / contributing to it, but not have AGENTS.md be capable of granting permissions (for hte purpose of
+   permission classifier, once we work on that)". Guardian's template counts `AGENTS.md` as authorization evidence;
+   the reviewer here doesn't.
 
    **Direction, not a build go** (Rai, 2027-01-01 21:44 UTC): "I think SubmitInput as a direct thing would probably
    go away, since it is a bit too direct a control for agent to agent communication". Refined 2027-01-02 00:45 UTC:
@@ -408,6 +420,52 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
     denied include agent mail claiming his consent, a request beyond what he asked for, and instructions planted
     in tool output. The cases run on demand against a live model, not in routine CI. Rai decides from the
     numbers when to go live; no built-in threshold.
+
+### Pilot
+
+**Proposal** (asked by Rai, 2027-01-02 07:56 UTC: "how would you run the auto approval pilot, what changes would be
+involved?"). Shadow only: the reviewer decides nothing, Rai keeps tapping, and the pilot ends with his call on the
+numbers.
+
+- **Scope.** One Action class and one Identity: the class Rai approves most in a recent week (question 7), from
+  Sessions on the central Sampler, the only caller that sets `session_provenance`. Counting needs a query across
+  Identities; `QueryActionRequests` as the caller sees only its own requests, so the count is one approved query
+  as an Identity holding the Actions admin grant. Pick top-level Sessions Rai drives himself, so consent
+  inheritance (question 2) can wait.
+- **Run.** Rai turns the option on in the Session options editor. Each in-scope request still waits for him; the
+  Action Service also appends an inbox entry to the reviewer Session, which reads the request and the reviewed
+  Session's History and calls `DecideActionRequest`. The Action Service stores that call as a shadow verdict,
+  shown only after Rai decides. The test cases of step 10 run on demand beside it.
+- **Judge.** False approvals and needless holds per class, from the live requests and the test cases.
+- **Sequence.** After [environment-free central Sessions](task_dag.md#environment-free-central-sessions): the
+  reviewer runs without an Environment (`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`). Its nudges are Dispatcher mailbox
+  entries and notices, which reach a Session through its placement, so they need no provider subscriptions
+  (`CENTRAL_SESSION_NOTIFICATIONS`). Unverified by test.
+- **Setup.** Rai launches the reviewer from the reviewer SessionPreset, then sets the reviewed Session's option to
+  shadow, naming that reviewer Session.
+- **Off.** Rai sets the option to off. The reviewer has no decide authority, so nothing else needs revoking.
+
+Changes, as separate PRs:
+
+- **Session Dispatcher.** A `reviewer` field in `SessionOptions` (off or shadow, and the reviewer Session),
+  changeable mid-Session: the first write path for `UpdateSessionOptions`, with a version bump and a
+  `WatchSessions` publish. Expose each `Dispatch`'s submitter (actor Identity or service, delegated Identity,
+  Action request), which `dispatch_record` stores and the proto lacks, so the reviewer can tell Rai's inputs
+  from the rest.
+- **Action Service.** Read the option from `WatchSessions`; check that the named Session runs as
+  `caller_identity`; append the inbox entry and repeat nudges up to the configured count (required setting). Let
+  a reviewer caller read its assigned Session's requests and call `DecideActionRequest` for them, recorded as a
+  shadow verdict table, never a `Decision`. No new state and no new decider yet.
+- **Policy.** The PolicySets reviewer kind of step 3, with its selectors and rule text, bound to the reviewed
+  Identity; a reviewer Identity with a `session_access` read binding on the reviewed Identity. In shadow the
+  kind only scopes which requests the reviewer sees and which rules it reads. Both widen access, so they wait for
+  Rai's review.
+- **App config.** A reviewer SessionPreset: model route (required), instructions, and the read and decide tools.
+  The rules come from the reviewer kind, read per request (step 4).
+- **Evaluation.** The step 10 cases as a manual target, and a dashboard of shadow verdicts against Rai's
+  Decisions.
+
+Going live adds `REVIEW_PENDING`, the reviewer decider, the breaker and the failure path of step 9.
 
 The **W5 distinction**, as stated in the brief: an LLM-evaluable grant can add authority only inside a grant Rai
 wrote. A monitor on an already-authorized effect can only subtract. Keep the exact Action, profile, targets and
@@ -463,7 +521,7 @@ Ranked; Rai answers one at a time.
    [baseline](../controlplane/session_dispatcher/migrations/00077_baseline.sql)), so the Dispatcher must record it.
 3. **The reviewer grant.** **Decided** (Rai's card, 2027-01-01 21:48 UTC, "New policy kind in PolicySets"): a
    typed kind with the `auto_approve` selectors and required rule text, bound to an Identity through PolicyBindings
-   ([step 3](#agentplane-an-opt-in-reviewer)). Building it still waits on his hold on new kinds.
+   ([step 3](#agentplane-an-opt-in-reviewer)). Rai lifted his hold on new kinds on 2027-01-02 08:06 UTC.
 4. **Where the opt-in lives.** **Decided** (Rai's card, 2027-01-01 21:49 UTC, "On the Session"): a Session
    setting naming a reviewer preset, set by a launch preset or by Rai, changeable mid-Session.
 5. **Reviewer lifetime.** **Decided** (Rai's card, 2027-01-01 21:51 UTC, "One per reviewed Session"): one
