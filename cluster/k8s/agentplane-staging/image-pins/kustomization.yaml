@@ -8,7 +8,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler
     newTag: devel-20270102031534-1982c3d # {"$imagepolicy": "flux-system:agentplane-central-sampler:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-code-mode-supervisor
-    newTag: devel-20270102025636-e5a7c6c # {"$imagepolicy": "flux-system:agentplane-code-mode-supervisor:tag"}
+    newTag: devel-20270102031543-1982c3d # {"$imagepolicy": "flux-system:agentplane-code-mode-supervisor:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane
     newTag: devel-20270102031536-1982c3d # {"$imagepolicy": "flux-system:agentplane-control-plane:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy
