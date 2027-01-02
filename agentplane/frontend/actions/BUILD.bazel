@@ -523,6 +523,7 @@ ts_library(
         "notifications/policy.ts",
         "notifications/sessions.ts",
         "notifications/ssh/exec.ts",
+        "notifications/threads.ts",
         "notifications/types.ts",
     ],
     tsconfig = TSCONFIG,
@@ -555,6 +556,7 @@ ts_library(
         "//agentplane/frontend/ui:format_bytes",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/policy/api:policy_service_pb",
+        "//agentplane/thread_service/api:threads_pb",
     ],
 )
 
