@@ -1,0 +1,124 @@
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-cli-proxy-api-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - cli-proxy-api
+        - litellm
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-secrets
+          namespace: external-secrets-system
+      remoteNamespace: cli-proxy-api
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-activitywatch-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - haku-sandbox
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-secrets
+          namespace: external-secrets-system
+      remoteNamespace: activitywatch
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-airlock-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - agentplane-staging-egress-credentials
+        - google-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-secrets
+          namespace: external-secrets-system
+      remoteNamespace: airlock
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-external-creds-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - agentplane-staging
+        - agentplane-staging-egress-credentials
+        - agents-infra
+        - cert-manager
+        - claude-sandbox
+        - external-dns
+        - flux-system
+        - haku-console
+        - haku-sandbox
+        - litellm
+        - monitoring
+        - nix-cache
+        - plaid-mcp
+        - tana-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-creds-reader
+      remoteNamespace: ducktape-flux
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-flux-system-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - claude-sandbox
+        - haku-sandbox
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-secrets
+          namespace: external-secrets-system
+      remoteNamespace: flux-system
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap

@@ -1,0 +1,9 @@
+images:
+  - path: data/pod_tools
+    kind: ConfigMap
+  - path: data/runner_disk
+    kind: ConfigMap
+  - path: data/egress_sidecar
+    kind: ConfigMap
+  - path: data/vm_root
+    kind: ConfigMap
