@@ -104,10 +104,6 @@ func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target str
 	}
 }
 
-func (q *exportQueue) enqueuePending(ctx context.Context, outbox Outbox, target string, catchUp bool, paging Paging) error {
-	return q.enqueue(ctx, outbox, target, catchUp, paging, nil)
-}
-
 func (q *exportQueue) enqueue(ctx context.Context, outbox Outbox, target string, catchUp bool, paging Paging, ids []string) error {
 	if paging.CoalesceWindow > 0 {
 		q.mu.Lock()
