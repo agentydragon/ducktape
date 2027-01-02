@@ -68,13 +68,11 @@ _ACCEPTANCE_DEPS = [
 
 _DATA = [
     "//agentplane/code_mode/rust_worker:code_mode_worker",
-    "//agentplane/sampler/cmd:code_mode_host_bin",
     "//agentplane/sampler/supervisor:code_mode_supervisor",
     "@agentplane_codex_cli_linux_x64//:codex_binary",
 ]
 
 _X_DEFS = {
-    "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance.codeModeHostRlocation": "$(rlocationpath //agentplane/sampler/cmd:code_mode_host_bin)",
     "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance.supervisorRlocation": "$(rlocationpath //agentplane/sampler/supervisor:code_mode_supervisor)",
     "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance.workerRlocation": "$(rlocationpath //agentplane/code_mode/rust_worker:code_mode_worker)",
     "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance.codexRlocation": "$(rlocationpath @agentplane_codex_cli_linux_x64//:codex_binary)",

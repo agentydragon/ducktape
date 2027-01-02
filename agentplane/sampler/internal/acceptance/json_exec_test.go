@@ -1,7 +1,6 @@
 package acceptance
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -130,14 +129,13 @@ text("process=" + process.session_id);`}))
 
 	exchange = sample()
 	refused := strings.Join(exchange.toolOutput(t, "stale-cell-id").parts, "\n")
-	if !strings.Contains(refused, "known live cell_id") || !strings.Contains(refused, "process session_id is not accepted") {
+	if !strings.Contains(refused, "cell_id is unknown or expired") {
 		t.Fatalf("stale cell ID output = %q, want the refusal", refused)
 	}
-	// The refusal reached neither the JavaScript host nor the executor.
+	// The pool rejects the stale cell ID before dispatching to the executor.
 	for _, entry := range h.entries(t, sessionID)[before:] {
 		record := entry.GetEvent().GetBoundaryRecord()
-		if record.GetBoundary() == "javascript" && record.GetDirection() == "send" && bytes.Contains(record.GetPayload(), []byte("session/terminate")) ||
-			record.GetBoundary() == "executor" && record.GetDirection() == "dispatch" {
+		if record.GetBoundary() == "executor" && record.GetDirection() == "dispatch" {
 			t.Fatalf("the stale cell ID was dispatched: %v", record)
 		}
 	}
